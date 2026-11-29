@@ -4,7 +4,7 @@ import { discoveryMiddleware } from '@cubicecho/mcp-discovery';
 import express from 'express';
 import { errorMiddleware } from './api/error-middleware.ts';
 import { createApiRouter } from './api/router.ts';
-import { createAuthMiddleware, resolveAuth } from './auth.ts';
+import { acceptBridgeToken, createAuthMiddleware, resolveAuth } from './auth.ts';
 import type { ConfigStore } from './config/store.ts';
 import { BODY_LIMIT } from './core/defaults.ts';
 import { discoveryEndpoints } from './discovery/endpoints.ts';
@@ -19,6 +19,10 @@ export interface AppDeps {
   port: number;
   /** Holds the stateful MCP sessions, so the caller can close them on shutdown. */
   sessions?: McpSessionManager;
+  /** A token /mcp accepts besides the usual one: the local daemon's, for its stdio bridges. */
+  bridgeToken?: string;
+  /** Serve /mcp through live sessions whatever the setting says: the local daemon's bridges want pushed updates. */
+  alwaysLive?: boolean;
   /**
    * Directory holding the built web UI, served only when it exists; tests override it.
    *
@@ -45,7 +49,11 @@ export function buildApp(deps: AppDeps): express.Express {
   app.use(discoveryMiddleware(() => discoveryEndpoints(store)));
 
   app.use('/api', auth, createApiRouter({ store, port }));
-  app.use('/mcp', auth, createMcpRouter({ store, sessions: deps.sessions }));
+  app.use(
+    '/mcp',
+    acceptBridgeToken(deps.bridgeToken, auth),
+    createMcpRouter({ store, sessions: deps.sessions, alwaysLive: deps.alwaysLive }),
+  );
 
   // Production: serve the built web UI with an SPA fallback for non-API GETs.
   const appDist = deps.appDistDir ?? path.resolve(import.meta.dirname, '../../app/dist');

@@ -109,14 +109,20 @@ Send the bearer token as `Authorization: Bearer <token>`.
 
 ### stdio
 
-Run the packaged stdio entry (installed as the `mcp-skills-stdio` bin):
+The `mcp-skills` bin (also installed as `mcp-skills-stdio`) is a stdio MCP server. It doesn't open the data dir
+itself: it forwards to a local daemon that does, and starts that daemon the first time a session needs it. Every
+session, in every client, shares the one daemon, so the data dir is only ever opened by one process. Sessions get
+live updates whatever `httpLiveUpdates` says.
 
 ```bash
 # all skills
-mcp-skills-stdio --data-dir /path/to/data
+mcp-skills --data-dir /path/to/data
 
 # only a workspace's skills
-mcp-skills-stdio --data-dir /path/to/data --workspace <slug>
+mcp-skills --data-dir /path/to/data --workspace <slug>
+
+# bridge to a router running elsewhere instead of a local daemon
+mcp-skills --url https://skills.lan/mcp --key <token>
 ```
 
 Example Claude Desktop / MCP client config:
@@ -125,12 +131,26 @@ Example Claude Desktop / MCP client config:
 {
   "mcpServers": {
     "skills": {
-      "command": "mcp-skills-stdio",
+      "command": "mcp-skills",
       "args": ["--data-dir", "/path/to/data", "--workspace", "backend"]
     }
   }
 }
 ```
+
+The same bin runs the other modes:
+
+| Command | Does |
+| --- | --- |
+| `mcp-skills serve` | the HTTP server and UI in the foreground, as `npm start` (`--host`, `--port`) |
+| `mcp-skills daemon start` | the same server in the background, on 127.0.0.1 and a free port |
+| `mcp-skills daemon status` | whether it runs, its version, pid and address |
+| `mcp-skills daemon stop` | stops it |
+
+The daemon keeps its lock, state file and log in `$XDG_STATE_HOME/mcp-skills-manager/<hash of the data dir>/`
+(`~/.local/state/...` by default), never in the data dir. Its state file is owner-only and carries the token the
+bridges send. A session of a newer version replaces an older daemon. This comes from
+[`@cubicecho/mcp-daemon`](https://github.com/cubicecho/mcp-daemon).
 
 ## Skills on disk
 

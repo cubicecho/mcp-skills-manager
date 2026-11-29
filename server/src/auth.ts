@@ -91,6 +91,31 @@ function tokensEqual(a: string, b: string): boolean {
 }
 
 /**
+ * Lets a request through that carries the bridge token, and hands any other to the usual guard.
+ *
+ * @param bridgeToken - The token the local daemon gave its stdio bridges; undefined when not running as one.
+ * @param guard - The usual bearer-token middleware.
+ * @returns The guard itself when there is no bridge token, else a middleware that tries the bridge token first.
+ *
+ * @remarks
+ * The token comes from `@cubicecho/mcp-daemon`, which keeps it in an owner-only state file for the bridges to read.
+ */
+export function acceptBridgeToken(bridgeToken: string | undefined, guard: RequestHandler): RequestHandler {
+  if (bridgeToken === undefined) {
+    return guard;
+  }
+  return (req, res, next) => {
+    const provided = req.headers.authorization?.match(/^Bearer\s+(.+)$/i)?.[1];
+    const isBridge = provided !== undefined && tokensEqual(provided, bridgeToken);
+    if (isBridge) {
+      next();
+      return;
+    }
+    guard(req, res, next);
+  };
+}
+
+/**
  * Builds the bearer-token middleware for /api and /mcp.
  *
  * @param getAuth - Reads the auth state in force; called on every request, so a settings change applies at once.

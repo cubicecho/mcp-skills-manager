@@ -6,7 +6,8 @@ exposed both as an MCP **tool** (calling it returns the skill body) and as an
 MCP **resource** (`skill://<name>`). The root endpoint `/mcp` serves every
 skill; **workspaces** are named subsets served at `/mcp/w/<slug>` (the analog of
 mcp-router's projects). The same content is also available over **stdio** for
-local clients (`mcp-skills-stdio`, optionally `--workspace <slug>`).
+local clients (`mcp-skills`, optionally `--workspace <slug>`), bridged to a local daemon that owns the data dir
+(`@cubicecho/mcp-daemon`; `server/src/cli.ts`).
 Configuration lives in hand-editable flat files under `DATA_DIR`; a React web
 UI provides a markdown editor and CRUD for skills and workspaces.
 
@@ -121,7 +122,7 @@ npm test                 # vitest run
 # Build / deploy
 npm run build            # shared typecheck → server tsc → app vite build
 npm run start            # node server/dist/index.js (serves app/dist over HTTP)
-npm run stdio            # node server/dist/stdio.js (stdio MCP transport)
+npm run stdio            # node server/dist/cli.js: stdio MCP, bridged to the local daemon (started if needed)
 npm run build:docker     # docker build -t mcp-skills-manager .
 docker compose up        # run the container; ./data mounted at /data
 ```
@@ -131,7 +132,7 @@ docker compose up        # run the container; ./data mounted at /data
 | Choice | Why |
 | --- | --- |
 | **Biome** | Single formatter+linter on the org config: `useImportType`, `noUnusedImports`, `useBlockStatements`, `noMagicNumbers`, kebab-case filenames, and `no-negation.grit` (negate a logic check with `=== false`, not `!`). Vendored cubeui files are excluded |
-| **Express 5 + @modelcontextprotocol/sdk** | `StreamableHTTPServerTransport` (stateless) for `/mcp`; `StdioServerTransport` for the CLI entry. One `Server` per request/process exposing tools + resources |
+| **Express 5 + @modelcontextprotocol/sdk** | `StreamableHTTPServerTransport` (stateless) for `/mcp`; the CLI entry (`server/src/cli.ts`) bridges stdio to a local daemon's `/mcp` through `@cubicecho/mcp-daemon`. One `Server` per request/process exposing tools + resources |
 | **Flat-file config** | `DATA_DIR/config/{settings.json,workspaces/<slug>.json}` (JSON) + `DATA_DIR/skills/<name>.md` or `<name>/SKILL.md` (Markdown + YAML frontmatter); hand-editable, watched (chokidar, debounced) + `POST /api/reload`; atomic writes, mode 0600 |
 | **Node ≥22.18 type stripping** | Server dev runs `.ts` directly (`node --watch`), no build step; `tsc` with `rewriteRelativeImportExtensions` emits `dist/` for prod — so **use `.ts` extensions in all relative imports** in `server/` and `shared/` |
 | **Vite + React 19 + shadcn/ui + TanStack Router/Query** | Same frontend stack as sibling repos — plain REST with shared zod DTOs; `react-markdown` + `remark-gfm` for the editor preview |
