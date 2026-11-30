@@ -103,7 +103,7 @@ describe('a change to a skill’s files', () => {
     vi.mocked(api.deleteSkillFile).mockResolvedValue(aSkill({ ...DEMO, files: [GUIDE] }));
     const result = await openFiles();
 
-    await result.current.remove.mutateAsync('notes.md');
+    await result.current.remove.mutateAsync({ path: 'notes.md', baseVersion: 1 });
 
     await waitFor(() => expect(api.readSkillFile).toHaveBeenCalledWith('demo', 'guide.md'));
     expect(api.readSkillFile).not.toHaveBeenCalledWith('demo', 'notes.md');

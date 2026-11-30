@@ -11,6 +11,8 @@ import { SupportingFileEditor } from './supporting-file-editor';
 type MutateOptions = { onSuccess?: (skill: { version: number }) => void; onError?: (error: unknown) => void };
 const mutate = vi.fn((_input: unknown, options?: MutateOptions) => options?.onSuccess?.({ version: 2 }));
 const refetch = vi.fn();
+const fetchSkill = vi.fn();
+const onGone = vi.fn();
 let fileQuery: {
   data?: { content: string; binary: boolean; size: number; version: number };
   isPending: boolean;
@@ -19,6 +21,7 @@ let fileQuery: {
 
 vi.mock('@/lib/queries', () => ({
   useSkillFileContent: () => ({ ...fileQuery, refetch }),
+  useFetchSkill: () => fetchSkill,
   useWriteSkillFile: () => ({ mutate, isPending: false }),
 }));
 
@@ -31,12 +34,15 @@ const saveButton = () => screen.getByRole('button', { name: /Save/ });
 const pressSaveChord = () => fireEvent.keyDown(document.body, { key: 's', ctrlKey: true });
 
 function renderEditor(handle?: Ref<EditorHandle>) {
-  return render(<SupportingFileEditor skillName="pdf-forms" path={PATH} ref={handle} onClose={() => {}} />);
+  return render(
+    <SupportingFileEditor skillName="pdf-forms" path={PATH} ref={handle} onClose={() => {}} onGone={onGone} />,
+  );
 }
 
 describe('SupportingFileEditor', () => {
   beforeEach(() => {
     mutate.mockClear();
+    onGone.mockClear();
     toasts.success.mockClear();
     fileQuery = { data: { content: '# Notes', binary: false, size: 7, version: 1 }, isPending: false, error: null };
   });
@@ -85,7 +91,7 @@ describe('SupportingFileEditor', () => {
 
     // The refetch a save sets off lands, carrying the text as saved.
     fileQuery = { data: { content: '# Notes!', binary: false, size: 8, version: 2 }, isPending: false, error: null };
-    view.rerender(<SupportingFileEditor skillName="pdf-forms" path={PATH} onClose={() => {}} />);
+    view.rerender(<SupportingFileEditor skillName="pdf-forms" path={PATH} onClose={() => {}} onGone={onGone} />);
 
     expect(editor()).toHaveValue('# Notes!?');
     expect(saveButton()).toBeEnabled();
@@ -99,7 +105,7 @@ describe('SupportingFileEditor', () => {
       isPending: false,
       error: null,
     };
-    view.rerender(<SupportingFileEditor skillName="pdf-forms" path={PATH} onClose={() => {}} />);
+    view.rerender(<SupportingFileEditor skillName="pdf-forms" path={PATH} onClose={() => {}} onGone={onGone} />);
 
     expect(editor()).toHaveValue('# Rewritten');
     expect(saveButton()).toBeDisabled();
@@ -142,7 +148,7 @@ describe('SupportingFileEditor', () => {
       isPending: false,
       error: null,
     };
-    view.rerender(<SupportingFileEditor skillName="pdf-forms" path={PATH} onClose={() => {}} />);
+    view.rerender(<SupportingFileEditor skillName="pdf-forms" path={PATH} onClose={() => {}} onGone={onGone} />);
     expect(editor()).toHaveValue('# Notes!');
     await userEvent.click(saveButton());
     expect(mutate.mock.calls[0]?.[0]).toMatchObject({ content: '# Notes!', baseVersion: 1 });
@@ -171,6 +177,36 @@ describe('SupportingFileEditor', () => {
       expect(mutate).toHaveBeenCalledTimes(1);
       expect(editor()).toHaveValue('# Theirs');
       expect(saveButton()).toBeDisabled();
+    });
+  });
+
+  describe('when someone else has deleted the file meanwhile', () => {
+    const handle = createRef<EditorHandle>();
+
+    beforeEach(async () => {
+      refetch.mockResolvedValue({ data: undefined, error: new ApiRequestError(404, 'No file') });
+      fetchSkill.mockResolvedValue({ version: 6 });
+      mutate.mockImplementationOnce((_input, options) =>
+        options?.onError?.(new ApiRequestError(409, 'changed', undefined, ApiErrorCode.StaleEdit)),
+      );
+      renderEditor(handle);
+      await userEvent.type(editor(), '!');
+      await userEvent.click(saveButton());
+      await screen.findByRole('dialog', { name: 'Someone else deleted this' });
+    });
+
+    it('keeps mine by creating it again, from the version it is gone at', async () => {
+      await userEvent.click(screen.getByRole('button', { name: 'Keep mine' }));
+      expect(mutate.mock.calls[1]?.[0]).toMatchObject({ content: '# Notes!', baseVersion: 6 });
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+      expect(onGone).not.toHaveBeenCalled();
+    });
+
+    it('takes theirs by dropping the edits and leaving the file', async () => {
+      await userEvent.click(screen.getByRole('button', { name: 'Take theirs' }));
+      await waitFor(() => expect(onGone).toHaveBeenCalled());
+      expect(handle.current?.hasUnsavedChanges()).toBe(false);
+      expect(mutate).toHaveBeenCalledTimes(1);
     });
   });
 });

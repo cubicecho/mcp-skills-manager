@@ -9,7 +9,7 @@ export const bundleSchema = z.object({
   name: slugSchema,
   format: skillFormatSchema,
   document: z.string(),
-  files: z.array(z.object({ path: z.string(), content: z.string() })),
+  files: z.array(z.object({ path: z.string(), content: z.string(), executable: z.boolean().optional() })),
   folders: z.array(z.string()),
 });
 

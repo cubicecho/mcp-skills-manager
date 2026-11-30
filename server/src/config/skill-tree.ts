@@ -18,6 +18,8 @@ export interface TreeEntry {
   path: string;
   /** The file's bytes; null for a folder. */
   blob: StoredBlob | null;
+  /** Whether an export marks it executable; false for a folder. */
+  executable: boolean;
 }
 
 /**
@@ -61,14 +63,14 @@ export function entriesAt(entries: readonly TreeEntry[], path: string): TreeEntr
  */
 export function listEntries(entries: readonly TreeEntry[]): SkillFile[] {
   const listed = new Map<string, SkillFile>();
-  for (const { path, blob } of entries) {
+  for (const { path, blob, executable } of entries) {
     for (const folder of ancestors(path)) {
       listed.set(folder, { path: folder, type: 'dir', size: 0 });
     }
     if (blob === null) {
       listed.set(path, { path, type: 'dir', size: 0 });
     } else {
-      listed.set(path, { path, type: 'file', size: blob.size });
+      listed.set(path, { path, type: 'file', size: blob.size, ...(executable ? { executable } : {}) });
     }
   }
   return [...listed.values()].sort((a, b) => a.path.localeCompare(b.path, ORDER_LOCALE));
@@ -95,15 +97,23 @@ function requireFoldersAbove(entries: readonly TreeEntry[], path: string): void 
  * @param entries - The skill's entries.
  * @param path - Where it goes.
  * @param blob - Its bytes.
+ * @param [executable] - Whether it is executable; left out, a file it replaces decides, and a new one is not.
  * @returns The new entries. Throws 409 when a folder is there, or a file is where a folder would have to be.
  */
-export function putFile(entries: readonly TreeEntry[], path: string, blob: StoredBlob): TreeEntry[] {
+export function putFile(
+  entries: readonly TreeEntry[],
+  path: string,
+  blob: StoredBlob,
+  executable?: boolean,
+): TreeEntry[] {
   requireFoldersAbove(entries, path);
   const isFolder = entriesAt(entries, path).some((entry) => entry.path !== path || entry.blob === null);
   if (isFolder) {
     throw new HttpError(HttpStatus.Conflict, `"${path}" is a folder`);
   }
-  return [...entries.filter((entry) => entry.path !== path), { path, blob }];
+  const replaced = entries.find((entry) => entry.path === path);
+  const entry = { path, blob, executable: executable ?? replaced?.executable ?? false };
+  return [...entries.filter((other) => other.path !== path), entry];
 }
 
 /**
@@ -118,7 +128,7 @@ export function addFolder(entries: readonly TreeEntry[], path: string): TreeEntr
   if (entriesAt(entries, path).length > 0) {
     throw new HttpError(HttpStatus.Conflict, `"${path}" already exists`);
   }
-  return [...entries, { path, blob: null }];
+  return [...entries, { path, blob: null, executable: false }];
 }
 
 /**
@@ -170,9 +180,10 @@ export function movePath(entries: readonly TreeEntry[], from: string, to: string
  *
  * @param a - One list.
  * @param b - The other.
- * @returns True when every path has the same bytes in both.
+ * @returns True when every path has the same bytes, and is executable or not, in both.
  */
 export function isSameTree(a: readonly TreeEntry[], b: readonly TreeEntry[]): boolean {
-  const blobs = new Map(b.map((entry) => [entry.path, entry.blob?.blobId ?? null]));
-  return a.length === b.length && a.every((entry) => blobs.get(entry.path) === (entry.blob?.blobId ?? null));
+  const keyOf = ({ blob, executable }: TreeEntry) => `${blob?.blobId ?? ''} ${executable}`;
+  const others = new Map(b.map((entry) => [entry.path, keyOf(entry)]));
+  return a.length === b.length && a.every((entry) => others.get(entry.path) === keyOf(entry));
 }

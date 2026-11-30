@@ -95,12 +95,18 @@ async function importSkills(vault: SkillVault, request: TransferRequest, log: (l
   for (const { entry, reason } of folder.skipped) {
     log(`${entry}: skipped, ${reason}`);
   }
-  for (const { bundle, omitted } of folder.found) {
+  for (const { bundle, omitted, mistyped } of folder.found) {
     try {
       const result = await vault.load(bundle, request.isReplacing);
       counts[result] += 1;
       if (result === 'differs') {
         log(`${bundle.name}: not imported, a skill of that name differs (--replace replaces it, keeping its history)`);
+      }
+      if (result === 'differs') {
+        continue;
+      }
+      for (const key of mistyped) {
+        log(`${bundle.name}: without the value of ${JSON.stringify(key)} as it is written`);
       }
       for (const link of omitted) {
         log(`${bundle.name}: without "${link}", a link or special file`);

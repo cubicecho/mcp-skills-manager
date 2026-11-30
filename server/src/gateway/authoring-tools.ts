@@ -638,12 +638,9 @@ export function buildAuthoringTools(deps: AuthoringDeps): AuthoringTool[] {
       target: { skill: (input) => input.skill, access: 'write' },
       run: async (input) => {
         const skill = await guard(() =>
-          store.writeSupportingFile(
-            input.skill,
-            input.path,
-            Buffer.from(input.content, input.encoding ?? 'utf8'),
-            input.base_version,
-          ),
+          store.writeSupportingFile(input.skill, input.path, Buffer.from(input.content, input.encoding ?? 'utf8'), {
+            baseVersion: input.base_version,
+          }),
         );
         return `Wrote "${input.path}" to skill "${skill.name}" (version ${skill.version}). ${fileSummary(skill)}`;
       },

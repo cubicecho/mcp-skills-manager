@@ -187,14 +187,18 @@ async function importSkills(tx: Transaction, folder: SkillsFolder): Promise<void
   for (const { bundle, changedAt } of folder.found) {
     const entries = [];
     for (const file of bundle.files) {
-      entries.push({ path: file.path, blob: await putBlob(tx, file.content) });
+      entries.push({
+        path: file.path,
+        blob: await putBlob(tx, file.content),
+        executable: file.executable ?? false,
+      });
     }
     const { name: _declared, ...document } = parseDocument(bundle.document);
     await insertSkill(tx, {
       ...document,
       name: bundle.name,
       format: bundle.format,
-      entries: [...entries, ...bundle.folders.map((path) => ({ path, blob: null }))],
+      entries: [...entries, ...bundle.folders.map((path) => ({ path, blob: null, executable: false }))],
       change: SkillChange.Imported,
       savedAt: changedAt,
     });
@@ -244,7 +248,13 @@ function warnOfSkipped(skillsDir: string, folder: SkillsFolder): void {
   for (const { entry, reason } of folder.skipped) {
     console.error(`[db] not importing ${path.join(skillsDir, entry)}: ${reason}. It is left where it is`);
   }
-  for (const { entry, omitted } of folder.found) {
+  for (const { entry, bundle, omitted, mistyped } of folder.found) {
+    for (const key of mistyped) {
+      // The key only: a value may be a secret.
+      console.warn(
+        `[db] imported skill "${bundle.name}" without the value of ${JSON.stringify(key)} as it was written`,
+      );
+    }
     for (const link of omitted) {
       console.warn(`[db] imported ${path.join(skillsDir, entry)} without "${link}", a link or special file`);
     }

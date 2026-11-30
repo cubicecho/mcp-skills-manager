@@ -391,7 +391,8 @@ export function useMoveSkillPath(name: string) {
 export function useDeleteSkillFile(name: string) {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: (filePath: string) => api.deleteSkillFile(name, filePath),
+    mutationFn: ({ path, baseVersion }: { path: string; baseVersion: number }) =>
+      api.deleteSkillFile(name, path, baseVersion),
     onSuccess: (skill) => cacheSkillAfterFileChange(queryClient, name, skill),
   });
 }

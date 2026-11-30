@@ -73,6 +73,8 @@ export const skillFileContentSchema = z.object({
   path: skillRelPathSchema,
   content: z.string(),
   encoding: fileEncodingSchema.default('utf8'),
+  /** Whether the file is executable; left out when the upload cannot tell, and a file it replaces then decides. */
+  executable: z.boolean().optional(),
 });
 /** One file of an upload: its path, content and encoding. */
 export type SkillFileContent = z.infer<typeof skillFileContentSchema>;
@@ -130,6 +132,7 @@ export type SkillFileRead = z.infer<typeof skillFileReadSchema>;
 export const createSkillFolderRequestSchema = z.object({
   /** Directory path relative to the skill root, e.g. "reference/examples". */
   path: skillRelPathSchema,
+  baseVersion: baseVersionSchema,
 });
 /** What POST /api/skills/:name/folders accepts. */
 export type CreateSkillFolderRequest = z.infer<typeof createSkillFolderRequestSchema>;

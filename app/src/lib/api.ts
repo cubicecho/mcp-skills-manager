@@ -290,10 +290,11 @@ export function moveSkillPath(name: string, body: MoveSkillPathRequest): Promise
  *
  * @param name - Skill slug.
  * @param filePath - File or folder path relative to the skill root.
+ * @param baseVersion - The version it is deleted from; refused when what it deletes has changed since.
  * @returns The skill with its updated file list.
  */
-export function deleteSkillFile(name: string, filePath: string): Promise<SkillDetail> {
-  return request(`${skillUrl(name)}/files?path=${encodeURIComponent(filePath)}`, {
+export function deleteSkillFile(name: string, filePath: string, baseVersion: number): Promise<SkillDetail> {
+  return request(`${skillUrl(name)}/files?path=${encodeURIComponent(filePath)}&baseVersion=${baseVersion}`, {
     method: 'DELETE',
   });
 }
@@ -339,6 +340,16 @@ export function restoreSkillVersion(name: string, version: number): Promise<Skil
  */
 export function failedWith(error: unknown, code: ApiErrorCode): boolean {
   return error instanceof ApiRequestError && error.code === code;
+}
+
+/**
+ * Tells whether a request failed because what it asked for is not there.
+ *
+ * @param error - What a request threw; null when it did not.
+ * @returns True when it did.
+ */
+export function isNotFound(error: unknown): boolean {
+  return error instanceof ApiRequestError && error.status === HttpStatus.NotFound;
 }
 
 /**

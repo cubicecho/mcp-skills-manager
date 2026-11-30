@@ -23,7 +23,7 @@ import {
   slugSchema,
   workspaceConfigSchema,
 } from '@mcp-skills/shared';
-import { zipSync } from 'fflate';
+import { type Zippable, zipSync } from 'fflate';
 import { resolveAuth } from '../auth.ts';
 import { AUTH_TOKEN_BYTES, CHANGE_DEBOUNCE_MS } from '../core/defaults.ts';
 import type { DB, Transaction } from '../db/database.ts';
@@ -43,7 +43,7 @@ import {
   type StoredSkill,
   savedBody,
 } from './skill-content.ts';
-import { layOut, type SkillBundle } from './skill-dir.ts';
+import { type BundleFile, layOut, type SkillBundle } from './skill-dir.ts';
 import { isBinary, safeRelPath } from './skill-files.ts';
 import { SKILL_FILE } from './skill-layout.ts';
 import type { LockedSkill, NewSkill } from './skill-records.ts';
@@ -63,6 +63,15 @@ import { UsageTracker } from './usage-tracker.ts';
 
 /** The fields of a skill's document an edit may carry, each checked on its own for a stale edit. */
 const DOCUMENT_FIELDS = ['description', 'body', 'tags'] as const;
+
+/** The zip format's number for Unix, whose entries carry a mode. */
+const ZIP_OS_UNIX = 3;
+/** The mode of a regular file. */
+const ZIP_FILE_MODE = 0o100644;
+/** The mode of an executable file. */
+const ZIP_EXECUTABLE_MODE = 0o100755;
+/** A zip entry's mode is in the upper 16 bits of its attributes. */
+const ZIP_MODE_SHIFT = 65_536;
 
 /** What loading a bundle came to. */
 export type LoadResult = 'added' | 'replaced' | 'unchanged' | 'differs';
@@ -216,17 +225,21 @@ function syncedSource(source: GitSource, commit: string): SkillSource {
  *
  * @param tx - The transaction.
  * @param bundle - The files and empty folders.
+ * @param [replaced] - The entries they replace, which decide what is executable where the files do not say.
  * @returns The entries. Throws 400 for an unsafe path, and 409 when two cannot both be there.
  */
 async function storeFiles(
   tx: Transaction,
   { files, folders }: Pick<SkillBundle, 'files' | 'folders'>,
+  replaced: readonly TreeEntry[] = [],
 ): Promise<TreeEntry[]> {
+  const wasExecutable = new Map(replaced.map((entry) => [entry.path, entry.executable]));
   let entries: TreeEntry[] = [];
   for (const file of files) {
     const rel = safeRelPath(file.path);
     requireNotSkillFile(rel);
-    entries = putFile(entries, rel, await skillRecords.putBlob(tx, file.content));
+    const executable = file.executable ?? wasExecutable.get(rel);
+    entries = putFile(entries, rel, await skillRecords.putBlob(tx, file.content), executable);
   }
   for (const folder of folders) {
     const rel = safeRelPath(folder);
@@ -243,11 +256,7 @@ async function storeFiles(
  * @param input - The name to save under, the layout and the files.
  * @returns The bundle. Throws 400 when the files make no skill of that layout.
  */
-function uploadedBundle(input: {
-  name: string;
-  format: Skill['format'];
-  files: { path: string; content: Buffer }[];
-}): SkillBundle {
+function uploadedBundle(input: { name: string; format: Skill['format']; files: BundleFile[] }): SkillBundle {
   const { name, format, files } = input;
   const [only] = files;
   if (only === undefined) {
@@ -260,7 +269,7 @@ function uploadedBundle(input: {
     }
     return { name, format, document: only.content.toString('utf8'), files: [], folders: [] };
   }
-  const entries = files.map((file) => ({ path: safeRelPath(file.path), content: file.content }));
+  const entries = files.map((file) => ({ ...file, path: safeRelPath(file.path) }));
   const document = entries.find((entry) => entry.path === SKILL_FILE);
   if (document === undefined) {
     throw new HttpError(HttpStatus.BadRequest, 'A directory skill must include a SKILL.md at its root');
@@ -274,12 +283,19 @@ function uploadedBundle(input: {
  *
  * @param a - One bundle.
  * @param b - The other.
- * @returns True when every path has the same bytes, and the same folders are empty.
+ * @returns True when every path has the same bytes, is executable or not alike where both tell, and the same folders are empty.
  */
 function isSameFiles(a: SkillBundle, b: SkillBundle): boolean {
-  const others = new Map(b.files.map((file) => [file.path, file.content]));
-  const hasSameFiles =
-    a.files.length === b.files.length && a.files.every((file) => others.get(file.path)?.equals(file.content) === true);
+  const others = new Map(b.files.map((file) => [file.path, file]));
+  const isSame = (file: BundleFile): boolean => {
+    const other = others.get(file.path);
+    if (other === undefined || other.content.equals(file.content) === false) {
+      return false;
+    }
+    const isUntold = file.executable === undefined || other.executable === undefined;
+    return isUntold || file.executable === other.executable;
+  };
+  const hasSameFiles = a.files.length === b.files.length && a.files.every(isSame);
   return hasSameFiles && [...a.folders].sort().join('\n') === [...b.folders].sort().join('\n');
 }
 
@@ -824,7 +840,7 @@ export class ConfigStore extends EventEmitter<{ change: [ConfigState] }> {
   async importSkill(input: {
     name: string;
     format: Skill['format'];
-    files: { path: string; content: Buffer }[];
+    files: BundleFile[];
     /** Replaces the skill that has the name. */
     isReplacing?: boolean;
   }): Promise<Skill> {
@@ -864,13 +880,13 @@ export class ConfigStore extends EventEmitter<{ change: [ConfigState] }> {
    */
   private replaceContent(name: string, bundle: SkillBundle, change: SkillChange): Promise<Skill> {
     const { description, body, tags, frontmatter } = parseDocument(bundle.document);
-    return this.changeContent(name, change, async (_locked, tx) => ({
+    return this.changeContent(name, change, async ({ content }, tx) => ({
       description,
       body,
       tags,
       frontmatter,
       format: bundle.format,
-      entries: await storeFiles(tx, bundle),
+      entries: await storeFiles(tx, bundle, content.entries),
     }));
   }
 
@@ -919,9 +935,9 @@ export class ConfigStore extends EventEmitter<{ change: [ConfigState] }> {
       const skill = await skillRecords.readSkill(tx, id);
       const entries = await skillRecords.readSkillEntries(tx, id);
       const files: SkillBundle['files'] = [];
-      for (const { path, blob } of entries) {
+      for (const { path, blob, executable } of entries) {
         if (blob !== null) {
-          files.push({ path, content: await skillRecords.readBlob(tx, blob.blobId) });
+          files.push({ path, content: await skillRecords.readBlob(tx, blob.blobId), executable });
         }
       }
       return {
@@ -1128,19 +1144,26 @@ export class ConfigStore extends EventEmitter<{ change: [ConfigState] }> {
    * @param name - Skill slug.
    * @param relPath - Where to write, relative to the skill's folder; SKILL.md is refused.
    * @param content - The file's bytes.
-   * @param [baseVersion] - The version the write was based on; it is refused when the file has changed since.
+   * @param [options] - What the write says beside the bytes.
+   * @param [options.baseVersion] - The version it was based on; it is refused when the file has changed since.
+   * @param [options.executable] - Whether the file is executable; left out, a file it replaces decides.
    * @returns The skill with its file list refreshed.
    *
    * @remarks
    * A `file`-format skill becomes a `dir`.
    */
-  async writeSupportingFile(name: string, relPath: string, content: Buffer, baseVersion?: number): Promise<Skill> {
+  async writeSupportingFile(
+    name: string,
+    relPath: string,
+    content: Buffer,
+    { baseVersion, executable }: { baseVersion?: number; executable?: boolean } = {},
+  ): Promise<Skill> {
     this.requireSkill(name);
     const rel = safeRelPath(relPath);
     requireNotSkillFile(rel);
     return this.changeFiles(
       name,
-      async (entries, tx) => putFile(entries, rel, await skillRecords.putBlob(tx, content)),
+      async (entries, tx) => putFile(entries, rel, await skillRecords.putBlob(tx, content), executable),
       { baseVersion, paths: [rel] },
     );
   }
@@ -1209,13 +1232,14 @@ export class ConfigStore extends EventEmitter<{ change: [ConfigState] }> {
    *
    * @param name - Skill slug.
    * @param relPath - The folder's path, relative to the skill's folder; nothing may exist there yet.
+   * @param [baseVersion] - The version the request was based on; it is refused when something came there since.
    * @returns The skill with its file list refreshed.
    */
-  async createSupportingFolder(name: string, relPath: string): Promise<Skill> {
+  async createSupportingFolder(name: string, relPath: string, baseVersion?: number): Promise<Skill> {
     this.requireSkill(name);
     const rel = safeRelPath(relPath);
     requireNotSkillFile(rel);
-    return this.changeFiles(name, (entries) => addFolder(entries, rel));
+    return this.changeFiles(name, (entries) => addFolder(entries, rel), { baseVersion, paths: [rel] });
   }
 
   /**
@@ -1224,7 +1248,7 @@ export class ConfigStore extends EventEmitter<{ change: [ConfigState] }> {
    * @param name - Skill slug.
    * @param fromPath - The existing path, relative to the skill's folder.
    * @param toPath - The new path; nothing may exist there yet.
-   * @param [baseVersion] - The version the move was based on; it is refused when what it moves has changed since.
+   * @param [baseVersion] - The version the move was based on; it is refused when what it moves, or where it goes, has changed since.
    * @returns The skill with its file list refreshed, or the skill untouched when both paths are the same.
    *
    * @remarks
@@ -1238,7 +1262,7 @@ export class ConfigStore extends EventEmitter<{ change: [ConfigState] }> {
     if (from === to) {
       return existing;
     }
-    return this.changeFiles(name, (entries) => movePath(entries, from, to), { baseVersion, paths: [from] });
+    return this.changeFiles(name, (entries) => movePath(entries, from, to), { baseVersion, paths: [from, to] });
   }
 
   /**
@@ -1263,9 +1287,10 @@ export class ConfigStore extends EventEmitter<{ change: [ConfigState] }> {
    */
   async exportSkillZip(name: string): Promise<Buffer> {
     const bundle = await this.readBundle(name);
-    const entries: Record<string, Uint8Array> = {};
-    for (const [rel, content] of layOut(bundle)) {
-      entries[rel] = content;
+    const entries: Zippable = {};
+    for (const [rel, { content, executable }] of layOut(bundle)) {
+      const mode = executable === true ? ZIP_EXECUTABLE_MODE : ZIP_FILE_MODE;
+      entries[rel] = [content, { os: ZIP_OS_UNIX, attrs: mode * ZIP_MODE_SHIFT }];
     }
     return Buffer.from(zipSync(entries));
   }

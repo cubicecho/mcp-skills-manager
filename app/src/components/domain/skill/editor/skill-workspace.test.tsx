@@ -277,4 +277,18 @@ describe('SkillWorkspace', () => {
 
     await waitFor(() => expect(screen.getByText(`Open file: ${SKILL_MD_KEY}`)).toBeInTheDocument());
   });
+
+  it('keeps a deleted file open while there are unsaved edits to it, and leaves it once they are discarded', async () => {
+    await renderWorkspace(SKILL, 'docs/notes.md');
+    await userEvent.click(screen.getByRole('button', { name: 'Edit' }));
+    await userEvent.type(screen.getByRole('textbox', { name: 'docs/notes.md' }), '!');
+
+    await userEvent.click(screen.getByRole('button', { name: 'Files deleted' }));
+    expect(screen.getByRole('textbox', { name: 'docs/notes.md' })).toHaveValue('# Notes!');
+    expect(onSelect).not.toHaveBeenCalled();
+
+    await userEvent.click(screen.getByRole('button', { name: /Close/ }));
+    await userEvent.click(screen.getByRole('button', { name: 'Discard' }));
+    await waitFor(() => expect(screen.getByText(`Open file: ${SKILL_MD_KEY}`)).toBeInTheDocument());
+  });
 });

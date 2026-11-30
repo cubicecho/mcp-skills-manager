@@ -12,6 +12,14 @@ import { parseDocument, requireStorable } from './skill-content.ts';
 import { isBinary, toPosix, walkEntries } from './skill-files.ts';
 import { dirSkillPath, isMarkdownFile, SKILL_FILE, skillFolder, skillPath } from './skill-layout.ts';
 
+/** A supporting file, apart from where it is stored. */
+export interface BundleFile {
+  path: string;
+  content: Buffer;
+  /** Whether it is executable; undefined where that cannot be told, and a file it replaces then decides. */
+  executable?: boolean;
+}
+
 /** A skill as files, apart from where it is stored. */
 export interface SkillBundle {
   name: string;
@@ -19,7 +27,7 @@ export interface SkillBundle {
   /** Its SKILL.md, or flat `.md`. */
   document: string;
   /** Its supporting files, by path. */
-  files: { path: string; content: Buffer }[];
+  files: BundleFile[];
   /** Folders with nothing in them. */
   folders: string[];
 }
@@ -31,6 +39,8 @@ export interface FoundSkill {
   bundle: SkillBundle;
   /** Links and other special files in it, which no skill holds. */
   omitted: string[];
+  /** Frontmatter keys whose value is not kept as written. */
+  mistyped: string[];
   /** When its document was last changed. */
   changedAt: Date;
 }
@@ -72,14 +82,31 @@ async function readDocument(file: string): Promise<string> {
   return content.toString('utf8');
 }
 
+/** The permission bit that lets a file's owner run it. */
+const OWNER_EXECUTE = 0o100;
+/** How an executable file is written. */
+const EXECUTABLE_MODE = 0o755;
+
+/**
+ * Tells whether a file is executable.
+ *
+ * @param file - Absolute path.
+ * @returns True when its owner may run it.
+ */
+async function isExecutable(file: string): Promise<boolean> {
+  return ((await stat(file)).mode & OWNER_EXECUTE) !== 0;
+}
+
 /**
  * Reads the supporting files of a folder skill.
  *
  * @param dir - The skill's folder, absolute.
+ * @param [hasModes] - Whether the folder's permission bits mean anything, as on a network share they may not.
  * @returns Its files and empty folders, and what is neither (a link), which no skill holds.
  */
 export async function readSkillFiles(
   dir: string,
+  hasModes = true,
 ): Promise<Pick<SkillBundle, 'files' | 'folders'> & Pick<FoundSkill, 'omitted'>> {
   const files: SkillBundle['files'] = [];
   const folders: string[] = [];
@@ -94,10 +121,22 @@ export async function readSkillFiles(
     } else if (entry.isFile() === false) {
       omitted.push(rel);
     } else if (rel !== SKILL_FILE) {
-      files.push({ path: rel, content: await readFile(full) });
+      const executable = hasModes ? await isExecutable(full) : undefined;
+      files.push({ path: rel, content: await readFile(full), ...(executable === undefined ? {} : { executable }) });
     }
   }
   return { files, folders, omitted };
+}
+
+/**
+ * Tells whether a skill's folder has permission bits that mean anything: where even its document is executable, as on
+ * a network share, they do not.
+ *
+ * @param document - The document, absolute.
+ * @returns True when they do.
+ */
+async function hasMeaningfulModes(document: string): Promise<boolean> {
+  return (await isExecutable(document)) === false;
 }
 
 /**
@@ -112,7 +151,7 @@ async function readBundle(
   dir: string,
   relPath: string,
   format: SkillFormat,
-): Promise<Pick<FoundSkill, 'bundle' | 'omitted'>> {
+): Promise<Pick<FoundSkill, 'bundle' | 'omitted' | 'mistyped'>> {
   const full = path.join(dir, relPath);
   const document = await readDocument(full);
   const basename = skillFolder({ path: relPath, format });
@@ -123,8 +162,10 @@ async function readBundle(
     throw new Error(`name "${name}" is not a valid slug (set a valid \`name\` in its frontmatter)`);
   }
   const { omitted, ...rest } =
-    format === 'dir' ? await readSkillFiles(path.dirname(full)) : { files: [], folders: [], omitted: [] };
-  return { bundle: { name, format, document, ...rest }, omitted };
+    format === 'dir'
+      ? await readSkillFiles(path.dirname(full), await hasMeaningfulModes(full))
+      : { files: [], folders: [], omitted: [] };
+  return { bundle: { name, format, document, ...rest }, omitted, mistyped: parsed.mistyped };
 }
 
 /**
@@ -159,13 +200,13 @@ export async function readSkillsFolder(dir: string): Promise<SkillsFolder> {
       continue;
     }
     try {
-      const { bundle, omitted } = await readBundle(dir, location.relPath, location.format);
+      const { bundle, omitted, mistyped } = await readBundle(dir, location.relPath, location.format);
       const clash = folder.found.find((other) => other.bundle.name === bundle.name);
       if (clash !== undefined) {
         throw new Error(`"${clash.entry}" already provides the name "${bundle.name}"`);
       }
       const { mtime } = await stat(path.join(dir, location.relPath));
-      folder.found.push({ entry: entry.name, bundle, omitted, changedAt: mtime });
+      folder.found.push({ entry: entry.name, bundle, omitted, mistyped, changedAt: mtime });
     } catch (error) {
       folder.skipped.push({ entry: entry.name, reason: errorMessage(error) });
     }
@@ -182,12 +223,29 @@ export type ExportResult = 'written' | 'unchanged' | 'differs';
  * @param bundle - The skill.
  * @returns The files by path, relative to the folder of skills.
  */
-export function layOut(bundle: SkillBundle): Map<string, Buffer> {
-  const files = new Map<string, Buffer>([[skillPath(bundle.format, bundle.name), Buffer.from(bundle.document)]]);
-  for (const file of bundle.files) {
-    files.set(`${bundle.name}/${file.path}`, file.content);
+export function layOut(bundle: SkillBundle): Map<string, Omit<BundleFile, 'path'>> {
+  const document = { content: Buffer.from(bundle.document), executable: false };
+  const files = new Map<string, Omit<BundleFile, 'path'>>([[skillPath(bundle.format, bundle.name), document]]);
+  for (const { path: rel, ...file } of bundle.files) {
+    files.set(`${bundle.name}/${rel}`, file);
   }
   return files;
+}
+
+/**
+ * Tells whether a file is there as a bundle has it.
+ *
+ * @param full - Absolute path.
+ * @param file - What the bundle has.
+ * @param hasModes - Whether permission bits there mean anything.
+ * @returns True when it has the same bytes and, where that can be told, is executable or not alike.
+ */
+async function isSameFile(full: string, file: Omit<BundleFile, 'path'>, hasModes: boolean): Promise<boolean> {
+  const isThere = existsSync(full) && (await stat(full)).isFile();
+  if (isThere === false || file.content.equals(await readFile(full)) === false) {
+    return false;
+  }
+  return hasModes === false || file.executable === undefined || file.executable === (await isExecutable(full));
 }
 
 /**
@@ -198,16 +256,15 @@ export function layOut(bundle: SkillBundle): Map<string, Buffer> {
  * @param files - Its files, laid out.
  * @returns `written` when nothing is there, so it is to be written.
  */
-async function compare(dir: string, bundle: SkillBundle, files: Map<string, Buffer>): Promise<ExportResult> {
+async function compare(dir: string, bundle: SkillBundle, files: ReturnType<typeof layOut>): Promise<ExportResult> {
   const folder = path.join(dir, bundle.name);
-  const own = bundle.format === 'dir' ? folder : path.join(dir, skillPath('file', bundle.name));
-  if (existsSync(own) === false) {
+  const document = path.join(dir, skillPath(bundle.format, bundle.name));
+  if (existsSync(bundle.format === 'dir' ? folder : document) === false) {
     return 'written';
   }
-  for (const [rel, content] of files) {
-    const full = path.join(dir, rel);
-    const isSame = existsSync(full) && (await stat(full)).isFile() && content.equals(await readFile(full));
-    if (isSame === false) {
+  const hasModes = existsSync(document) && (await hasMeaningfulModes(document));
+  for (const [rel, file] of files) {
+    if ((await isSameFile(path.join(dir, rel), file, hasModes)) === false) {
       return 'differs';
     }
   }
@@ -242,10 +299,10 @@ export async function writeBundle(dir: string, bundle: SkillBundle, isReplacing:
     return result;
   }
   await mkdir(dir, { recursive: true });
-  for (const [rel, content] of files) {
+  for (const [rel, { content, executable }] of files) {
     const full = path.join(dir, rel);
     await mkdir(path.dirname(full), { recursive: true });
-    await writeBufferAtomic(full, content);
+    await writeBufferAtomic(full, content, executable === true ? EXECUTABLE_MODE : undefined);
   }
   for (const folder of bundle.folders) {
     await mkdir(path.join(dir, bundle.name, folder), { recursive: true });

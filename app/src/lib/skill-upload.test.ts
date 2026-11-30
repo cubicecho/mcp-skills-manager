@@ -102,6 +102,23 @@ describe('normalizeUploadFile', () => {
     );
   });
 
+  it('keeps which files of a zip are executable, where the zip says', () => {
+    const entry = (mode: number): [Uint8Array, { os: number; attrs: number }] => [
+      strToU8('x'),
+      { os: 3, attrs: mode * 65_536 },
+    ];
+    const zip = (document: number) =>
+      picked('skill.zip', zipSync({ 'SKILL.md': entry(document), 'run.sh': entry(0o100755), 'é.md': entry(0o100644) }));
+    const bits = (upload: ReturnType<typeof normalizeUploadFile>) => upload.files.map((file) => file.executable);
+    expect(bits(normalizeUploadFile(zip(0o100644)))).toEqual([false, true, false]);
+    // Every file is executable where it was made: that says nothing of this one.
+    expect(bits(normalizeUploadFile(zip(0o100755)))).toEqual([undefined, undefined, undefined]);
+    expect(bits(normalizeUploadFile(pickedZip('dos.zip', { 'SKILL.md': '# S', 'run.sh': 'x' })))).toEqual([
+      undefined,
+      undefined,
+    ]);
+  });
+
   it('refuses an empty zip', () => {
     expect(normalizeUploadFile(picked('broken.zip', 'not a zip'))).toEqual({
       format: 'dir',

@@ -22,6 +22,17 @@ const filePaths = (skill: { files: { path: string; type: 'file' | 'dir' }[] }) =
 const dirPaths = (skill: { files: { path: string; type: 'file' | 'dir' }[] }) =>
   skill.files.filter((f) => f.type === 'dir').map((f) => f.path);
 
+/** The Unix mode of each entry of a zip, read from its central directory. */
+function zipModes(zip: Buffer): Record<string, number> {
+  const modes: Record<string, number> = {};
+  const signature = Buffer.from([0x50, 0x4b, 0x01, 0x02]);
+  for (let at = zip.indexOf(signature); at >= 0; at = zip.indexOf(signature, at + 1)) {
+    const name = zip.subarray(at + 46, at + 46 + zip.readUInt16LE(at + 28)).toString('utf8');
+    modes[name] = zip.readUInt32LE(at + 38) >>> 16;
+  }
+  return modes;
+}
+
 describe('ConfigStore supporting files & import', () => {
   const temp = useTempStore();
 
@@ -580,6 +591,8 @@ describe('ConfigStore git-linked skills', () => {
   const source = { repo: 'https://example.com/acme/skills.git', ref: 'main', path: 'skills/demo' };
   /** What the fake repo currently holds: file contents by path, and the commit they are at. */
   let upstream: { commit: string; files: Record<string, string> };
+  /** The files the fake repo marks executable. */
+  const executable = new Set<string>();
   /** Set to hold the next fetch open until the returned function is called. */
   let gate: Promise<void> | null;
 
@@ -587,7 +600,7 @@ describe('ConfigStore git-linked skills', () => {
     await gate;
     for (const [rel, content] of Object.entries(upstream.files)) {
       await mkdir(path.dirname(path.join(destDir, rel)), { recursive: true });
-      await writeFile(path.join(destDir, rel), content);
+      await writeFile(path.join(destDir, rel), content, { mode: executable.has(rel) ? 0o755 : 0o644 });
     }
     return { commit: upstream.commit };
   };
@@ -686,6 +699,16 @@ describe('ConfigStore git-linked skills', () => {
     await expect(temp.store.syncSkill('demo')).rejects.toMatchObject({ status: 400 });
   });
 
+  it('takes the executable bits the source has', async () => {
+    upstream.files['run.sh'] = 'echo';
+    executable.add('run.sh');
+    const skill = await temp.store.importSkillFromSource({ source });
+    expect(skill.files.filter((file) => file.executable).map((file) => file.path)).toEqual(['run.sh']);
+    executable.clear();
+    upstream.commit = 'c2';
+    expect((await temp.store.syncSkill('demo')).skill.files.some((file) => file.executable)).toBe(false);
+  });
+
   it('refuses a second sync while one is in flight', async () => {
     await temp.store.importSkillFromSource({ source });
     let release = () => {};
@@ -768,7 +791,8 @@ describe('ConfigStore versions', () => {
     await temp.store.writeSupportingFile('doc', 'a.md', Buffer.from('a1'));
     await temp.store.writeSupportingFile('doc', 'a.md', Buffer.from('a2'));
     const stale = { status: 409, code: 'stale_edit' };
-    const write = (path: string) => temp.store.writeSupportingFile('doc', path, Buffer.from('mine'), 2);
+    const write = (path: string) =>
+      temp.store.writeSupportingFile('doc', path, Buffer.from('mine'), { baseVersion: 2 });
     await expect(write('a.md')).rejects.toMatchObject(stale);
     await expect(temp.store.moveSupportingPath('doc', 'a.md', 'b.md', 2)).rejects.toMatchObject(stale);
     await expect(temp.store.deleteSupportingFile('doc', 'a.md', 2)).rejects.toMatchObject(stale);
@@ -800,6 +824,66 @@ describe('ConfigStore versions', () => {
     }
     expect((await temp.store.getVersions('doc')).map(({ version }) => version)).toEqual([5, 4]);
     expect(await db.select().from(fileBlobs)).toEqual([]);
+  });
+
+  it('keeps the executable bit through a version, an overwrite, a move and a restore', async () => {
+    const isExecutable = (path: string) =>
+      temp.store.requireSkill('doc').files.find((f) => f.path === path)?.executable;
+    await temp.store.writeSupportingFile('doc', 'run.sh', Buffer.from('1'), { executable: true });
+    await temp.store.writeSupportingFile('doc', 'run.sh', Buffer.from('2'));
+    await temp.store.rewriteFile('doc', 'run.sh', () => Buffer.from('3'));
+    expect(isExecutable('run.sh')).toBe(true);
+    await temp.store.moveSupportingPath('doc', 'run.sh', 'bin/run.sh');
+    expect(isExecutable('bin/run.sh')).toBe(true);
+    expect((await temp.store.getVersion('doc', 2)).files).toMatchObject([{ path: 'run.sh', executable: true }]);
+
+    const { version } = await temp.store.writeSupportingFile('doc', 'bin/run.sh', Buffer.from('3'), {
+      executable: false,
+    });
+    expect(isExecutable('bin/run.sh')).toBeUndefined();
+    await temp.store.restoreVersion('doc', version - 1);
+    expect(isExecutable('bin/run.sh')).toBe(true);
+    await temp.store.reload();
+    expect(isExecutable('bin/run.sh')).toBe(true);
+  });
+
+  it('keeps the executable bit of a file an upload replaces without saying, and takes what it says', async () => {
+    await temp.store.writeSupportingFile('doc', 'run.sh', Buffer.from('1'), { executable: true });
+    const upload = (executable?: boolean) =>
+      temp.store.importSkill({
+        name: 'doc',
+        format: 'dir',
+        files: [
+          { path: 'SKILL.md', content: skillMd('doc', 'd') },
+          { path: 'run.sh', content: Buffer.from('2'), executable },
+        ],
+        isReplacing: true,
+      });
+    expect((await upload()).files).toMatchObject([{ path: 'run.sh', executable: true }]);
+    expect((await upload(false)).files[0]).not.toHaveProperty('executable');
+  });
+
+  it('marks executable files in a zip export', async () => {
+    await temp.store.writeSupportingFile('doc', 'run.sh', Buffer.from('1'), { executable: true });
+    const modes = zipModes(await temp.store.exportSkillZip('doc'));
+    expect(modes).toEqual({ 'doc/SKILL.md': 0o100644, 'doc/run.sh': 0o100755 });
+  });
+
+  it('refuses a folder where something has come since its base version', async () => {
+    await temp.store.writeSupportingFile('doc', 'new/a.md', Buffer.from('a'));
+    const stale = { status: 409, code: 'stale_edit' };
+    await expect(temp.store.createSupportingFolder('doc', 'new', 1)).rejects.toMatchObject(stale);
+    await expect(temp.store.createSupportingFolder('doc', 'new', 2)).rejects.toMatchObject({
+      status: 409,
+      code: undefined,
+    });
+    expect((await temp.store.createSupportingFolder('doc', 'other', 1)).version).toBe(3);
+  });
+
+  it('refuses a move onto where something has come since its base version', async () => {
+    await temp.store.writeSupportingFile('doc', 'a.md', Buffer.from('a'));
+    await temp.store.writeSupportingFile('doc', 'b.md', Buffer.from('b'));
+    await expect(temp.store.moveSupportingPath('doc', 'a.md', 'b.md', 2)).rejects.toMatchObject({ code: 'stale_edit' });
   });
 
   it('stores equal files once', async () => {

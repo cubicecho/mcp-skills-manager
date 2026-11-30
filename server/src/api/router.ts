@@ -190,6 +190,7 @@ export function createApiRouter(deps: ApiDeps): Router {
     const files = request.files.map((file) => ({
       path: file.path,
       content: Buffer.from(file.content, file.encoding),
+      executable: file.executable,
     }));
     if (request.replace === true && store.getSkill(name) !== undefined) {
       requireUnlinked(name);
@@ -286,7 +287,7 @@ export function createApiRouter(deps: ApiDeps): Router {
     requireUnlinked(name);
     const request = writeSkillFileRequestSchema.parse(req.body);
     const content = Buffer.from(request.content, request.encoding);
-    const skill = await store.writeSupportingFile(name, request.path, content, request.baseVersion);
+    const skill = await store.writeSupportingFile(name, request.path, content, request);
     res.json(toDetail(store, skill));
   });
 
@@ -295,7 +296,7 @@ export function createApiRouter(deps: ApiDeps): Router {
     const name = req.params.name;
     requireUnlinked(name);
     const request = createSkillFolderRequestSchema.parse(req.body);
-    const skill = await store.createSupportingFolder(name, request.path);
+    const skill = await store.createSupportingFolder(name, request.path, request.baseVersion);
     res.json(toDetail(store, skill));
   });
 

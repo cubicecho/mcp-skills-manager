@@ -1,5 +1,5 @@
 import { sql } from 'drizzle-orm';
-import { index, pgTable, text, uniqueIndex, uuid } from 'drizzle-orm/pg-core';
+import { boolean, index, pgTable, text, uniqueIndex, uuid } from 'drizzle-orm/pg-core';
 import { fileBlobs } from './file-blobs.ts';
 import { skills } from './skills.ts';
 
@@ -15,6 +15,8 @@ export const skillFiles = pgTable(
     path: text('path').notNull(),
     /** The file's bytes; null for a folder. */
     blobId: uuid('blob_id').references(() => fileBlobs.id),
+    /** Whether an export marks it executable. */
+    executable: boolean('executable').notNull().default(false),
   },
   (table) => [
     uniqueIndex('uq_skill_files_skill_id_path').on(table.skillId, table.path),

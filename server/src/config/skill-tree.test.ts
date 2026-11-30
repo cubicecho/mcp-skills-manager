@@ -2,8 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { addFolder, isSameTree, listEntries, movePath, putFile, removePath, type TreeEntry } from './skill-tree.ts';
 
 const blob = { blobId: 'b1', size: 3 };
-const file = (path: string): TreeEntry => ({ path, blob });
-const folder = (path: string): TreeEntry => ({ path, blob: null });
+const file = (path: string): TreeEntry => ({ path, blob, executable: false });
+const folder = (path: string): TreeEntry => ({ path, blob: null, executable: false });
 const paths = (entries: TreeEntry[]) => listEntries(entries).map((entry) => entry.path);
 
 describe('a skill’s files', () => {
@@ -39,7 +39,7 @@ describe('a skill’s files', () => {
 
   it('compares by bytes', () => {
     expect(isSameTree([file('a'), folder('b')], [folder('b'), file('a')])).toBe(true);
-    expect(isSameTree([file('a')], [{ path: 'a', blob: { blobId: 'b2', size: 3 } }])).toBe(false);
+    expect(isSameTree([file('a')], [{ path: 'a', blob: { blobId: 'b2', size: 3 }, executable: false }])).toBe(false);
     expect(isSameTree([file('a')], [])).toBe(false);
   });
 });

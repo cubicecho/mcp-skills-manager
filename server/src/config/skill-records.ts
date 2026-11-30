@@ -42,6 +42,7 @@ interface EntryRow {
   path: string;
   blobId: string | null;
   size: number | null;
+  executable: boolean;
 }
 
 /**
@@ -52,9 +53,9 @@ interface EntryRow {
  */
 function groupEntries(rows: EntryRow[]): Map<string, TreeEntry[]> {
   const grouped = new Map<string, TreeEntry[]>();
-  for (const { ownerId, path, blobId, size } of rows) {
+  for (const { ownerId, path, blobId, size, executable } of rows) {
     const entries = grouped.get(ownerId) ?? [];
-    entries.push({ path, blob: blobId === null ? null : { blobId, size: size ?? 0 } });
+    entries.push({ path, blob: blobId === null ? null : { blobId, size: size ?? 0 }, executable });
     grouped.set(ownerId, entries);
   }
   return grouped;
@@ -69,7 +70,13 @@ function groupEntries(rows: EntryRow[]): Map<string, TreeEntry[]> {
  */
 async function readEntries(db: Queries, skillId?: string): Promise<Map<string, TreeEntry[]>> {
   const rows = await db
-    .select({ ownerId: skillFiles.skillId, path: skillFiles.path, blobId: skillFiles.blobId, size: fileBlobs.size })
+    .select({
+      ownerId: skillFiles.skillId,
+      path: skillFiles.path,
+      blobId: skillFiles.blobId,
+      size: fileBlobs.size,
+      executable: skillFiles.executable,
+    })
     .from(skillFiles)
     .leftJoin(fileBlobs, eq(fileBlobs.id, skillFiles.blobId))
     .where(skillId === undefined ? undefined : eq(skillFiles.skillId, skillId));
@@ -258,7 +265,9 @@ async function writeEntries(tx: Queries, skillId: string, entries: TreeEntry[]):
   if (entries.length > 0) {
     await tx
       .insert(skillFiles)
-      .values(entries.map(({ path, blob }) => ({ skillId, path, blobId: blob?.blobId ?? null })));
+      .values(
+        entries.map(({ path, blob, executable }) => ({ skillId, path, blobId: blob?.blobId ?? null, executable })),
+      );
   }
 }
 
@@ -354,9 +363,14 @@ export async function saveContent(
     throw new Error(`Keeping version ${version} of skill "${row.name}" returned no row`);
   }
   if (oldEntries.length > 0) {
-    await tx
-      .insert(skillVersionFiles)
-      .values(oldEntries.map(({ path, blob }) => ({ versionId: kept.id, path, blobId: blob?.blobId ?? null })));
+    await tx.insert(skillVersionFiles).values(
+      oldEntries.map(({ path, blob, executable }) => ({
+        versionId: kept.id,
+        path,
+        blobId: blob?.blobId ?? null,
+        executable,
+      })),
+    );
   }
   const { entries, ...document } = next;
   await tx
@@ -451,6 +465,7 @@ export async function readVersion(
       path: skillVersionFiles.path,
       blobId: skillVersionFiles.blobId,
       size: fileBlobs.size,
+      executable: skillVersionFiles.executable,
     })
     .from(skillVersionFiles)
     .leftJoin(fileBlobs, eq(fileBlobs.id, skillVersionFiles.blobId))

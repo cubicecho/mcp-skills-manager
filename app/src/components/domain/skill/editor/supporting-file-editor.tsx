@@ -6,14 +6,20 @@ import { EditorFrame, type EditorHandle } from '@/components/domain/skill/editor
 import { FileLoadState } from '@/components/domain/skill/editor/file-load-state';
 import { MarkdownEditor } from '@/components/markdown-editor';
 import { useHotkey } from '@/components/ui/hotkey';
-import { failedWith } from '@/lib/api';
+import { failedWith, isNotFound } from '@/lib/api';
 import { useFormStore } from '@/lib/form-store';
-import { useSkillFileContent, useWriteSkillFile } from '@/lib/queries';
+import { useFetchSkill, useSkillFileContent, useWriteSkillFile } from '@/lib/queries';
 import { useToasts } from '@/lib/toast';
 
 /** A file's text, and the skill's version it was read at. */
 interface FileBase {
   text: string;
+  version: number;
+}
+
+/** The file as someone else left it; with no text when they deleted it. */
+interface Theirs {
+  text: string | null;
   version: number;
 }
 
@@ -23,6 +29,7 @@ export function SupportingFileEditor({
   path,
   ref,
   onClose,
+  onGone,
 }: {
   /** The skill the file belongs to. */
   skillName: string;
@@ -32,6 +39,8 @@ export function SupportingFileEditor({
   ref?: Ref<EditorHandle>;
   /** Called when the reader leaves the editor for the preview. */
   onClose: () => void;
+  /** Called when the file was deleted by someone else, and the reader leaves it so. Keep it the same between renders. */
+  onGone: () => void;
 }) {
   const toast = useToasts();
   const file = useSkillFileContent(skillName, path);
@@ -42,7 +51,10 @@ export function SupportingFileEditor({
   // What the edits are made to: the file's text, and the version it was read at. Unset until the file arrives.
   const [base, setBase] = useState<FileBase>();
   // The file as someone else saved it, once a save has been refused for it.
-  const [theirs, setTheirs] = useState<FileBase>();
+  const [theirs, setTheirs] = useState<Theirs>();
+  // Their deletion has been taken: the edits are dropped, and the file is left.
+  const [isLeaving, setIsLeaving] = useState(false);
+  const fetchSkill = useFetchSkill(skillName);
 
   const form = useAppForm({
     defaultValues: { content: base?.text ?? '' },
@@ -63,24 +75,49 @@ export function SupportingFileEditor({
             toast.apiError(error);
             return;
           }
-          const { data: latest, error: failure } = await file.refetch();
-          if (failure !== null || latest === undefined) {
+          try {
+            setTheirs(await fetchTheirs());
+          } catch (failure) {
             toast.apiError(failure);
-            return;
           }
-          setTheirs({ text: latest.content, version: latest.version });
         },
       },
     );
   };
 
-  const takeTheirs = () => {
-    if (theirs !== undefined) {
-      setBase(theirs);
-      form.reset({ content: theirs.text });
-      setTheirs(undefined);
+  /** Fetches the file as it is now, or the version it is gone at. */
+  const fetchTheirs = async (): Promise<Theirs> => {
+    const { data: latest, error } = await file.refetch();
+    if (isNotFound(error)) {
+      const { version: goneAt } = await fetchSkill();
+      return { text: null, version: goneAt };
     }
+    if (error !== null || latest === undefined) {
+      throw error ?? new Error(`Couldn’t read ${path}`);
+    }
+    return { text: latest.content, version: latest.version };
   };
+
+  const takeTheirs = () => {
+    if (theirs === undefined) {
+      return;
+    }
+    const { text: theirText, version: theirVersion } = theirs;
+    setTheirs(undefined);
+    if (theirText === null) {
+      setIsLeaving(true);
+      return;
+    }
+    setBase({ text: theirText, version: theirVersion });
+    form.reset({ content: theirText });
+  };
+
+  // Once the editor has said it holds no edits, so nothing asks about them.
+  useEffect(() => {
+    if (isLeaving) {
+      onGone();
+    }
+  }, [isLeaving, onGone]);
 
   const baseNow = useRef(base);
   baseNow.current = base;
@@ -102,7 +139,7 @@ export function SupportingFileEditor({
   }, [text, version, form]);
 
   const content = useFormStore(form.store, (state) => state.values.content);
-  const dirty = base !== undefined && content !== base.text;
+  const dirty = isLeaving === false && base !== undefined && content !== base.text;
   useImperativeHandle(ref, () => ({ hasUnsavedChanges: () => dirty }), [dirty]);
 
   const submit = () => void form.handleSubmit();
@@ -129,16 +166,20 @@ export function SupportingFileEditor({
       contentSlot={
         <>
           <ConflictDialog
-            fields={theirs && [{ label: path, mine: content, theirs: theirs.text }]}
+            fields={theirs && [{ label: path, mine: content, theirs: theirs.text ?? '' }]}
+            isDeleted={theirs?.text === null}
             saving={write.isPending}
             onKeepMine={() => save(content, theirs?.version)}
             onTakeTheirs={takeTheirs}
             onClose={() => setTheirs(undefined)}
           />
-          <FileLoadState
-            file={file}
-            describeBinary={(size) => `This file is binary (${size}) and cannot be edited here.`}
-          />
+          {/* A file deleted under unsaved edits is asked about when they are saved. */}
+          {isNotFound(file.error) && dirty ? null : (
+            <FileLoadState
+              file={file}
+              describeBinary={(size) => `This file is binary (${size}) and cannot be edited here.`}
+            />
+          )}
           {base !== undefined && (
             <form.AppField name="content">
               {(field) => (

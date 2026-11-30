@@ -3,6 +3,7 @@ import { useState } from 'react';
 import { FilePlus, FolderPlus } from '@/components/app-icons';
 import { SKILL_MD_KEY } from '@/components/domain/skill/editor/skill-file-key';
 import { SkillToolbar } from '@/components/domain/skill/editor/skill-toolbar';
+import { useFileErrors } from '@/components/domain/skill/editor/use-file-errors';
 import { useFilePrompts } from '@/components/domain/skill/editor/use-file-prompts';
 import { PathPromptDialog } from '@/components/domain/skill/path-prompt-dialog';
 import { FileTree } from '@/components/file-tree';
@@ -23,6 +24,12 @@ import type { TreeNode } from '@/lib/tree';
 
 /** A row of the file tree: a supporting file or folder, or the skill's own Markdown pinned above them. */
 type FileEntry = SkillFile & { main?: boolean };
+
+/** A file or folder to delete, and the version the question about it was asked at. */
+interface Deletion {
+  node: TreeNode<FileEntry>;
+  baseVersion: number;
+}
 
 /**
  * The skill's file list and its toolbar: the skill's own Markdown (first, un-renamable) plus every
@@ -52,9 +59,10 @@ export function FilesPanel({
   const toast = useToasts();
   const movePath = useMoveSkillPath(skill.name);
   const deleteEntry = useDeleteSkillFile(skill.name);
-  const prompts = useFilePrompts(skill.name, onSelect, onMove);
+  const onFailure = useFileErrors(skill.name);
+  const prompts = useFilePrompts(skill, onSelect, onMove);
   // The file or folder whose Delete was chosen, until the question about it is answered.
-  const [deleting, setDeleting] = useState<TreeNode<FileEntry> | null>(null);
+  const [deleting, setDeleting] = useState<Deletion | null>(null);
 
   // A linked skill's content is the repo's: nothing here may add to it, rename in it or delete from it.
   const linked = skill.source !== undefined;
@@ -72,15 +80,15 @@ export function FilesPanel({
     const name = from.slice(from.lastIndexOf('/') + 1);
     const to = into ? `${into}/${name}` : name;
     onMove(from, to);
-    await reported(movePath.mutateAsync({ from, to }), toast.apiError);
+    await reported(movePath.mutateAsync({ from, to, baseVersion: skill.version }), onFailure);
     toast.success(`Moved to ${to}`);
   };
 
-  const remove = (node: TreeNode<FileEntry>) => {
-    deleteEntry.mutate(node.path, {
-      onSuccess: () => toast.success(`Deleted ${node.path}`),
-      onError: toast.apiError,
-    });
+  const remove = ({ node, baseVersion }: Deletion) => {
+    deleteEntry.mutate(
+      { path: node.path, baseVersion },
+      { onSuccess: () => toast.success(`Deleted ${node.path}`), onError: onFailure },
+    );
   };
 
   return (
@@ -135,7 +143,7 @@ export function FilesPanel({
                   onNewFile={prompts.newFile}
                   onNewFolder={prompts.newFolder}
                   onRename={prompts.rename}
-                  onDelete={setDeleting}
+                  onDelete={(target) => setDeleting({ node: target, baseVersion: skill.version })}
                 />
               )
             }
@@ -149,9 +157,9 @@ export function FilesPanel({
                   setDeleting(null);
                 }
               }}
-              title={`Delete ${deleting.type === 'dir' ? 'folder' : 'file'} "${deleting.path}"?`}
+              title={`Delete ${deleting.node.type === 'dir' ? 'folder' : 'file'} "${deleting.node.path}"?`}
               description={
-                deleting.type === 'dir'
+                deleting.node.type === 'dir'
                   ? 'Every file inside the folder is deleted with it. The version history keeps them.'
                   : 'Anything linking to the file breaks. The version history keeps it.'
               }

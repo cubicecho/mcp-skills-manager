@@ -137,6 +137,8 @@ export const skillFileSchema = z.object({
   type: z.enum(['file', 'dir']).default('file'),
   /** Size in bytes (0 for directories). */
   size: z.number().int().nonnegative(),
+  /** True for a file an export marks executable; absent otherwise. */
+  executable: z.boolean().optional(),
 });
 /** One file or sub-directory in a `dir` skill's folder. */
 export type SkillFile = z.infer<typeof skillFileSchema>;

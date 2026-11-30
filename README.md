@@ -190,7 +190,10 @@ An optional `tags` key (a comma-separated string or a YAML list) organises
 skills and feeds the `search_skills` filter. `readonly: true` stops agents from
 modifying the skill over MCP (the web UI and REST API can still edit it).
 Unknown frontmatter keys are preserved across round-trips, in their order; YAML
-comments and quoting are not, and neither are a file's permission bits.
+comments and quoting are not. A supporting file keeps whether it is executable
+through import, export, git and `.zip`s. A skill whose own document is executable
+(a network share that marks everything so) has that ignored. An import logs the
+skill and key of each frontmatter value it cannot keep.
 
 ### Versions and conflicts
 

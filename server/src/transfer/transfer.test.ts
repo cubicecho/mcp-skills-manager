@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, mkdtemp, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import type { Server } from 'node:http';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -29,6 +29,7 @@ describe('export and import', () => {
       files: [
         { path: 'SKILL.md', content: Buffer.from('---\ndescription: d\nauthor: ada\nglobal: false\n---\n\nbody\n') },
         { path: 'bin/logo.png', content: BINARY },
+        { path: 'bin/run.sh', content: Buffer.from('echo'), executable: true },
       ],
     });
     const app = buildApp({ store: temp.store, port: 1, bridgeToken: BRIDGE_TOKEN, appDistDir: dir });
@@ -59,6 +60,8 @@ describe('export and import', () => {
     expect((await readdir(dir)).sort()).toEqual(['getting-started.md', 'guide']);
     expect(await readFile(path.join(dir, 'guide/bin/logo.png'))).toEqual(BINARY);
     expect(await readFile(path.join(dir, 'guide/SKILL.md'), 'utf8')).toContain('author: ada');
+    expect((await stat(path.join(dir, 'guide/bin/run.sh'))).mode & 0o777).toBe(0o755);
+    expect((await stat(path.join(dir, 'guide/bin/logo.png'))).mode & 0o100).toBe(0);
     expect(await run(vault, 'export')).toBe(0);
     expect(lines.at(-1)).toContain('0 written, 2 unchanged');
 
@@ -96,6 +99,25 @@ describe('export and import', () => {
     expect(await run(vault, 'export', '--replace')).toBe(0);
     expect(await readFile(path.join(dir, 'guide/SKILL.md'), 'utf8')).toContain('body');
     expect(await readFile(path.join(dir, 'guide/extra.md'), 'utf8')).toBe('extra');
+  });
+
+  it('takes a changed executable bit for a difference, except where permissions mean nothing', async () => {
+    const vault = storeVault(temp.store);
+    await run(vault, 'export');
+    await chmod(path.join(dir, 'guide/bin/run.sh'), 0o644);
+    expect(await run(vault, 'export')).toBe(1);
+    expect(await run(vault, 'import')).toBe(1);
+    await chmod(path.join(dir, 'guide/SKILL.md'), 0o755);
+    expect(await run(vault, 'export')).toBe(0);
+    expect(await run(vault, 'import')).toBe(0);
+  });
+
+  it('names what it cannot keep of an imported frontmatter, never the value', async () => {
+    await mkdir(dir);
+    await writeFile(path.join(dir, 'odd.md'), '---\nname: odd\nlicense: [s3cret]\n---\n\nb\n');
+    expect(await run(storeVault(temp.store), 'import')).toBe(0);
+    expect(lines).toContain('odd: without the value of "license" as it is written');
+    expect(lines.join('\n')).not.toContain('s3cret');
   });
 
   it('never leaves a skill in both layouts', async () => {

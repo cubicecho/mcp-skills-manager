@@ -222,7 +222,41 @@ describe('the first start on an old data dir', () => {
     const bundle = await store.readBundle('pdf-forms');
     expect(bundle.document).toContain('author: ada');
     expect(bundle.folders).toEqual(['empty']);
-    expect(bundle.files).toEqual([{ path: 'scripts/fill.py', content: Buffer.from('print(1)') }]);
+    expect(bundle.files).toEqual([{ path: 'scripts/fill.py', content: Buffer.from('print(1)'), executable: false }]);
+  });
+
+  it('keeps which files are executable, unless the folder’s permissions mean nothing', async () => {
+    for (const name of ['modes', 'share']) {
+      await mkdir(at('skills', name));
+      await writeFile(at('skills', name, 'SKILL.md'), `---\nname: ${name}\n---\n\nb\n`);
+      await writeFile(at('skills', name, 'run.sh'), 'x', { mode: 0o755 });
+      await writeFile(at('skills', name, 'plain.md'), 'x');
+    }
+    await chmod(at('skills/share/SKILL.md'), 0o755);
+    await start();
+    const executable = (name: string) =>
+      store.requireSkill(name).files.flatMap((file) => (file.executable === true ? [file.path] : []));
+    expect([executable('modes'), executable('share')]).toEqual([['run.sh'], []]);
+  });
+
+  it('names the skill and the key of each frontmatter value it cannot keep, never the value', async () => {
+    const write = (name: string, frontmatter: string) =>
+      writeFile(at('skills', `${name}.md`), `---\n${frontmatter}\n---\n\nb\n`);
+    await write('typed', 'name: typed\ndescription: 12345\nglobal: s3cret\nlicense: [s3cret]\nkept: 1');
+    await write('formed', 'name: s3cret Name\nreadonly: s3cret\nweight: .nan');
+    await write('linked', 'source: { repo: "https://example.com/r.git", syncedAt: s3cret, token: s3cret }');
+    await write('listed', '- s3cret');
+    await start();
+    const lines = vi.mocked(console.warn).mock.calls.flat().map(String);
+    const keys = (name: string) =>
+      lines.flatMap((line) => line.match(new RegExp(`skill "${name}" without the value of "(.*)" as`))?.[1] ?? []);
+    expect(keys('typed').sort()).toEqual(['description', 'global', 'license']);
+    expect(keys('formed').sort()).toEqual(['name', 'readonly', 'weight']);
+    expect(keys('linked').sort()).toEqual(['source.syncedAt', 'source.token']);
+    expect(keys('listed')).toEqual(['(the whole frontmatter)']);
+    expect(keys('review')).toEqual([]);
+    expect(lines.join('\n')).not.toMatch(/s3cret|12345/);
+    expect(store.getSkill('typed')?.frontmatter).toMatchObject({ kept: 1 });
   });
 
   it('still starts when the skills cannot be moved, and does not import them again', async () => {
@@ -239,7 +273,10 @@ describe('the first start on an old data dir', () => {
   });
 });
 
-describe('the first start on a database the version before made', () => {
+/** It makes a database of its own and migrates it twice. */
+const OWN_DATABASE_TIMEOUT_MS = 30_000;
+
+describe('the first start on a database the version before made', { timeout: OWN_DATABASE_TIMEOUT_MS }, () => {
   it('imports the skills, and keeps the memberships and usage of those there are', async () => {
     for (const method of ['log', 'warn', 'error'] as const) {
       vi.spyOn(console, method).mockImplementation(() => {});

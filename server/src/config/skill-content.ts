@@ -35,6 +35,8 @@ export interface SkillContent extends SkillDocument {
 export interface ParsedDocument extends SkillDocument, SkillFlags {
   /** The name it declares; undefined when it declares none, or no slug. */
   name: string | undefined;
+  /** Frontmatter keys whose value is not kept as written, being of a type or form the key does not take. */
+  mistyped: string[];
 }
 
 /** A skill as the store holds it in memory. */
@@ -45,6 +47,49 @@ export interface StoredSkill extends Skill {
 /** Frontmatter keys a column holds. */
 const COLUMN_KEYS = new Set(['name', 'description', 'tags', 'global', 'readonly', 'source']);
 
+/** Spellings of `readonly` that mean it is off. */
+const READONLY_OFF = new Set(['', 'false', 'no', 'off']);
+
+/**
+ * Tells whether a frontmatter value holds a number JSON cannot: `.nan` or `.inf`, which would be stored as null.
+ *
+ * @param value - The value.
+ * @returns True when it does, at any depth.
+ */
+function hasNonFinite(value: unknown): boolean {
+  if (typeof value === 'number') {
+    return Number.isFinite(value) === false;
+  }
+  return typeof value === 'object' && value !== null && Object.values(value).some(hasNonFinite);
+}
+
+/**
+ * Names the frontmatter keys whose value is right for its type and still not kept as written.
+ *
+ * @param frontmatter - The frontmatter.
+ * @param source - The link read from it.
+ * @returns The keys, one inside the link as `source.<key>`.
+ */
+function unkeptKeys(frontmatter: SkillFrontmatter, source: SkillSource | undefined): string[] {
+  const { name, readonly } = frontmatter;
+  const isNameLost = name !== undefined && slugSchema.safeParse(name).success === false;
+  const isReadonlyLost =
+    typeof readonly === 'string' &&
+    isReadOnlyFlag(readonly) === false &&
+    READONLY_OFF.has(readonly.trim().toLowerCase()) === false;
+  const isSyncTimeLost = source?.syncedAt !== undefined && Number.isNaN(Date.parse(source.syncedAt));
+  const linkKeys = source === undefined ? [] : Object.keys(Object(frontmatter.source));
+  const lostLinkKeys = linkKeys.filter((key) => key in skillSourceSchema.shape === false);
+  const nonFinite = Object.keys(frontmatter).filter((key) => hasNonFinite(frontmatter[key]));
+  return [
+    ...(isNameLost ? ['name'] : []),
+    ...(isReadonlyLost ? ['readonly'] : []),
+    ...(isSyncTimeLost ? ['source.syncedAt'] : []),
+    ...lostLinkKeys.map((key) => `source.${key}`),
+    ...nonFinite,
+  ];
+}
+
 /**
  * Takes a document apart.
  *
@@ -52,13 +97,14 @@ const COLUMN_KEYS = new Set(['name', 'description', 'tags', 'global', 'readonly'
  * @returns Its parts. A `source` that is no git link stays among the other frontmatter, and links nothing.
  */
 export function parseDocument(raw: string): ParsedDocument {
-  const { frontmatter, body } = parseMarkdown(raw);
+  const { frontmatter, body, mistyped } = parseMarkdown(raw);
   const source = skillSourceSchema.safeParse(frontmatter.source).data;
   const rest = Object.entries(frontmatter).filter(([key]) => {
     const isBrokenLink = key === 'source' && source === undefined;
     return COLUMN_KEYS.has(key) === false || isBrokenLink;
   });
   return {
+    mistyped: [...mistyped, ...unkeptKeys(frontmatter, source)],
     name: slugSchema.safeParse(frontmatter.name).data,
     description: frontmatter.description ?? '',
     body,
