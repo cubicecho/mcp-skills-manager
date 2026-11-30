@@ -40,7 +40,7 @@ export function ConflictDialog({
       }}
       size="xl"
       title="Someone else changed this"
-      description="It was saved by someone else while you were editing. Lines marked + are yours, lines marked - are theirs. Whichever you drop stays in the version history if it was ever saved."
+      description="It was saved by someone else while you were editing. Lines marked + are yours, lines marked - are theirs. If you keep yours, theirs stays in the version history."
       contentSlot={
         <div className="flex flex-col gap-4">
           {(fields ?? []).map(({ label, mine, theirs }) => (
