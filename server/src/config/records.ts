@@ -1,6 +1,6 @@
 // What the store keeps in the database: settings, workspaces and usage, in the shapes the rest of the server reads.
 import type { SettingsFile, SkillUsage, WorkspaceConfig } from '@mcp-skills/shared';
-import { asc, eq, inArray } from 'drizzle-orm';
+import { asc, eq, inArray, isNull } from 'drizzle-orm';
 import type { DB, Transaction } from '../db/database.ts';
 import { settings } from '../db/tables/settings.ts';
 import { skillUsage } from '../db/tables/skill-usage.ts';
@@ -84,6 +84,27 @@ export async function insertSettings(db: Queries, config: SettingsFile): Promise
  */
 export async function updateSettings(db: Queries, config: SettingsFile): Promise<void> {
   await db.update(settings).set(storedSettings(config));
+}
+
+/**
+ * Stores a generated token, unless one is stored already: two servers starting together must end up with the same one.
+ *
+ * @param db - The database.
+ * @param generated - The token to store.
+ * @returns The token now stored.
+ */
+export async function claimAuthToken(db: Queries, generated: string): Promise<string> {
+  const [claimed] = await db
+    .update(settings)
+    .set({ authToken: generated })
+    .where(isNull(settings.authToken))
+    .returning({ authToken: settings.authToken });
+  const stored = claimed ?? (await readSettings(db));
+  const token = stored?.authToken ?? null;
+  if (token === null) {
+    throw new Error('[db] The generated auth token could not be stored');
+  }
+  return token;
 }
 
 /**

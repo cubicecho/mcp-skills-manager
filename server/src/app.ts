@@ -5,6 +5,7 @@ import express from 'express';
 import { errorMiddleware } from './api/error-middleware.ts';
 import { createApiRouter } from './api/router.ts';
 import { acceptBridgeToken, createAuthMiddleware, resolveAuth } from './auth.ts';
+import { LOCAL_TOKEN_PATH, reportToken } from './auth-token.ts';
 import type { ConfigStore } from './config/store.ts';
 import { BODY_LIMIT } from './core/defaults.ts';
 import { discoveryEndpoints } from './discovery/endpoints.ts';
@@ -48,6 +49,17 @@ export function buildApp(deps: AppDeps): express.Express {
   // Public by design, so ahead of the auth guard: the AI Catalog and each MCP endpoint's Server Card.
   app.use(discoveryMiddleware(() => discoveryEndpoints(store)));
 
+  if (deps.bridgeToken !== undefined) {
+    // For the bin, which reads the bridge token from the owner-only state file: the database is open here, not there.
+    const bridgeAuth = { enabled: true, token: deps.bridgeToken };
+    app.get(
+      LOCAL_TOKEN_PATH,
+      createAuthMiddleware(() => bridgeAuth),
+      (_req, res) => {
+        res.json(reportToken(store.getSettings()));
+      },
+    );
+  }
   app.use('/api', auth, createApiRouter({ store, port }));
   app.use(
     '/mcp',

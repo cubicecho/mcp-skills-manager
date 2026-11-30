@@ -56,16 +56,30 @@ jobs:
 
   boot:
     runs-on: ubuntu-latest
+    env:
+      MCP_SKILLS_TOKEN: ci-set-token
     steps:
       - uses: actions/checkout@v4
       # The server and the Postgres beside it. --wait blocks until both healthchecks pass.
       - name: Start the stack
         run: docker compose up -d --build --wait --wait-timeout 300
-        env:
-          MCP_SKILLS_TOKEN: ci
       - name: The API answers
         run: |
-          curl -fsS -H 'Authorization: Bearer ci' http://127.0.0.1:3000/api/status
+          curl -fsS -H 'Authorization: Bearer ci-set-token' http://127.0.0.1:3000/api/status
+      - name: A changed setting survives a restart
+        run: |
+          curl -fsS -X PATCH -H 'Authorization: Bearer ci-set-token' -H 'Content-Type: application/json' \
+            -d '{"skillToolMode":"loader"}' http://127.0.0.1:3000/api/settings
+          docker compose restart mcp-skills-manager
+          docker compose up -d --wait --wait-timeout 120
+          curl -fsS -H 'Authorization: Bearer ci-set-token' http://127.0.0.1:3000/api/settings | jq -e '.skillToolMode == "loader"'
+      - name: A generated token is shown by the token command, and no token is logged
+        run: |
+          if docker compose logs | grep -F ci-set-token; then exit 1; fi
+          MCP_SKILLS_TOKEN= docker compose up -d --wait --wait-timeout 120
+          token="$(docker compose exec -T mcp-skills-manager node server/dist/token.js)"
+          curl -fsS -H "Authorization: Bearer $token" http://127.0.0.1:3000/api/status
+          if docker compose logs | grep -F "$token"; then exit 1; fi
       - name: Logs
         if: failure()
         run: docker compose logs

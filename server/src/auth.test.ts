@@ -6,8 +6,9 @@ import request from 'supertest';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { buildApp } from './app.ts';
 import { createAuthMiddleware, resolveAuth } from './auth.ts';
-import { readSettings } from './config/records.ts';
+import { claimAuthToken, readSettings } from './config/records.ts';
 import { ConfigStore } from './config/store.ts';
+import { settings } from './db/tables/settings.ts';
 import { useTestDb } from './test/test-db.ts';
 
 describe('bearer auth', () => {
@@ -97,13 +98,13 @@ describe('bearer auth', () => {
   });
 
   it('names where the token in force comes from', () => {
-    const settings = { authEnabled: true, authToken: 'stored' };
-    expect(resolveAuth(settings, { MCP_SKILLS_TOKEN: 'env' })).toEqual({
+    const stored = { authEnabled: true, authToken: 'stored' };
+    expect(resolveAuth(stored, { MCP_SKILLS_TOKEN: 'env' })).toEqual({
       enabled: true,
       token: 'env',
       tokenSource: 'env',
     });
-    expect(resolveAuth(settings, { SECURE_LOCAL_NET: 'yes' }).enabled).toBe(false);
+    expect(resolveAuth(stored, { SECURE_LOCAL_NET: 'yes' }).enabled).toBe(false);
     expect(resolveAuth({ authEnabled: true, authToken: null }, {})).toEqual({
       enabled: true,
       token: null,
@@ -119,6 +120,28 @@ describe('bearer auth', () => {
     await store.close();
     await startApp();
     expect(store.getSettings().authToken).toBe(first);
+  });
+
+  it('logs no token, generated or set', async () => {
+    const written = (['log', 'warn', 'error'] as const).map((level) =>
+      vi.spyOn(console, level).mockImplementation(() => {}),
+    );
+    await startApp();
+    const generated = await storedToken();
+    await store.close();
+    vi.stubEnv('MCP_SKILLS_TOKEN', 'from-env');
+    await startApp();
+    const output = JSON.stringify(written.flatMap((spy) => spy.mock.calls));
+    expect(output).not.toContain(generated);
+    expect(output).not.toContain('from-env');
+  });
+
+  it('keeps the first token when two servers generate one at once', async () => {
+    await startApp();
+    await database.db.update(settings).set({ authToken: null });
+    const tokens = await Promise.all([claimAuthToken(database.db, 'one'), claimAuthToken(database.db, 'two')]);
+    expect(tokens).toEqual(['one', 'one']);
+    expect(await storedToken()).toBe('one');
   });
 
   it('refuses every request when auth is on and there is no token to match', async () => {

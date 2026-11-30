@@ -15,6 +15,9 @@ export const USAGE_FLUSH_MS = 500;
 /** Random bytes in a generated auth token; it is written as twice as many hex characters. */
 export const AUTH_TOKEN_BYTES = 32;
 
+/** How long `mcp-skills token` waits for a running server to answer, in ms. */
+export const TOKEN_REQUEST_TIMEOUT_MS = 5000;
+
 /** How long one git command may run, in ms. */
 export const GIT_TIMEOUT_MS = 60_000;
 

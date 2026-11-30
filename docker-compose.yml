@@ -21,7 +21,8 @@ services:
       DATABASE_URL: postgres://mcp_skills:${POSTGRES_PASSWORD:-mcp_skills}@postgres:5432/mcp_skills
       # Set a bearer token, OR set SECURE_LOCAL_NET=true to disable auth on a
       # trusted local network. If neither is set, a token is generated on
-      # the first start, kept in the database and printed to the logs.
+      # the first start and kept in the database. To see it:
+      # docker compose exec mcp-skills-manager node server/dist/token.js
       MCP_SKILLS_TOKEN: ${MCP_SKILLS_TOKEN:-}
       SECURE_LOCAL_NET: ${SECURE_LOCAL_NET:-}
     restart: unless-stopped

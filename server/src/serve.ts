@@ -116,6 +116,6 @@ function logAuth(store: ConfigStore, log: (line: string) => void): void {
   } else if (auth.tokenSource === 'env') {
     log('Auth: bearer token from MCP_SKILLS_TOKEN env var (overrides the stored one)');
   } else {
-    log('Auth: bearer token from the database');
+    log('Auth: bearer token from the database; the token command shows it (see the README)');
   }
 }

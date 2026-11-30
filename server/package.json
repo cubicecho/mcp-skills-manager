@@ -5,6 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "PORT=3001 node --env-file-if-exists=../.env --watch src/cli.ts serve --data-dir ../data",
+    "token": "node --env-file-if-exists=../.env src/cli.ts token --data-dir ../data",
     "build": "tsc -p tsconfig.json",
     "test": "vitest run",
     "db:generate": "drizzle-kit generate",

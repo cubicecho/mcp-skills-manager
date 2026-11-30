@@ -22,7 +22,7 @@ const ROOT_PATH = '/mcp';
 /** The header a client must send when bearer auth is on; its value is never in the card. */
 const AUTH_HEADER: KeyValueInput = {
   name: 'Authorization',
-  description: 'Bearer <token>, MCP_SKILLS_TOKEN, or the token the server generated and logged on its first start',
+  description: 'Bearer <token>, MCP_SKILLS_TOKEN, or the token the server generated on its first start',
   isRequired: true,
   isSecret: true,
 };

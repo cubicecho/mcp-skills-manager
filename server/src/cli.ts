@@ -1,5 +1,9 @@
 #!/usr/bin/env node
-import { defaultStateDir, runCli } from '@cubicecho/mcp-daemon';
+import { existsSync } from 'node:fs';
+import path from 'node:path';
+import { type ParseArgsOptionsConfig, parseArgs } from 'node:util';
+import { defaultStateDir, type McpCliApp, readState, runCli, statePaths } from '@cubicecho/mcp-daemon';
+import { printToken, readTokenReport, reportToken, requestToken, type TokenReport } from './auth-token.ts';
 import { resolveDataDir } from './data-dir.ts';
 import { errorMessage } from './errors.ts';
 import { type StartedServer, type StartServerOptions, startServer } from './serve.ts';
@@ -7,7 +11,7 @@ import { SERVER_VERSION } from './version.ts';
 
 // The bin: `mcp-skills` with no command is a stdio MCP server, bridged to a local daemon that owns the data dir and
 // is started on first use. `serve` runs the HTTP server in the foreground; `daemon start|stop|status` manage the
-// daemon. Every session shares the one daemon, so the store is never opened twice.
+// daemon, and `token` shows the generated bearer token. Every session shares the one daemon, so the store is never opened twice.
 
 /** The folder the daemon's lock, state and log go under, in the user's state home. */
 const STATE_APP_NAME = 'mcp-skills-manager';
@@ -55,14 +59,73 @@ function dataDirOf(values: Record<string, unknown>): string {
   return dataDir;
 }
 
-runCli({
+/** This bin's own flags. */
+const OPTIONS = {
+  'data-dir': { type: 'string', short: 'd' },
+  workspace: { type: 'string', short: 'w' },
+} as const satisfies ParseArgsOptionsConfig;
+
+/** The command that shows the generated token; every other one is `runCli`'s. */
+const TOKEN_COMMAND = 'token';
+
+/**
+ * Names the folder of the daemon's lock, state and log.
+ *
+ * @param values - The parsed flags.
+ * @returns The absolute path.
+ */
+function stateDirOf(values: Record<string, unknown>): string {
+  return defaultStateDir(STATE_APP_NAME, dataDirOf(values));
+}
+
+/**
+ * Shows the bearer token: asks the running server, which has the database open, else opens the database.
+ *
+ * @param args - The arguments after the command.
+ * @returns The exit code.
+ */
+async function showToken(args: string[]): Promise<number> {
+  const { values } = parseArgs({ args, options: OPTIONS });
+  const state = await readState(statePaths(stateDirOf(values)));
+  const running = state === null ? null : await requestToken(state);
+  return printToken(running ?? (await localToken(dataDirOf(values))), console);
+}
+
+/**
+ * Reads the token report from the data dir's own database.
+ *
+ * @param dir - The data dir, absolute.
+ * @returns The report; with no database yet, one saying no token has been generated.
+ */
+async function localToken(dir: string): Promise<TokenReport> {
+  if (existsSync(path.join(dir, 'pg')) === false) {
+    return reportToken({ authEnabled: true, authToken: null });
+  }
+  const { openLocalDatabase } = await import('./db/pglite.ts');
+  const database = await openLocalDatabase(dir);
+  try {
+    await database.ensureSchema();
+    return await readTokenReport(database.db);
+  } finally {
+    await database.close();
+  }
+}
+
+/**
+ * Runs the bin.
+ *
+ * @returns The exit code.
+ */
+async function main(): Promise<number> {
+  const [command, ...args] = process.argv.slice(2);
+  return command === TOKEN_COMMAND ? showToken(args) : runCli(app);
+}
+
+const app: McpCliApp = {
   name: 'mcp-skills',
   version: SERVER_VERSION,
-  options: {
-    'data-dir': { type: 'string', short: 'd' },
-    workspace: { type: 'string', short: 'w' },
-  },
-  stateDir: (values) => defaultStateDir(STATE_APP_NAME, dataDirOf(values)),
+  options: OPTIONS,
+  stateDir: stateDirOf,
   endpoint: (values) =>
     typeof values.workspace === 'string' ? `/mcp/w/${encodeURIComponent(values.workspace)}` : '/mcp',
   serve: ({ mode, host, port, bridgeToken }, values) =>
@@ -74,7 +137,9 @@ runCli({
       // stdout is the MCP channel of a stdio process; a server's log goes to stderr, or the daemon's log file.
       log: (line) => console.error(line),
     }),
-})
+};
+
+main()
   .then((code) => process.exit(code))
   .catch((err: unknown) => {
     console.error(`mcp-skills: ${errorMessage(err)}`);

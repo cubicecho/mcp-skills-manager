@@ -1244,8 +1244,8 @@ export class ConfigStore extends EventEmitter<{ change: [ConfigState] }> {
    * @param startedAt - How many changes there had been when the load was asked for.
    *
    * @remarks
-   * A change made since is newer than what it read, so it keeps what is in memory then. A generated token is
-   * logged: nothing shows it again.
+   * A change made since is newer than what it read, so it keeps what is in memory then. A token is never logged:
+   * `mcp-skills token` shows a generated one.
    */
   private async loadRecords(startedAt: number): Promise<void> {
     const loaded = (await records.readSettings(this.db)) ?? settingsFileSchema.parse({});
@@ -1253,12 +1253,8 @@ export class ConfigStore extends EventEmitter<{ change: [ConfigState] }> {
     const auth = resolveAuth(loaded);
     const needsGeneratedToken = auth.enabled && auth.token === null;
     const settings = needsGeneratedToken
-      ? { ...loaded, authToken: randomBytes(AUTH_TOKEN_BYTES).toString('hex') }
+      ? { ...loaded, authToken: await records.claimAuthToken(this.db, randomBytes(AUTH_TOKEN_BYTES).toString('hex')) }
       : loaded;
-    if (needsGeneratedToken) {
-      await records.updateSettings(this.db, settings);
-      console.log(`Generated auth token (kept in the database):\n  ${settings.authToken}`);
-    }
     if (this.changes !== startedAt) {
       return;
     }

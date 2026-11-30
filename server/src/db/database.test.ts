@@ -8,7 +8,10 @@ import { MIGRATIONS_FOLDER, requireKnownMigrations } from './database.ts';
 import { openLocalDatabase, openMemoryDatabase } from './pglite.ts';
 import { requirePostgres } from './version.ts';
 
-describe('a database', () => {
+/** Making a database on disk takes seconds on a busy machine. */
+const DISK_TEST_TIMEOUT_MS = 30_000;
+
+describe('a database', { timeout: DISK_TEST_TIMEOUT_MS }, () => {
   let dataDir: string;
 
   beforeEach(async () => {

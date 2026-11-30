@@ -54,7 +54,7 @@ export function TokenGate({
         title="Authentication required"
         description={
           <>
-            Enter the server token (<Code>MCP_SKILLS_TOKEN</Code>, or the one the server logged on its first start).
+            Enter the server token (<Code>MCP_SKILLS_TOKEN</Code>, or the one <Code>mcp-skills token</Code> shows).
           </>
         }
         contentSlot={

@@ -80,8 +80,8 @@ npm install
 npm run dev          # server on :3001, web UI on :3000 (proxies to the server)
 ```
 
-Open http://localhost:3000. On the first start a bearer token is generated and
-printed to the server logs; paste it into the web UI when prompted. Development
+Open http://localhost:3000. On the first start a bearer token is generated:
+`npm run dev:token` shows it. Paste it into the web UI when prompted. Development
 uses a local database in `data/pg`, so it needs no Postgres.
 
 ### Production
@@ -330,8 +330,12 @@ re-read with the **Reload** button on the Settings page or `POST /api/reload`.
 | `HTTP_KEEP_ALIVE_TIMEOUT_MS` | `75000` | How long an idle client connection stays open (Node's own default is 5 s). Keep it above the idle timeout of any reverse proxy in front; `0` never closes one |
 
 If no token is configured and `SECURE_LOCAL_NET` is not set, a random token is
-generated on the first start, kept in the database and logged once. To read it again:
-`select auth_token from settings`, or set `MCP_SKILLS_TOKEN`.
+generated on the first start and kept in the database. No token is ever logged. To see a generated one:
+
+```bash
+docker compose exec mcp-skills-manager node server/dist/token.js   # the server
+mcp-skills token                                                   # the mcp-skills command (--data-dir as usual)
+```
 
 ### Upgrading to the database
 
