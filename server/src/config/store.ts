@@ -76,6 +76,9 @@ const ZIP_MODE_SHIFT = 65_536;
 /** What loading a bundle came to. */
 export type LoadResult = 'added' | 'replaced' | 'unchanged' | 'differs';
 
+/** Which skill a call means: by name, or by id, which a later skill of the same name does not have. */
+export type SkillRef = string | { id: string };
+
 /** A point-in-time copy of everything the store holds; the payload of its `change` event. */
 export interface ConfigState {
   /** Settings as stored, auth token included. */
@@ -154,6 +157,19 @@ function unknownSkill(name: string): HttpError {
     HttpStatus.NotFound,
     `Unknown skill "${name}"`,
     'no skill has that name; list the skills to see the names that exist',
+  );
+}
+
+/**
+ * Says no skill has an id.
+ *
+ * @returns The error.
+ */
+function goneSkill(): HttpError {
+  return new HttpError(
+    HttpStatus.NotFound,
+    'That skill has been deleted',
+    'list the skills to see the ones that exist',
   );
 }
 
@@ -692,24 +708,25 @@ export class ConfigStore extends EventEmitter<{ change: [ConfigState] }> {
   /**
    * Changes a skill's content, keeping what it held as a version.
    *
-   * @param name - Skill slug.
+   * @param ref - The skill.
    * @param change - What makes the new version.
    * @param edit - Builds the new content from the present one, in the transaction that stores it.
    * @param [onCommitted] - Applies in memory what else the transaction stored, before the skill is read back.
    * @returns The skill as it now is; a change that leaves the content as it was makes no version.
    */
   private changeContent(
-    name: string,
+    ref: SkillRef,
     change: SkillChange,
     edit: (locked: LockedSkill, tx: Transaction) => Promise<SkillContent> | SkillContent,
-    onCommitted: () => void = () => {},
+    onCommitted: (previous: StoredSkill) => void = () => {},
   ): Promise<Skill> {
     return this.enqueue(async () => {
-      const { id } = this.requireSkill(name);
+      const previous = this.requireSkill(ref);
+      const { id } = previous;
       await this.db.transaction(async (tx) => {
         const locked = await skillRecords.lockSkill(tx, id);
         if (locked === null) {
-          throw unknownSkill(name);
+          throw unknownSkill(previous.name);
         }
         const next = await edit(locked, tx);
         requireStorable(next);
@@ -720,7 +737,7 @@ export class ConfigStore extends EventEmitter<{ change: [ConfigState] }> {
           await skillRecords.saveContent(tx, locked, next, change);
         }
       });
-      onCommitted();
+      onCommitted(previous);
       return this.reloadSkill(id);
     });
   }
@@ -758,7 +775,7 @@ export class ConfigStore extends EventEmitter<{ change: [ConfigState] }> {
   /**
    * Updates a skill's name, description, body, tags, root visibility and read-only flag in place.
    *
-   * @param name - Skill slug.
+   * @param ref - The skill.
    * @param patch - The fields to change; an omitted one is kept, and an empty `tags` list clears them.
    * @returns The updated skill. Throws 409, changing nothing, when the new name is taken, or a content field it changes
    * has changed since its `baseVersion`.
@@ -767,26 +784,27 @@ export class ConfigStore extends EventEmitter<{ change: [ConfigState] }> {
    * Other frontmatter keys and the skill's layout are preserved. The name, visibility and read-only flag make no
    * version. Usage stats, versions and workspace memberships follow a skill to its new name.
    */
-  async updateSkill(name: string, patch: UpdateSkillRequest): Promise<Skill> {
+  async updateSkill(ref: SkillRef, patch: UpdateSkillRequest): Promise<Skill> {
     const { baseVersion, global, readOnly } = patch;
-    const target = patch.name === undefined ? name : slugSchema.parse(patch.name);
+    const rename = patch.name === undefined ? undefined : slugSchema.parse(patch.name);
     const edit = async (locked: LockedSkill, tx: Transaction): Promise<SkillContent> => {
       const { content, row } = locked;
       await this.requireFresh(tx, locked, baseVersion, (base, current) => isFreshDocument(patch, base, current));
-      if (target !== name) {
-        this.requireFreeName(target);
-        const taken = await skillRecords.skillIds(tx, [target]);
+      const isRenaming = rename !== undefined && rename !== row.name;
+      if (isRenaming) {
+        this.requireFreeName(rename);
+        const taken = await skillRecords.skillIds(tx, [rename]);
         if (taken.size > 0) {
-          throw takenName(target);
+          throw takenName(rename);
         }
-        await skillRecords.renameSkill(tx, row.id, target);
+        await skillRecords.renameSkill(tx, row.id, rename);
       }
       const hasFlags = global !== undefined || readOnly !== undefined;
       if (hasFlags) {
         await skillRecords.saveFlags(tx, row.id, {
           global: global ?? row.global,
           readOnly: readOnly ?? row.readOnly,
-          source: this.requireSkill(name).source,
+          source: this.requireSkill({ id: row.id }).source,
         });
       }
       return {
@@ -797,18 +815,20 @@ export class ConfigStore extends EventEmitter<{ change: [ConfigState] }> {
         tags: patch.tags === undefined ? content.tags : normalizeTags(patch.tags),
       };
     };
-    return this.changeContent(name, SkillChange.Edited, edit, () => this.renameInMemory(name, target));
+    return this.changeContent(ref, SkillChange.Edited, edit, (previous) =>
+      this.renameInMemory(previous.name, rename ?? previous.name),
+    );
   }
 
   /**
    * Renames a skill.
    *
-   * @param name - Current skill slug.
+   * @param ref - The skill.
    * @param nextName - The new slug; it must be free.
    * @returns The renamed skill.
    */
-  renameSkill(name: string, nextName: string): Promise<Skill> {
-    return this.updateSkill(name, { name: nextName });
+  renameSkill(ref: SkillRef, nextName: string): Promise<Skill> {
+    return this.updateSkill(ref, { name: nextName });
   }
 
   /**
@@ -841,11 +861,11 @@ export class ConfigStore extends EventEmitter<{ change: [ConfigState] }> {
   /**
    * Deletes a skill, its supporting files, its versions, its usage stats and its workspace memberships.
    *
-   * @param name - Skill slug.
+   * @param ref - The skill.
    */
-  async deleteSkill(name: string): Promise<void> {
+  async deleteSkill(ref: SkillRef): Promise<void> {
     await this.enqueue(async () => {
-      const { id } = this.requireSkill(name);
+      const { id, name } = this.requireSkill(ref);
       await this.db.transaction((tx) => skillRecords.deleteSkill(tx, id));
       this.skills.delete(name);
       this.usage.forget(name);
@@ -980,14 +1000,16 @@ export class ConfigStore extends EventEmitter<{ change: [ConfigState] }> {
   /**
    * Stores a skill's settings.
    *
-   * @param name - Skill slug.
-   * @param flags - The settings.
+   * @param ref - The skill.
+   * @param flags - The settings, or what makes them of the skill as it is when they are stored.
    * @returns The skill as it now is.
    */
-  private setFlags(name: string, flags: SkillFlags): Promise<Skill> {
+  private setFlags(ref: SkillRef, flags: SkillFlags | ((skill: StoredSkill) => SkillFlags)): Promise<Skill> {
     return this.enqueue(async () => {
-      const { id } = this.requireSkill(name);
-      await this.db.transaction((tx) => skillRecords.saveFlags(tx, id, flags));
+      const skill = this.requireSkill(ref);
+      const { id } = skill;
+      const next = typeof flags === 'function' ? flags(skill) : flags;
+      await this.db.transaction((tx) => skillRecords.saveFlags(tx, id, next));
       return this.reloadSkill(id);
     });
   }
@@ -1028,58 +1050,57 @@ export class ConfigStore extends EventEmitter<{ change: [ConfigState] }> {
   /**
    * Links an existing skill to a folder in a git repo and replaces its content with that folder.
    *
-   * @param name - Skill slug.
+   * @param ref - The skill.
    * @param source - Where to fetch the skill from.
    * @returns The skill as synced from the source.
    *
    * @remarks
    * The skill keeps its name, root visibility and read-only flag; a `file` skill becomes a `dir`.
    */
-  async linkSkillSource(name: string, source: GitSource): Promise<Skill> {
-    this.requireSkill(name);
-    return this.sync.exclusiveSync(name, () => this.replaceFromSource(name, source));
+  async linkSkillSource(ref: SkillRef, source: GitSource): Promise<Skill> {
+    const { id, name } = this.requireSkill(ref);
+    return this.sync.exclusiveSync(name, () => this.replaceFromSource({ id }, source), id);
   }
 
   /**
    * Replaces a linked skill's content with the newest copy from its source.
    *
-   * @param name - Skill slug.
+   * @param ref - The skill.
    * @returns The synced skill, and whether the source had moved since the last sync.
    * @throws HttpError 400 when the skill is not linked, 409 when it is already syncing.
    */
-  async syncSkill(name: string): Promise<{ skill: Skill; changed: boolean }> {
-    const linked = this.requireSkill(name).source;
+  async syncSkill(ref: SkillRef): Promise<{ skill: Skill; changed: boolean }> {
+    const { id, name, source: linked } = this.requireSkill(ref);
     if (!linked) {
       throw new HttpError(HttpStatus.BadRequest, `Skill "${name}" is not linked to a git source`);
     }
     const source: GitSource = { repo: linked.repo, ref: linked.ref, path: linked.path };
-    const skill = await this.sync.exclusiveSync(name, () => this.replaceFromSource(name, source));
+    const skill = await this.sync.exclusiveSync(name, () => this.replaceFromSource({ id }, source), id);
     return { skill, changed: skill.source?.commit !== linked.commit };
   }
 
   /**
    * Drops a skill's git link, leaving its content as last synced and editable again.
    *
-   * @param name - Skill slug.
+   * @param ref - The skill.
    * @returns The now unlinked skill.
    */
-  async unlinkSkillSource(name: string): Promise<Skill> {
-    const { global, readOnly } = this.requireSkill(name);
-    return this.setFlags(name, { global, readOnly, source: undefined });
+  async unlinkSkillSource(ref: SkillRef): Promise<Skill> {
+    return this.setFlags(ref, ({ global, readOnly }) => ({ global, readOnly, source: undefined }));
   }
 
   /**
-   * Fetches `source` and swaps it in for the content of the skill called `name`.
+   * Fetches `source` and swaps it in for the skill's content.
    *
-   * @param name - Skill slug.
+   * @param ref - The skill.
    * @param source - Where to fetch the skill from.
    * @returns The skill as it now is, linked, its name, visibility and read-only flag untouched.
    */
-  private async replaceFromSource(name: string, source: GitSource): Promise<Skill> {
+  private async replaceFromSource(ref: SkillRef, source: GitSource): Promise<Skill> {
     const fetched = await this.sync.fetch(source);
     const { description, body, tags, frontmatter } = fetched.document;
     // Looked up after the fetch, so a rename or delete that landed meanwhile is seen.
-    return this.changeContent(name, SkillChange.Synced, async ({ row }, tx) => {
+    return this.changeContent(ref, SkillChange.Synced, async ({ row }, tx) => {
       const { global, readOnly } = row;
       await skillRecords.saveFlags(tx, row.id, { global, readOnly, source: syncedSource(source, fetched.commit) });
       return { description, body, tags, frontmatter, format: 'dir', entries: await storeFiles(tx, fetched) };
@@ -1089,11 +1110,11 @@ export class ConfigStore extends EventEmitter<{ change: [ConfigState] }> {
   /**
    * Lists the versions kept of a skill.
    *
-   * @param name - Skill slug.
+   * @param ref - The skill.
    * @returns The versions before the current one, newest first.
    */
-  async getVersions(name: string): Promise<SkillVersionSummary[]> {
-    return skillRecords.readVersions(this.db, this.requireSkill(name).id);
+  async getVersions(ref: SkillRef): Promise<SkillVersionSummary[]> {
+    return skillRecords.readVersions(this.db, this.requireSkill(ref).id);
   }
 
   /**
@@ -1126,16 +1147,16 @@ export class ConfigStore extends EventEmitter<{ change: [ConfigState] }> {
   /**
    * Puts a kept version's content back, as a new version.
    *
-   * @param name - Skill slug.
+   * @param ref - The skill.
    * @param version - The version.
    * @returns The skill as it now is, its name, visibility, read-only flag and link untouched.
    * @throws HttpError 404 when the version is not kept.
    */
-  async restoreVersion(name: string, version: number): Promise<Skill> {
-    return this.changeContent(name, SkillChange.Restored, async ({ row }, tx) => {
+  async restoreVersion(ref: SkillRef, version: number): Promise<Skill> {
+    return this.changeContent(ref, SkillChange.Restored, async ({ row }, tx) => {
       const found = await skillRecords.readVersion(tx, row.id, version);
       if (found === null) {
-        throw unknownVersion(name, version);
+        throw unknownVersion(row.name, version);
       }
       return found.content;
     });
@@ -1144,17 +1165,17 @@ export class ConfigStore extends EventEmitter<{ change: [ConfigState] }> {
   /**
    * Changes a skill's files.
    *
-   * @param name - Skill slug.
+   * @param ref - The skill.
    * @param edit - Builds the new entries from the present ones.
    * @param [fresh] - The version the change was based on, and the paths it touches.
    * @returns The skill with its file list refreshed, a `file` skill as a `dir`.
    */
   private changeFiles(
-    name: string,
+    ref: SkillRef,
     edit: (entries: TreeEntry[], tx: Transaction, row: LockedSkill['row']) => Promise<TreeEntry[]> | TreeEntry[],
     fresh?: { baseVersion: number | undefined; paths: string[] },
   ): Promise<Skill> {
-    return this.changeContent(name, SkillChange.Files, async (locked, tx) => {
+    return this.changeContent(ref, SkillChange.Files, async (locked, tx) => {
       await this.requireFresh(tx, locked, fresh?.baseVersion, (base, current) =>
         (fresh?.paths ?? []).every((path) =>
           isSameTree(entriesAt(base.entries, path), entriesAt(current.entries, path)),
@@ -1168,7 +1189,7 @@ export class ConfigStore extends EventEmitter<{ change: [ConfigState] }> {
   /**
    * Adds or overwrites a supporting file.
    *
-   * @param name - Skill slug.
+   * @param ref - The skill.
    * @param relPath - Where to write, relative to the skill's folder; SKILL.md is refused.
    * @param content - The file's bytes.
    * @param [options] - What the write says beside the bytes.
@@ -1180,16 +1201,16 @@ export class ConfigStore extends EventEmitter<{ change: [ConfigState] }> {
    * A `file`-format skill becomes a `dir`.
    */
   async writeSupportingFile(
-    name: string,
+    ref: SkillRef,
     relPath: string,
     content: Buffer,
     { baseVersion, executable }: { baseVersion?: number; executable?: boolean } = {},
   ): Promise<Skill> {
-    this.requireSkill(name);
+    this.requireSkill(ref);
     const rel = safeRelPath(relPath);
     requireNotSkillFile(rel);
     return this.changeFiles(
-      name,
+      ref,
       async (entries, tx) => putFile(entries, rel, await skillRecords.putBlob(tx, content), executable),
       { baseVersion, paths: [rel] },
     );
@@ -1198,12 +1219,12 @@ export class ConfigStore extends EventEmitter<{ change: [ConfigState] }> {
   /**
    * Reads one supporting file of a `dir` skill.
    *
-   * @param name - Skill slug.
+   * @param ref - The skill.
    * @param relPath - The file's path, relative to the skill's folder.
    * @returns The content as UTF-8 text, or as base64 when the file is binary, with its size in bytes.
    */
-  async readSupportingFile(name: string, relPath: string): Promise<SkillFileRead> {
-    const existing = this.requireSkill(name);
+  async readSupportingFile(ref: SkillRef, relPath: string): Promise<SkillFileRead> {
+    const existing = this.requireSkill(ref);
     const rel = this.requireDirRelPath(existing, relPath);
     const listed = existing.files.find((file) => file.path === rel);
     if (listed?.type === 'dir') {
@@ -1211,7 +1232,7 @@ export class ConfigStore extends EventEmitter<{ change: [ConfigState] }> {
     }
     const buffer = await skillRecords.readFileAt(this.db, existing.id, rel);
     if (buffer === null) {
-      throw unknownFile(name, rel);
+      throw unknownFile(existing.name, rel);
     }
     // The version from before the read: never newer than the bytes.
     return toFileRead(rel, buffer, existing.version);
@@ -1220,12 +1241,12 @@ export class ConfigStore extends EventEmitter<{ change: [ConfigState] }> {
   /**
    * Rewrites a skill's body from what it is when the write lands, so two rewrites at once both count.
    *
-   * @param name - Skill slug.
+   * @param ref - The skill.
    * @param rewrite - Builds the new body; what it throws changes nothing.
    * @returns The skill as it now is.
    */
-  async rewriteBody(name: string, rewrite: (body: string) => string): Promise<Skill> {
-    return this.changeContent(name, SkillChange.Edited, ({ content }) => ({
+  async rewriteBody(ref: SkillRef, rewrite: (body: string) => string): Promise<Skill> {
+    return this.changeContent(ref, SkillChange.Edited, ({ content }) => ({
       ...content,
       body: savedBody(rewrite(content.body)),
     }));
@@ -1234,14 +1255,14 @@ export class ConfigStore extends EventEmitter<{ change: [ConfigState] }> {
   /**
    * Rewrites a supporting file from what it is when the write lands, so two rewrites at once both count.
    *
-   * @param name - Skill slug.
+   * @param ref - The skill.
    * @param relPath - The file's path, relative to the skill's folder.
    * @param rewrite - Builds the new bytes; what it throws changes nothing.
    * @returns The skill as it now is.
    */
-  async rewriteFile(name: string, relPath: string, rewrite: (file: SkillFileRead) => Buffer): Promise<Skill> {
-    const rel = this.requireDirRelPath(this.requireSkill(name), relPath);
-    return this.changeFiles(name, async (entries, tx, { version }) => {
+  async rewriteFile(ref: SkillRef, relPath: string, rewrite: (file: SkillFileRead) => Buffer): Promise<Skill> {
+    const rel = this.requireDirRelPath(this.requireSkill(ref), relPath);
+    return this.changeFiles(ref, async (entries, tx, { name, version }) => {
       const entry = entries.find((candidate) => candidate.path === rel);
       if (entry === undefined) {
         throw entriesAt(entries, rel).length > 0 ? notAFile(rel) : unknownFile(name, rel);
@@ -1255,24 +1276,45 @@ export class ConfigStore extends EventEmitter<{ change: [ConfigState] }> {
   }
 
   /**
+   * Rewrites a text file from what it is when the write lands, keeping the CRLF line endings of a file that has them.
+   *
+   * @param ref - The skill.
+   * @param relPath - The file's path, relative to the skill's folder; a binary file is refused.
+   * @param rewrite - Builds the new text; what it throws changes nothing.
+   * @returns The skill as it now is.
+   */
+  async rewriteTextFile(ref: SkillRef, relPath: string, rewrite: (text: string) => string): Promise<Skill> {
+    return this.rewriteFile(ref, relPath, (file) => {
+      if (file.binary) {
+        throw new HttpError(
+          HttpStatus.BadRequest,
+          `"${relPath}" is a binary file: replace it whole with write_skill_file`,
+        );
+      }
+      const text = rewrite(file.content);
+      return Buffer.from(file.content.includes('\r\n') ? text.replaceAll('\n', '\r\n') : text, 'utf8');
+    });
+  }
+
+  /**
    * Creates an empty sub-directory under a skill, making a `file` skill a `dir`.
    *
-   * @param name - Skill slug.
+   * @param ref - The skill.
    * @param relPath - The folder's path, relative to the skill's folder; nothing may exist there yet.
    * @param [baseVersion] - The version the request was based on; it is refused when something came there since.
    * @returns The skill with its file list refreshed.
    */
-  async createSupportingFolder(name: string, relPath: string, baseVersion?: number): Promise<Skill> {
-    this.requireSkill(name);
+  async createSupportingFolder(ref: SkillRef, relPath: string, baseVersion?: number): Promise<Skill> {
+    this.requireSkill(ref);
     const rel = safeRelPath(relPath);
     requireNotSkillFile(rel);
-    return this.changeFiles(name, (entries) => addFolder(entries, rel), { baseVersion, paths: [rel] });
+    return this.changeFiles(ref, (entries) => addFolder(entries, rel), { baseVersion, paths: [rel] });
   }
 
   /**
    * Renames or moves a supporting file or folder within a `dir` skill's folder.
    *
-   * @param name - Skill slug.
+   * @param ref - The skill.
    * @param fromPath - The existing path, relative to the skill's folder.
    * @param toPath - The new path; nothing may exist there yet.
    * @param [baseVersion] - The version the move was based on; it is refused when what it moves, or where it goes, has changed since.
@@ -1281,29 +1323,29 @@ export class ConfigStore extends EventEmitter<{ change: [ConfigState] }> {
    * @remarks
    * Directories the move leaves empty are removed.
    */
-  async moveSupportingPath(name: string, fromPath: string, toPath: string, baseVersion?: number): Promise<Skill> {
-    const existing = this.requireSkill(name);
+  async moveSupportingPath(ref: SkillRef, fromPath: string, toPath: string, baseVersion?: number): Promise<Skill> {
+    const existing = this.requireSkill(ref);
     const from = this.requireDirRelPath(existing, fromPath);
     const to = safeRelPath(toPath);
     requireNotSkillFile(to);
     if (from === to) {
       return existing;
     }
-    return this.changeFiles(name, (entries) => movePath(entries, from, to), { baseVersion, paths: [from, to] });
+    return this.changeFiles(ref, (entries) => movePath(entries, from, to), { baseVersion, paths: [from, to] });
   }
 
   /**
    * Deletes one supporting file or folder of a `dir` skill, then removes the directories that leaves empty.
    *
-   * @param name - Skill slug.
+   * @param ref - The skill.
    * @param relPath - Path relative to the skill's folder; a folder goes with its contents, a missing path is no error.
    * @param [baseVersion] - The version the delete was based on; it is refused when what it deletes has changed since.
    * @returns The skill with its file list refreshed.
    */
-  async deleteSupportingFile(name: string, relPath: string, baseVersion?: number): Promise<Skill> {
-    const existing = this.requireSkill(name);
+  async deleteSupportingFile(ref: SkillRef, relPath: string, baseVersion?: number): Promise<Skill> {
+    const existing = this.requireSkill(ref);
     const rel = this.requireDirRelPath(existing, relPath);
-    return this.changeFiles(name, (entries) => removePath(entries, rel), { baseVersion, paths: [rel] });
+    return this.changeFiles(ref, (entries) => removePath(entries, rel), { baseVersion, paths: [rel] });
   }
 
   /**
@@ -1343,18 +1385,40 @@ export class ConfigStore extends EventEmitter<{ change: [ConfigState] }> {
   }
 
   /**
-   * Looks a skill up by name, failing when there is none.
+   * Looks a skill up, failing when there is none.
    *
-   * @param name - Skill slug.
+   * @param ref - Its name or id.
    * @returns The skill.
-   * @throws HttpError 404 when no skill has that name.
+   * @throws HttpError 404 when no skill has that name or id.
    */
-  requireSkill(name: string): StoredSkill {
-    const skill = this.skills.get(name);
-    if (!skill) {
-      throw unknownSkill(name);
+  requireSkill(ref: SkillRef): StoredSkill {
+    if (typeof ref === 'string') {
+      const named = this.skills.get(ref);
+      if (named === undefined) {
+        throw unknownSkill(ref);
+      }
+      return named;
+    }
+    const skill = this.findSkill(ref.id);
+    if (skill === undefined) {
+      throw goneSkill();
     }
     return skill;
+  }
+
+  /**
+   * Looks a skill up by id.
+   *
+   * @param id - The skill's id.
+   * @returns The skill, or undefined when there is none.
+   */
+  findSkill(id: string): StoredSkill | undefined {
+    for (const skill of this.skills.values()) {
+      if (skill.id === id) {
+        return skill;
+      }
+    }
+    return undefined;
   }
 
   /**
@@ -1407,17 +1471,26 @@ export class ConfigStore extends EventEmitter<{ change: [ConfigState] }> {
    * Creates or replaces a workspace.
    *
    * @param config - Workspace to store, keyed by its slug.
+   * @param [previousSlug] - The slug it had, when it is being renamed: the same workspace moves to the new one.
    * @returns The stored workspace, with members that no longer exist dropped.
    */
-  async saveWorkspace(config: WorkspaceConfig): Promise<WorkspaceConfig> {
+  async saveWorkspace(config: WorkspaceConfig, previousSlug: string = config.slug): Promise<WorkspaceConfig> {
     const parsed = workspaceConfigSchema.parse(config);
     // A workspace only lists live skills: silently drop any member that no longer exists.
-    const live = parsed.skills.filter((name) => this.skills.has(name));
-    const pruned = records.storedWorkspace({ ...parsed, skills: live });
-    await this.changeWorkspace(pruned.slug, pruned, () =>
-      this.db.transaction((tx) => records.upsertWorkspace(tx, pruned)),
-    );
-    return pruned;
+    const members = parsed.skills.flatMap((name) => this.skills.get(name) ?? []);
+    const pruned = records.storedWorkspace({ ...parsed, skills: members.map((skill) => skill.name) });
+    const write = () => {
+      // A rename or delete queued ahead of this one has since taken effect: ids say which skills were meant.
+      const skills = members.flatMap(({ id }) => this.findSkill(id)?.name ?? []);
+      return this.db.transaction(async (tx) => {
+        if (previousSlug !== pruned.slug) {
+          await records.moveWorkspace(tx, previousSlug, pruned.slug);
+        }
+        await records.upsertWorkspace(tx, { ...pruned, skills });
+      });
+    };
+    await this.changeWorkspace(previousSlug, pruned, write);
+    return this.workspaces.get(pruned.slug) ?? pruned;
   }
 
   /**
@@ -1432,9 +1505,25 @@ export class ConfigStore extends EventEmitter<{ change: [ConfigState] }> {
   }
 
   /**
+   * Finds the workspace that has an id.
+   *
+   * @param id - The workspace's id.
+   * @returns The workspace.
+   * @throws HttpError 404 when there is none.
+   */
+  async requireWorkspaceById(id: string): Promise<WorkspaceConfig> {
+    const slug = await this.enqueue(() => records.workspaceSlug(this.db, id));
+    const workspace = slug === null ? undefined : this.workspaces.get(slug);
+    if (workspace === undefined) {
+      throw new HttpError(HttpStatus.NotFound, 'That workspace has been deleted', this.knownWorkspaces());
+    }
+    return workspace;
+  }
+
+  /**
    * Applies a workspace change in memory at once, so the next one builds on it, then stores it.
    *
-   * @param slug - The workspace's slug.
+   * @param slug - The slug the workspace has.
    * @param next - The workspace; undefined removes it.
    * @param write - Stores it.
    * @returns Nothing once stored. A refused write puts back what was there, unless it has changed again.
@@ -1445,11 +1534,14 @@ export class ConfigStore extends EventEmitter<{ change: [ConfigState] }> {
     write: () => Promise<void>,
   ): Promise<void> {
     const previous = this.workspaces.get(slug);
-    this.setWorkspace(slug, next);
+    const nextSlug = next?.slug ?? slug;
+    this.setWorkspace(slug, undefined);
+    this.setWorkspace(nextSlug, next);
     try {
       await this.enqueue(write);
     } catch (error) {
-      if (this.workspaces.get(slug) === next) {
+      if (this.workspaces.get(nextSlug) === next) {
+        this.setWorkspace(nextSlug, undefined);
         this.setWorkspace(slug, previous);
       }
       throw error;

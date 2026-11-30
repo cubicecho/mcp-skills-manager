@@ -1,7 +1,7 @@
 # syntax=docker/dockerfile:1
 
 # ── Stage 1: build ────────────────────────────────────────────────────────────
-# Full node image (matches engines >=22.18); builds shared/server/app workspaces.
+# Full node image (matches engines >=26); builds shared/server/app workspaces.
 FROM node:26-slim AS builder
 
 WORKDIR /app
@@ -63,15 +63,17 @@ ENV NODE_ENV=production
 # version's files are imported from, and a place for exports.
 ENV DATA_DIR=/data
 
-RUN mkdir -p /data
+# Given to `node` before VOLUME: Docker seeds a new named volume from it, owner included.
+RUN mkdir -p /data && chown node:node /data
 
 VOLUME /data
 
 EXPOSE 3000
 
-# /api/status answers 200 when auth is off and 401 when auth is on — both mean
-# the server is up, so treat anything below 500 as healthy.
+USER node
+
+# 503 when Postgres does not answer.
 HEALTHCHECK --interval=30s --timeout=5s --start-period=15s --retries=3 \
-  CMD node -e 'fetch("http://localhost:" + (process.env.PORT || 3000) + "/api/status").then((r) => process.exit(r.status < 500 ? 0 : 1)).catch(() => process.exit(1))'
+  CMD node -e 'fetch("http://localhost:" + (process.env.PORT || 3000) + "/healthz").then((r) => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))'
 
 CMD ["node", "server/dist/index.js"]

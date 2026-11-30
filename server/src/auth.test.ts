@@ -4,7 +4,7 @@ import path from 'node:path';
 import type express from 'express';
 import request from 'supertest';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { buildApp } from './app.ts';
+import { createApp } from './app.ts';
 import { createAuthMiddleware, resolveAuth } from './auth.ts';
 import { claimAuthToken, readSettings } from './config/records.ts';
 import { ConfigStore } from './config/store.ts';
@@ -23,7 +23,7 @@ describe('bearer auth', () => {
   async function startApp(): Promise<express.Express> {
     store = new ConfigStore({ db: database.db, dataDir: dir });
     await store.init();
-    return buildApp({ store, port: 4321, appDistDir: path.join(dir, 'no-app') });
+    return createApp({ db: database.db, store, port: 4321, appDistDir: path.join(dir, 'no-app') });
   }
 
   /**

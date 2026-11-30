@@ -943,3 +943,28 @@ describe('two servers on one database', () => {
     }
   });
 });
+
+describe('a workspace saved while a member is being renamed', () => {
+  const temp = useTempStore();
+
+  it('keeps the member, in memory and in the database', async () => {
+    await temp.store.createSkill({ name: 'before', description: 'd', body: 'b' });
+    const renaming = temp.store.renameSkill('before', 'after');
+    const saving = temp.store.saveWorkspace({ name: 'Team', slug: 'team', enabled: true, skills: ['before'] });
+    await renaming;
+    expect((await saving).skills).toEqual(['after']);
+    expect(temp.store.getWorkspace('team')?.skills).toEqual(['after']);
+    await temp.store.reload();
+    expect(temp.store.getWorkspace('team')?.skills).toEqual(['after']);
+  });
+
+  it('drops a member that is being deleted', async () => {
+    await temp.store.createSkill({ name: 'going', description: 'd', body: 'b' });
+    const deleting = temp.store.deleteSkill('going');
+    await temp.store.saveWorkspace({ name: 'Team', slug: 'team', enabled: true, skills: ['going'] });
+    await deleting;
+    expect(temp.store.getWorkspace('team')?.skills).toEqual([]);
+    await temp.store.reload();
+    expect(temp.store.getWorkspace('team')?.skills).toEqual([]);
+  });
+});

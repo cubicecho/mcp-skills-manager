@@ -21,7 +21,7 @@ export interface FetchedSkill extends Pick<SkillBundle, 'files' | 'folders'> {
 export class SkillSync {
   /** Fetches a source's folder into a directory and reports the commit it came from. */
   private readonly fetchSource: SkillSourceFetcher;
-  /** Names of skills with a sync or link in flight; a second one is refused rather than interleaved. */
+  /** Keys of skills with a sync or link in flight; a second one is refused rather than interleaved. */
   private readonly syncing = new Set<string>();
 
   /**
@@ -37,19 +37,20 @@ export class SkillSync {
    * Runs a sync for one skill, refusing a second one while the first is still in flight.
    *
    * @typeParam T - What the sync resolves to.
-   * @param name - The skill being synced.
+   * @param name - The skill being synced, for the refusal.
    * @param run - The sync itself.
+   * @param [key] - What tells the skill apart: its id, once it has one.
    * @returns What `run` resolved to. Throws HttpError 409 when the skill is already syncing.
    */
-  async exclusiveSync<T>(name: string, run: () => Promise<T>): Promise<T> {
-    if (this.syncing.has(name)) {
+  async exclusiveSync<T>(name: string, run: () => Promise<T>, key: string = name): Promise<T> {
+    if (this.syncing.has(key)) {
       throw new HttpError(HttpStatus.Conflict, `Skill "${name}" is already syncing`);
     }
-    this.syncing.add(name);
+    this.syncing.add(key);
     try {
       return await run();
     } finally {
-      this.syncing.delete(name);
+      this.syncing.delete(key);
     }
   }
 

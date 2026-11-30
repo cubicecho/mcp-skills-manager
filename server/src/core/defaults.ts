@@ -18,6 +18,20 @@ export const AUTH_TOKEN_BYTES = 32;
 /** Largest JSON body the bin's own routes accept, as `express.json` reads it: one skill, its files base64. */
 export const LOCAL_BODY_LIMIT = '512mb';
 
+/** Shortest bearer token `setAuthToken` takes, in characters. */
+export const MIN_AUTH_TOKEN_LENGTH = 16;
+
+/** How long the database may take to answer before /healthz says it does not, in ms. Docker gives up after 5 s. */
+export const HEALTH_TIMEOUT_MS = 3000;
+
+/** Settings for /graphql. The limits on operations are the server kit's `OPERATION_LIMIT_DEFAULTS`. */
+export interface GraphQLSettings {
+  /** Largest JSON body, as `express.json` reads it. A skill's whole body is one. Files are uploaded over /api. */
+  bodyLimit: string;
+}
+
+export const GRAPHQL_DEFAULTS: Readonly<GraphQLSettings> = Object.freeze({ bodyLimit: '5mb' });
+
 /** How long `mcp-skills token` waits for a running server to answer, in ms. */
 export const TOKEN_REQUEST_TIMEOUT_MS = 5000;
 

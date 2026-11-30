@@ -7,34 +7,45 @@ import type {
   WorkspaceConfig,
   WorkspaceStatus,
 } from '@mcp-skills/shared';
-import {
-  createSkillFolderRequestSchema,
-  createSkillRequestSchema,
-  createWorkspaceRequestSchema,
-  gitSourceSchema,
-  HttpStatus,
-  importGitSkillRequestSchema,
-  importSkillRequestSchema,
-  MS_PER_SECOND,
-  moveSkillPathRequestSchema,
-  slugify,
-  slugSchema,
-  updateSettingsRequestSchema,
-  updateSkillRequestSchema,
-  updateWorkspaceRequestSchema,
-  workspaceConfigSchema,
-  writeSkillFileRequestSchema,
-} from '@mcp-skills/shared';
+import { HttpStatus, MS_PER_SECOND } from '@mcp-skills/shared';
 import { type Request, Router } from 'express';
 import { z } from 'zod';
 import { isAuthEffective } from '../auth.ts';
-import type { ConfigStore } from '../config/store.ts';
+import type { ConfigStore, SkillRef } from '../config/store.ts';
 import { HttpError } from '../errors.ts';
-import { resolveSkillName } from '../skills/skill-name.ts';
 import { SERVER_VERSION } from '../version.ts';
+import { createActions, versionSchema } from './actions.ts';
 
-/** A skill version in a URL. */
-const versionSchema = z.coerce.number().int().positive();
+/**
+ * Says how the server stands.
+ *
+ * @param store - The store, for the counts and the settings.
+ * @param port - The port it listens on.
+ * @param startedAt - When it started, in ms since the epoch.
+ * @returns The status.
+ */
+export function statusOf(store: ConfigStore, port: number, startedAt: number): ServerStatus {
+  return {
+    version: SERVER_VERSION,
+    uptimeSeconds: Math.floor((Date.now() - startedAt) / MS_PER_SECOND),
+    skillCount: store.getSkills().length,
+    workspaceCount: store.getWorkspaces().length,
+    // Report the *effective* auth state: SECURE_LOCAL_NET overrides the settings,
+    // matching the auth middleware in app.ts.
+    authEnabled: isAuthEffective(store.getSettings()),
+    port,
+  };
+}
+
+/**
+ * Names a workspace's MCP endpoint.
+ *
+ * @param slug - Its slug.
+ * @returns The path.
+ */
+export function workspacePath(slug: string): string {
+  return `/mcp/w/${slug}`;
+}
 
 /** What the management API needs from the process that mounts it. */
 export interface ApiDeps {
@@ -95,29 +106,14 @@ function requirePathQuery(req: Request): string {
 }
 
 /**
- * Reads the optional `baseVersion` query parameter.
+ * Says which skill a request under `/skills/:name` means.
  *
  * @param req - The request.
- * @returns The version, or undefined when none is given. Throws 400 for anything else.
+ * @returns Its `skillId` query parameter when given, so a later skill of the same name is not meant, else its name.
  */
-function baseVersionQuery(req: Request): number | undefined {
-  return versionSchema.optional().parse(req.query.baseVersion);
-}
-
-/**
- * Resolves the name of a skill being created or imported, answering 400 when the request yields none.
- *
- * @param request - Parsed request body carrying an optional name and title.
- * @param action - Verb used in the error message.
- * @returns A valid skill slug.
- */
-function requireSkillName(request: { name?: string; title?: string }, action: 'create' | 'import'): string {
-  const name = resolveSkillName(request.name, request.title);
-  if (!name) {
-    throw new HttpError(HttpStatus.BadRequest, `A "name" or "title" is required to ${action} a skill`);
-  }
-  // An explicit name was checked at the request boundary, and a slugified title is a slug by construction.
-  return name;
+function skillRef(req: Request): SkillRef {
+  const { skillId } = req.query;
+  return skillId === undefined ? String(req.params.name) : { id: z.uuid().parse(skillId) };
 }
 
 /**
@@ -131,29 +127,10 @@ export function createApiRouter(deps: ApiDeps): Router {
   const startedAt = Date.now();
   const router = Router();
 
-  /** Refuse a content edit to a skill whose content is owned by its git source. */
-  const requireUnlinked = (name: string): void => {
-    if (store.requireSkill(name).source) {
-      throw new HttpError(
-        HttpStatus.Conflict,
-        `Skill "${name}" is linked to a git source`,
-        'its content comes from the repo; sync it, or unlink it to edit it here',
-      );
-    }
-  };
+  const actions = createActions(store);
 
   router.get('/status', (_req, res) => {
-    const status: ServerStatus = {
-      version: SERVER_VERSION,
-      uptimeSeconds: Math.floor((Date.now() - startedAt) / MS_PER_SECOND),
-      skillCount: store.getSkills().length,
-      workspaceCount: store.getWorkspaces().length,
-      // Report the *effective* auth state: SECURE_LOCAL_NET overrides the settings,
-      // matching the auth middleware in app.ts.
-      authEnabled: isAuthEffective(store.getSettings()),
-      port,
-    };
-    res.json(status);
+    res.json(statusOf(store, port, startedAt));
   });
 
   router.get('/settings', (_req, res) => {
@@ -161,8 +138,7 @@ export function createApiRouter(deps: ApiDeps): Router {
   });
 
   router.patch('/settings', async (req, res) => {
-    const update = updateSettingsRequestSchema.parse(req.body);
-    await store.updateSettings(update);
+    await actions.updateSettings(req.body);
     res.json(store.getSettingsView());
   });
 
@@ -171,39 +147,17 @@ export function createApiRouter(deps: ApiDeps): Router {
   });
 
   router.post('/skills', async (req, res) => {
-    const request = createSkillRequestSchema.parse(req.body);
-    const skill = await store.createSkill({
-      name: requireSkillName(request, 'create'),
-      description: request.description,
-      body: request.body,
-      format: request.format,
-      global: request.global,
-      tags: request.tags,
-    });
-    res.status(HttpStatus.Created).json(toDetail(store, skill));
+    res.status(HttpStatus.Created).json(toDetail(store, await actions.createSkill(req.body)));
   });
 
   // Create a skill from an uploaded .md / directory / zip (normalized client-side).
   router.post('/skills/import', async (req, res) => {
-    const request = importSkillRequestSchema.parse(req.body);
-    const name = requireSkillName(request, 'import');
-    const files = request.files.map((file) => ({
-      path: file.path,
-      content: Buffer.from(file.content, file.encoding),
-      executable: file.executable,
-    }));
-    if (request.replace === true && store.getSkill(name) !== undefined) {
-      requireUnlinked(name);
-    }
-    const skill = await store.importSkill({ name, format: request.format, files, isReplacing: request.replace });
-    res.status(HttpStatus.Created).json(toDetail(store, skill));
+    res.status(HttpStatus.Created).json(toDetail(store, await actions.importSkill(req.body)));
   });
 
   // Create a skill linked to a folder in a git repo, fetching it right away.
   router.post('/skills/import-git', async (req, res) => {
-    const { name, global, ...source } = importGitSkillRequestSchema.parse(req.body);
-    const skill = await store.importSkillFromSource({ name, source, global });
-    res.status(HttpStatus.Created).json(toDetail(store, skill));
+    res.status(HttpStatus.Created).json(toDetail(store, await actions.importGitSkill(req.body)));
   });
 
   router.get('/skills/:name', (req, res) => {
@@ -211,39 +165,27 @@ export function createApiRouter(deps: ApiDeps): Router {
   });
 
   router.patch('/skills/:name', async (req, res) => {
-    const name = req.params.name;
-    store.requireSkill(name);
-    const update = updateSkillRequestSchema.parse(req.body);
-    // A linked skill keeps its local-only settings (name, global, read-only) editable; its content is the repo's.
-    const editsContent = update.description !== undefined || update.body !== undefined || update.tags !== undefined;
-    if (editsContent) {
-      requireUnlinked(name);
-    }
-    const skill = await store.updateSkill(name, update);
-    res.json(toDetail(store, skill));
+    res.json(toDetail(store, await actions.updateSkill(skillRef(req), req.body)));
   });
 
   router.delete('/skills/:name', async (req, res) => {
-    await store.deleteSkill(req.params.name);
+    await actions.deleteSkill(skillRef(req));
     res.status(HttpStatus.NoContent).end();
   });
 
   // Link a skill to a folder in a git repo and replace its content with that folder.
   router.put('/skills/:name/source', async (req, res) => {
-    const name = req.params.name;
-    store.requireSkill(name);
-    const source = gitSourceSchema.parse(req.body);
-    res.json(toDetail(store, await store.linkSkillSource(name, source)));
+    res.json(toDetail(store, await actions.linkSource(skillRef(req), req.body)));
   });
 
   // Drop a skill's git link; its content stays as last synced and becomes editable again.
   router.delete('/skills/:name/source', async (req, res) => {
-    res.json(toDetail(store, await store.unlinkSkillSource(req.params.name)));
+    res.json(toDetail(store, await actions.unlinkSource(skillRef(req))));
   });
 
   // Replace a linked skill's folder with the newest copy from its source.
   router.post('/skills/:name/sync', async (req, res) => {
-    const { skill, changed } = await store.syncSkill(req.params.name);
+    const { skill, changed } = await actions.syncSkill(skillRef(req));
     const response: SyncSkillResponse = { skill: toDetail(store, skill), changed };
     res.json(response);
   });
@@ -260,9 +202,7 @@ export function createApiRouter(deps: ApiDeps): Router {
 
   // Put a kept version's content back, as a new version.
   router.post('/skills/:name/versions/:version/restore', async (req, res) => {
-    const name = req.params.name;
-    requireUnlinked(name);
-    res.json(toDetail(store, await store.restoreVersion(name, versionSchema.parse(req.params.version))));
+    res.json(toDetail(store, await actions.restoreVersion(skillRef(req), req.params.version)));
   });
 
   // Export a skill as a .zip download.
@@ -276,86 +216,46 @@ export function createApiRouter(deps: ApiDeps): Router {
 
   // Read one supporting file's content: GET /skills/:name/files/content?path=<relative path>
   router.get('/skills/:name/files/content', async (req, res) => {
-    const name = req.params.name;
-    store.requireSkill(name);
-    res.json(await store.readSupportingFile(name, requirePathQuery(req)));
+    const ref = skillRef(req);
+    store.requireSkill(ref);
+    res.json(await store.readSupportingFile(ref, requirePathQuery(req)));
   });
 
   // Add or overwrite a supporting file (promotes a `file` skill to a `dir`).
   router.put('/skills/:name/files', async (req, res) => {
-    const name = req.params.name;
-    requireUnlinked(name);
-    const request = writeSkillFileRequestSchema.parse(req.body);
-    const content = Buffer.from(request.content, request.encoding);
-    const skill = await store.writeSupportingFile(name, request.path, content, request);
-    res.json(toDetail(store, skill));
+    res.json(toDetail(store, await actions.writeFile(skillRef(req), req.body)));
   });
 
   // Create an empty sub-directory under a skill (promotes a `file` skill to a `dir`).
   router.post('/skills/:name/folders', async (req, res) => {
-    const name = req.params.name;
-    requireUnlinked(name);
-    const request = createSkillFolderRequestSchema.parse(req.body);
-    const skill = await store.createSupportingFolder(name, request.path, request.baseVersion);
-    res.json(toDetail(store, skill));
+    res.json(toDetail(store, await actions.createFolder(skillRef(req), req.body)));
   });
 
   // Rename or move a supporting file or folder.
   router.post('/skills/:name/files/move', async (req, res) => {
-    const name = req.params.name;
-    requireUnlinked(name);
-    const request = moveSkillPathRequestSchema.parse(req.body);
-    const skill = await store.moveSupportingPath(name, request.from, request.to, request.baseVersion);
-    res.json(toDetail(store, skill));
+    res.json(toDetail(store, await actions.movePath(skillRef(req), req.body)));
   });
 
   // Delete a supporting file or folder: DELETE /skills/:name/files?path=<relative path>&baseVersion=<version>
   router.delete('/skills/:name/files', async (req, res) => {
-    const name = req.params.name;
-    requireUnlinked(name);
-    const skill = await store.deleteSupportingFile(name, requirePathQuery(req), baseVersionQuery(req));
+    const ref = skillRef(req);
+    store.requireSkill(ref);
+    const skill = await actions.deletePath(ref, requirePathQuery(req), req.query.baseVersion);
     res.json(toDetail(store, skill));
   });
 
-  const workspacePath = (slug: string): string => `/mcp/w/${slug}`;
   const toWorkspaceStatus = (workspace: WorkspaceConfig): WorkspaceStatus => ({
     ...workspace,
     path: workspacePath(workspace.slug),
     resolvedCount: store.getSkillsForWorkspace(workspace).length,
   });
 
-  const requireValidSlug = (slug: string): string => {
-    const parsed = slugSchema.safeParse(slug);
-    if (!parsed.success) {
-      throw new HttpError(
-        HttpStatus.BadRequest,
-        `Invalid workspace slug "${slug}"`,
-        'derive a name that yields a valid URL slug',
-      );
-    }
-    return parsed.data;
-  };
-
   router.get('/workspaces', (_req, res) => {
     res.json(store.getWorkspaces().map(toWorkspaceStatus));
   });
 
   router.post('/workspaces', async (req, res) => {
-    const request = createWorkspaceRequestSchema.parse(req.body);
-    const slug = requireValidSlug(request.slug ?? slugify(request.name));
-    if (store.getWorkspace(slug)) {
-      throw new HttpError(HttpStatus.Conflict, `Workspace "${slug}" already exists`);
-    }
-    const config = workspaceConfigSchema.parse({
-      name: request.name,
-      slug,
-      enabled: request.enabled ?? true,
-      description: request.description,
-      skills: request.skills ?? [],
-      skillToolMode: request.skillToolMode,
-    });
-    const saved = await store.saveWorkspace(config);
-    res.status(HttpStatus.Created).json(toWorkspaceStatus(saved));
+    res.status(HttpStatus.Created).json(toWorkspaceStatus(await actions.createWorkspace(req.body)));
   });
 
   router.get('/workspaces/:slug', (req, res) => {
@@ -364,32 +264,7 @@ export function createApiRouter(deps: ApiDeps): Router {
 
   router.patch('/workspaces/:slug', async (req, res) => {
     const existing = store.requireWorkspace(req.params.slug);
-    const update = updateWorkspaceRequestSchema.parse(req.body);
-    // Auto-slug: renaming re-derives the slug (and thus the URL). Keep the old
-    // slug when the name is unchanged so member-only edits never move the URL.
-    const name = update.name ?? existing.name;
-    const slug = update.name !== undefined ? requireValidSlug(slugify(name)) : existing.slug;
-    const collidesWithAnother = slug !== existing.slug && store.getWorkspace(slug) !== undefined;
-    if (collidesWithAnother) {
-      throw new HttpError(HttpStatus.Conflict, `Workspace "${slug}" already exists`);
-    }
-    // skillToolMode: undefined → keep; null → clear the override (inherit global); a value → set it.
-    const skillToolMode =
-      update.skillToolMode === undefined ? existing.skillToolMode : (update.skillToolMode ?? undefined);
-    const next = workspaceConfigSchema.parse({
-      ...existing,
-      name,
-      slug,
-      enabled: update.enabled ?? existing.enabled,
-      description: update.description !== undefined ? update.description : existing.description,
-      skills: update.skills ?? existing.skills,
-      skillToolMode,
-    });
-    const saved = await store.saveWorkspace(next);
-    if (slug !== existing.slug) {
-      await store.deleteWorkspace(existing.slug);
-    }
-    res.json(toWorkspaceStatus(saved));
+    res.json(toWorkspaceStatus(await actions.updateWorkspace(existing, req.body)));
   });
 
   router.delete('/workspaces/:slug', async (req, res) => {

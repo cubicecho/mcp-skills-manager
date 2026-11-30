@@ -1,7 +1,7 @@
 // First start: what an older version kept as files under DATA_DIR moves into the tables. Settings, workspaces and usage
 // are read when the database is empty, and skills when none have been imported, which may be a version later.
-import { existsSync } from 'node:fs';
-import { mkdir, readdir, rename, rmdir } from 'node:fs/promises';
+import { type Dirent, existsSync } from 'node:fs';
+import { access, constants, mkdir, readdir, rename, rmdir, stat } from 'node:fs/promises';
 import path from 'node:path';
 import {
   type SettingsFile,
@@ -263,13 +263,44 @@ function warnOfSkipped(skillsDir: string, folder: SkillsFolder): void {
 }
 
 /**
+ * Refuses to import files this process may not read: the import runs once, so one it skipped would stay behind.
+ *
+ * @param file - A file, or a folder with all that is in it; a missing one is fine.
+ * @throws Error naming the first unreadable one, and how to make it readable.
+ */
+async function requireReadable(file: string): Promise<void> {
+  if (existsSync(file) === false) {
+    return;
+  }
+  let entries: Dirent[] = [];
+  try {
+    const isFolder = (await stat(file)).isDirectory();
+    await access(file, isFolder ? constants.R_OK | constants.X_OK : constants.R_OK);
+    entries = isFolder ? await readdir(file, { withFileTypes: true }) : [];
+  } catch (cause) {
+    const user = process.getuid?.();
+    throw new Error(
+      `[db] Cannot read ${file}${user === undefined ? '' : ` as user ${user}`}, so nothing was imported. Give the data ` +
+        `dir to the server's user and start again${user === undefined ? '' : `: chown -R ${user}:${process.getgid?.() ?? user} <data dir>`}.`,
+      { cause },
+    );
+  }
+  for (const entry of entries) {
+    // A link is never followed: no skill holds one.
+    if (entry.isSymbolicLink() === false) {
+      await requireReadable(path.join(file, entry.name));
+    }
+  }
+}
+
+/**
  * Fills the database from the files an older version kept, in one transaction, then renames each to
  * `<file>.imported`, and moves the skills to `skills.imported`. With no files, it gets the default settings.
  *
  * @param db - The migrated database.
  * @param dataDir - The data dir.
  * @returns Nothing. What the database has already is left alone, and files it would not read are warned of. Throws,
- * storing nothing, when settings.json is invalid.
+ * storing nothing, when settings.json is invalid or a file cannot be read.
  */
 export async function importFiles(db: DB, dataDir: string): Promise<void> {
   const files = oldFiles(dataDir);
@@ -281,6 +312,12 @@ export async function importFiles(db: DB, dataDir: string): Promise<void> {
   if (hasSkills) {
     await warnOfIgnoredSkills(files.skillsDir);
     return;
+  }
+  const readable = hasSettings
+    ? [files.skillsDir]
+    : [files.settings, files.workspacesDir, files.usage, files.skillsDir];
+  for (const file of readable) {
+    await requireReadable(file);
   }
   const settings = hasSettings ? undefined : await readSettingsFile(files.settings);
   const workspaces = hasSettings ? [] : await readWorkspaceFiles(files.workspacesDir);
