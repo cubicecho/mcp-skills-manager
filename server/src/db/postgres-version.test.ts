@@ -41,7 +41,7 @@ describe('Postgres version', () => {
     expect(new Set(workflows.flatMap(postgresMajors))).toEqual(new Set([deployed]));
   });
 
-  it('is exactly PGlite’s, which holds the bin’s data', async () => {
+  it('is exactly PGlite’s, which holds the bin’s data', { timeout: 30_000 }, async () => {
     const client = new PGlite('memory://');
     const { rows } = await client.query<{ server_version: string }>('show server_version');
     await client.close();

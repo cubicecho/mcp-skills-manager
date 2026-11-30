@@ -1,5 +1,6 @@
 import type {
   ApiError,
+  ApiErrorCode,
   CreateSkillFolderRequest,
   CreateSkillRequest,
   CreateWorkspaceRequest,
@@ -12,6 +13,8 @@ import type {
   SkillDetail,
   SkillFileRead,
   SkillSummary,
+  SkillVersionDetail,
+  SkillVersionSummary,
   SyncSkillResponse,
   UpdateSettingsRequest,
   UpdateSkillRequest,
@@ -28,6 +31,8 @@ export class ApiRequestError extends Error {
   readonly status: number;
   /** The envelope's `detail`, when the server sent one. */
   readonly detail?: string;
+  /** The envelope's `code`, when the server sent one: a failure the UI does something about. */
+  readonly code?: ApiErrorCode;
 
   /**
    * Builds the error for one failed response.
@@ -35,12 +40,14 @@ export class ApiRequestError extends Error {
    * @param status - HTTP status of the response.
    * @param message - The envelope's `error`, or the status text.
    * @param [detail] - The envelope's `detail`.
+   * @param [code] - The envelope's `code`.
    */
-  constructor(status: number, message: string, detail?: string) {
+  constructor(status: number, message: string, detail?: string, code?: ApiErrorCode) {
     super(message);
     this.name = 'ApiRequestError';
     this.status = status;
     this.detail = detail;
+    this.code = code;
   }
 }
 
@@ -106,6 +113,7 @@ async function request<T>(path: string, options: RequestOptions = {}): Promise<T
   if (!response.ok) {
     let message = response.statusText || `Request failed (${response.status})`;
     let detail: string | undefined;
+    let code: ApiErrorCode | undefined;
     try {
       const payload = (await response.json()) as Partial<ApiError>;
       if (typeof payload.error === 'string' && payload.error.length > 0) {
@@ -114,10 +122,11 @@ async function request<T>(path: string, options: RequestOptions = {}): Promise<T
       if (typeof payload.detail === 'string') {
         detail = payload.detail;
       }
+      code = payload.code;
     } catch {
       // non-JSON error body — keep the status text
     }
-    throw new ApiRequestError(response.status, message, detail);
+    throw new ApiRequestError(response.status, message, detail, code);
   }
 
   const text = await response.text();
@@ -290,6 +299,49 @@ export function deleteSkillFile(name: string, filePath: string): Promise<SkillDe
 }
 
 /**
+ * GET /api/skills/:name/versions.
+ *
+ * @param name - Skill slug.
+ * @returns The versions before the current one, newest first.
+ */
+export function listSkillVersions(name: string): Promise<SkillVersionSummary[]> {
+  return request(`${skillUrl(name)}/versions`);
+}
+
+/**
+ * GET /api/skills/:name/versions/:version.
+ *
+ * @param name - Skill slug.
+ * @param version - The version.
+ * @returns What it held.
+ */
+export function getSkillVersion(name: string, version: number): Promise<SkillVersionDetail> {
+  return request(`${skillUrl(name)}/versions/${version}`);
+}
+
+/**
+ * POST /api/skills/:name/versions/:version/restore.
+ *
+ * @param name - Skill slug.
+ * @param version - The version whose content to put back.
+ * @returns The skill as it now is.
+ */
+export function restoreSkillVersion(name: string, version: number): Promise<SkillDetail> {
+  return request(`${skillUrl(name)}/versions/${version}/restore`, { method: 'POST' });
+}
+
+/**
+ * Tells whether a request failed for a reason the UI does something about.
+ *
+ * @param error - What a request threw.
+ * @param code - The reason.
+ * @returns True when it did.
+ */
+export function failedWith(error: unknown, code: ApiErrorCode): boolean {
+  return error instanceof ApiRequestError && error.code === code;
+}
+
+/**
  * GET /api/skills/:name/export: fetches a skill's .zip export with the bearer token attached.
  *
  * @param name - Skill slug.
@@ -373,7 +425,7 @@ export function deleteWorkspace(slug: string): Promise<void> {
 }
 
 /**
- * POST /api/reload: re-reads DATA_DIR from disk.
+ * POST /api/reload: re-reads everything from the database.
  *
  * @returns The counts after the reload.
  */

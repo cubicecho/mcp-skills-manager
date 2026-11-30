@@ -120,6 +120,8 @@ export const skillFileReadSchema = z.object({
   size: z.number().int().nonnegative(),
   /** True when the file is not valid UTF-8 text and should not be opened in the text editor. */
   binary: z.boolean(),
+  /** The skill's version the file was read at, to send back as `baseVersion`. */
+  version: z.number().int().positive(),
 });
 /** One supporting file as GET /api/skills/:name/files/content returns it. */
 export type SkillFileRead = z.infer<typeof skillFileReadSchema>;

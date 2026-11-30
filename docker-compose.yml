@@ -13,8 +13,10 @@ services:
     # (and reach Postgres on a published port, since host networking leaves the
     # compose network).
     volumes:
-      # Skills. Settings, workspaces and usage are in Postgres: those an older
-      # version kept here are imported on the first start, and kept as *.imported.
+      # Everything is in Postgres. What an older version kept here, skills included, is
+      # imported on the first start and kept as *.imported. A folder the export and
+      # import commands can use: docker compose exec mcp-skills-manager node
+      # server/dist/skills.js export /data/export
       - ./data:/data
     environment:
       # Required: the server refuses to start without it.

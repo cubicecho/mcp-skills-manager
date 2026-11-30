@@ -152,8 +152,8 @@ export function FilesPanel({
               title={`Delete ${deleting.type === 'dir' ? 'folder' : 'file'} "${deleting.path}"?`}
               description={
                 deleting.type === 'dir'
-                  ? 'Every file inside the folder is deleted with it, on disk as well as here.'
-                  : 'The file is deleted from the skill on disk, and anything linking to it breaks.'
+                  ? 'Every file inside the folder is deleted with it. The version history keeps them.'
+                  : 'Anything linking to the file breaks. The version history keeps it.'
               }
               confirmLabel="Delete"
               onConfirm={() => {

@@ -320,7 +320,14 @@ describe('management REST API', () => {
 
       const read = await request(api).get('/api/skills/getting-started/files/content').query({ path: 'ref/a.md' });
       expect(read.status).toBe(200);
-      expect(read.body).toEqual({ path: 'ref/a.md', content: 'hello', encoding: 'utf8', size: 5, binary: false });
+      expect(read.body).toEqual({
+        path: 'ref/a.md',
+        content: 'hello',
+        encoding: 'utf8',
+        size: 5,
+        binary: false,
+        version: 2,
+      });
 
       const folder = await request(api).post('/api/skills/getting-started/folders').send({ path: 'empty' });
       expect(folder.status).toBe(200);

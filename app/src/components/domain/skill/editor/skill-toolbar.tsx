@@ -1,6 +1,7 @@
 import type { SkillDetail } from '@mcp-skills/shared';
 import { useState } from 'react';
 import { FilePlus, FolderPlus, FolderUp } from '@/components/app-icons';
+import { HistoryButton } from '@/components/domain/skill/editor/history-button';
 import { LinkSourceButton } from '@/components/domain/skill/editor/link-source-button';
 import { RenameButton } from '@/components/domain/skill/editor/rename-button';
 import { useSyncNow } from '@/components/domain/skill/editor/use-sync-now';
@@ -20,7 +21,7 @@ import { useToasts } from '@/lib/toast';
 const TOOLBAR_BUTTON = { variant: 'ghost', size: 'icon-sm' } as const;
 
 /**
- * The buttons over a skill's file list: add or upload files, export, link to a git repo and rename.
+ * The buttons over a skill's file list: add or upload files, export, history, link to a git repo and rename.
  *
  * @remarks
  * A skill linked to a git source has a Sync button in place of the ones that change its content.
@@ -110,6 +111,7 @@ export function SkillToolbar({
         source={() => exportSkill(skill.name)}
         onError={toast.apiError}
       />
+      <HistoryButton skill={skill} />
       {!linked && <LinkSourceButton skill={skill} />}
       <RenameButton skill={skill} onRenamed={onRenamed} />
     </div>

@@ -192,14 +192,9 @@ function SettingsPage() {
           <LanDiscoveryCard />
 
           <CardLayout
-            title="Reload from disk"
-            description={
-              <>
-                Skills and workspaces are hand-editable flat files under <Code>DATA_DIR</Code>. Edits are picked up
-                automatically, but you can force an immediate re-read here.
-              </>
-            }
-            contentSlot={<Button variant="outline" onClick={reload} content="Reload config" iconSlot={<RefreshCw />} />}
+            title="Reload from the database"
+            description="Changes made here or over MCP show at once. Reload to pick up what another server on the same database changed."
+            contentSlot={<Button variant="outline" onClick={reload} content="Reload" iconSlot={<RefreshCw />} />}
           />
 
           <CardLayout

@@ -174,12 +174,13 @@ function notAFile(rel: string): HttpError {
  *
  * @param path - The file's path.
  * @param buffer - Its bytes.
+ * @param version - The skill's version it was read at.
  * @returns The content as UTF-8 text, or as base64 when it is binary.
  */
-function toFileRead(path: string, buffer: Buffer): SkillFileRead {
+function toFileRead(path: string, buffer: Buffer, version: number): SkillFileRead {
   const binary = isBinary(buffer);
   const encoding = binary ? 'base64' : 'utf8';
-  return { path, content: buffer.toString(encoding), encoding, size: buffer.length, binary };
+  return { path, content: buffer.toString(encoding), encoding, size: buffer.length, binary, version };
 }
 
 /**
@@ -1107,7 +1108,7 @@ export class ConfigStore extends EventEmitter<{ change: [ConfigState] }> {
    */
   private changeFiles(
     name: string,
-    edit: (entries: TreeEntry[], tx: Transaction) => Promise<TreeEntry[]> | TreeEntry[],
+    edit: (entries: TreeEntry[], tx: Transaction, row: LockedSkill['row']) => Promise<TreeEntry[]> | TreeEntry[],
     fresh?: { baseVersion: number | undefined; paths: string[] },
   ): Promise<Skill> {
     return this.changeContent(name, SkillChange.Files, async (locked, tx) => {
@@ -1117,7 +1118,7 @@ export class ConfigStore extends EventEmitter<{ change: [ConfigState] }> {
         ),
       );
       const { content } = locked;
-      return { ...content, format: 'dir', entries: await edit(content.entries, tx) };
+      return { ...content, format: 'dir', entries: await edit(content.entries, tx, locked.row) };
     });
   }
 
@@ -1162,7 +1163,8 @@ export class ConfigStore extends EventEmitter<{ change: [ConfigState] }> {
     if (buffer === null) {
       throw unknownFile(name, rel);
     }
-    return toFileRead(rel, buffer);
+    // The version from before the read: never newer than the bytes.
+    return toFileRead(rel, buffer, existing.version);
   }
 
   /**
@@ -1189,7 +1191,7 @@ export class ConfigStore extends EventEmitter<{ change: [ConfigState] }> {
    */
   async rewriteFile(name: string, relPath: string, rewrite: (file: SkillFileRead) => Buffer): Promise<Skill> {
     const rel = this.requireDirRelPath(this.requireSkill(name), relPath);
-    return this.changeFiles(name, async (entries, tx) => {
+    return this.changeFiles(name, async (entries, tx, { version }) => {
       const entry = entries.find((candidate) => candidate.path === rel);
       if (entry === undefined) {
         throw entriesAt(entries, rel).length > 0 ? notAFile(rel) : unknownFile(name, rel);
@@ -1197,7 +1199,7 @@ export class ConfigStore extends EventEmitter<{ change: [ConfigState] }> {
       if (entry.blob === null) {
         throw notAFile(rel);
       }
-      const file = toFileRead(rel, await skillRecords.readBlob(tx, entry.blob.blobId));
+      const file = toFileRead(rel, await skillRecords.readBlob(tx, entry.blob.blobId), version);
       return putFile(entries, rel, await skillRecords.putBlob(tx, rewrite(file)));
     });
   }

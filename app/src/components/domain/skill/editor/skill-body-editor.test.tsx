@@ -1,17 +1,24 @@
+import { ApiErrorCode, type SkillDetail } from '@mcp-skills/shared';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { createRef } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { ApiRequestError } from '@/lib/api';
 import { aSkill } from '@/test/fixtures';
 import { toasts } from '@/test/toasts';
 import type { EditorHandle } from './editor-frame';
 import { SkillBodyEditor } from './skill-body-editor';
 
-type MutateOptions = { onSuccess?: () => void };
-const mutate = vi.fn((_input: unknown, options?: MutateOptions) => options?.onSuccess?.());
+type MutateOptions = { onSuccess?: (skill: SkillDetail) => void; onError?: (error: unknown) => void };
+/** Answers a save as the server does: the skill with what was sent, at the next version. */
+const mutate = vi.fn((input: Partial<SkillDetail>, options?: MutateOptions) =>
+  options?.onSuccess?.({ ...SKILL, ...input, version: SKILL.version + 1 }),
+);
+const fetchSkill = vi.fn();
 
 vi.mock('@/lib/queries', () => ({
   useSkills: () => ({ data: [{ name: 'other', tags: ['git', 'style'] }] }),
+  useFetchSkill: () => fetchSkill,
   useUpdateSkill: () => ({ mutate, isPending: false }),
 }));
 
@@ -25,6 +32,7 @@ const pressSaveChord = () => fireEvent.keyDown(document.body, { key: 's', ctrlKe
 describe('SkillBodyEditor', () => {
   beforeEach(() => {
     mutate.mockClear();
+    fetchSkill.mockReset();
     toasts.success.mockClear();
   });
 
@@ -66,6 +74,7 @@ describe('SkillBodyEditor', () => {
       description: 'Write commits well',
       body: '# Commits!',
       tags: ['git', 'style'],
+      baseVersion: 1,
     });
     expect(toasts.success).toHaveBeenCalledWith('Skill saved');
   });
@@ -76,7 +85,7 @@ describe('SkillBodyEditor', () => {
 
     await userEvent.type(screen.getByLabelText('Skill body'), '!');
     await userEvent.click(saveButton());
-    rerender(<SkillBodyEditor skill={{ ...SKILL, body: '# Commits!' }} ref={handle} onClose={() => {}} />);
+    rerender(<SkillBodyEditor skill={{ ...SKILL, body: '# Commits!', version: 2 }} ref={handle} onClose={() => {}} />);
 
     expect(handle.current?.hasUnsavedChanges()).toBe(false);
     expect(saveButton()).toBeDisabled();
@@ -104,5 +113,67 @@ describe('SkillBodyEditor', () => {
 
     expect(onClose).toHaveBeenCalledTimes(1);
     expect(mutate).not.toHaveBeenCalled();
+  });
+
+  it('sends only what was changed, so it leaves what someone else changed alone', async () => {
+    render(<SkillBodyEditor skill={SKILL} onClose={() => {}} />);
+    await userEvent.type(screen.getByLabelText(/^Description/), ' well');
+    await userEvent.click(saveButton());
+    expect(mutate.mock.calls[0]?.[0]).toEqual({ description: 'Write commits well', baseVersion: 1 });
+  });
+
+  it('follows a later version while nothing is unsaved, and keeps unsaved edits to the version they were made to', async () => {
+    const { rerender } = render(<SkillBodyEditor skill={SKILL} onClose={() => {}} />);
+    rerender(<SkillBodyEditor skill={{ ...SKILL, body: '# Theirs', version: 2 }} onClose={() => {}} />);
+    expect(screen.getByLabelText('Skill body')).toHaveValue('# Theirs');
+    expect(saveButton()).toBeDisabled();
+
+    await userEvent.type(screen.getByLabelText('Skill body'), '!');
+    rerender(<SkillBodyEditor skill={{ ...SKILL, body: '# Later', version: 3 }} onClose={() => {}} />);
+    expect(screen.getByLabelText('Skill body')).toHaveValue('# Theirs!');
+    await userEvent.click(saveButton());
+    expect(mutate.mock.calls[0]?.[0]).toEqual({ body: '# Theirs!', baseVersion: 2 });
+  });
+
+  describe('when someone else has saved meanwhile', () => {
+    const theirs = { ...SKILL, body: '# Theirs', version: 5 };
+    const stale = new ApiRequestError(409, 'changed', undefined, ApiErrorCode.StaleEdit);
+
+    beforeEach(async () => {
+      fetchSkill.mockResolvedValue(theirs);
+      mutate.mockImplementationOnce((_input, options) => options?.onError?.(stale));
+      render(<SkillBodyEditor skill={SKILL} onClose={() => {}} />);
+      await userEvent.type(screen.getByLabelText('Skill body'), '!');
+      await userEvent.click(saveButton());
+      await screen.findByRole('dialog', { name: 'Someone else changed this' });
+    });
+
+    it('compares the two, showing only what differs', () => {
+      const diff = screen.getByRole('region', { name: 'Body: theirs against yours' });
+      expect(diff).toHaveTextContent('Removed: # Theirs');
+      expect(diff).toHaveTextContent('Added: # Commits!');
+      expect(screen.queryByText('Description', { selector: '[role=dialog] span' })).not.toBeInTheDocument();
+    });
+
+    it('keeps mine by saving it over theirs, from their version', async () => {
+      await userEvent.click(screen.getByRole('button', { name: 'Keep mine' }));
+      expect(mutate.mock.calls[1]?.[0]).toEqual({ body: '# Commits!', baseVersion: 5 });
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+      expect(saveButton()).toBeDisabled();
+    });
+
+    it('takes theirs, saving nothing', async () => {
+      await userEvent.click(screen.getByRole('button', { name: 'Take theirs' }));
+      expect(mutate).toHaveBeenCalledTimes(1);
+      expect(screen.getByLabelText('Skill body')).toHaveValue('# Theirs');
+      expect(saveButton()).toBeDisabled();
+    });
+
+    it('goes back to the edits, and asks again at the next save', async () => {
+      await userEvent.click(screen.getByRole('button', { name: 'Keep editing' }));
+      expect(screen.getByLabelText('Skill body')).toHaveValue('# Commits!');
+      await userEvent.click(saveButton());
+      expect(mutate.mock.calls[1]?.[0]).toEqual({ body: '# Commits!', baseVersion: 1 });
+    });
   });
 });

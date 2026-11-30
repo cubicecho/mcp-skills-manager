@@ -8,16 +8,28 @@ skill; **workspaces** are named subsets served at `/mcp/w/<slug>` (the analog of
 mcp-router's projects). The same content is also available over **stdio** for
 local clients (`mcp-skills`, optionally `--workspace <slug>`), bridged to a local daemon that owns the data dir
 (`@cubicecho/mcp-daemon`; `server/src/cli.ts`).
-Settings, workspaces and usage live in a database (`server/src/db/`), skills in files under `DATA_DIR`; a React web
+Skills, settings, workspaces and usage live in a database (`server/src/db/`); a React web
 UI provides a markdown editor and CRUD for skills and workspaces.
 
-Skills come in two on-disk shapes, both supported:
-- **Flat file:** `DATA_DIR/skills/<name>.md`
-- **Directory (Claude Code convention):** `DATA_DIR/skills/<name>/SKILL.md`
+As files (uploads, exports, imports, git) skills come in two shapes, both supported:
+- **Flat file:** `<name>.md`
+- **Directory (Claude Code convention):** `<name>/SKILL.md`
   plus any supporting files, which are listed on the skill and mentioned in the
   rendered tool output.
 
 Both use YAML frontmatter (`name`, `description`) followed by the markdown body.
+
+**Skills are rows, and nothing reads or watches skill files.** A `skills` row holds the body, the known frontmatter keys
+as columns, and the rest as ordered `json`; `config/skill-content.ts` maps a document to those and back. Supporting
+files are `skill_files` (`config/skill-tree.ts`: a flat list, folders implied unless made empty), their bytes
+content-addressed in `file_blobs`. Each content save (`ConfigStore.changeContent`) is one transaction that keeps the
+version before it in `skill_versions` (`SKILL_VERSION_DEFAULTS`); the name, `global`, `readonly` and the link make no
+version. An edit with a `baseVersion` is refused (`requireFresh`, 409 `stale_edit`) when the field or path it changes
+differs from that version's. A migration may leave placeholder skills (named, empty) that only the first import meets.
+
+**Export and import** (`server/src/transfer/`) go through a `SkillVault`: the store itself, or a running server's
+transfer routes (`/local/skills` with the bridge token for the bin, `/api/transfer` with the API token for
+`skills.js`). `config/skill-dir.ts` reads and writes skills as files for them, for git, and for the first-start import.
 
 A directory skill's **prompts** — each `prompts/<name>.md` — are served as MCP
 prompts (`prompts/list`, `prompts/get`) on every endpoint that serves the skill,
@@ -51,7 +63,7 @@ one line per skill (`renderIndex` / `renderSearchHits` in `skill-render.ts`), no
 over each skill's metadata plus every heading-split section (`sections.ts`) of its
 body and text supporting files. One index per store is shared by all endpoints
 (`searchIndexFor` in `endpoint.ts`) and each search narrows it to the served skills;
-it re-indexes any skill whose object the store replaced, so reloads keep it
+it re-indexes any skill whose object the store replaced, so changes keep it
 current. Hits list their best sections as `↳ path § heading`; `skill` + `query`
 searches inside one skill. A skill holding every query word verbatim (the old
 substring match) still ranks, after a bonus, so mid-word literals keep working.
@@ -71,14 +83,12 @@ skill and its whole folder. The check lives in the MCP layer only — the
 `ConfigStore` mutators and REST API stay unrestricted so a human can still edit —
 and no authoring tool can set or clear the flag.
 
-A skill can be **linked to a folder in a git repo** (frontmatter `source: { repo,
-ref?, path?, commit, syncedAt }` → `Skill.source`; schemas in
+A skill can be **linked to a folder in a git repo** (`skill_sources`; frontmatter `source` in an export → `Skill.source`; schemas in
 `shared/src/skill-source.ts`). `ConfigStore.importSkillFromSource` /
 `linkSkillSource` / `syncSkill` / `unlinkSkillSource` fetch the folder with the
 git CLI (`server/src/sources/git-fetch.ts`, no shell, injected as the store's
-`fetchSource` option so tests use a fake), stage it under `DATA_DIR/.sync` —
-outside the watched dirs — and swap it in for the skill's folder (`SkillSync` in
-`server/src/sources/skill-sync.ts`; the store loads the result). Sync is manual
+`fetchSource` option so tests use a fake) into a temp dir (`SkillSync` in
+`server/src/sources/skill-sync.ts`), and the store swaps it in for the skill's content. Sync is manual
 (`POST /api/skills/:name/sync`, or the `sync_skill` authoring tool, which
 `requireSyncable` limits to served, linked, not-read-only skills — agents can
 sync but never link, relink or unlink); it forces the local `name` and carries
@@ -87,7 +97,7 @@ skill's content is **locked**: the REST content routes answer 409
 (`requireUnlinked` in `router.ts`) and every mutating authoring tool refuses it
 (`requireWritable`), while `global`, `readOnly`, rename and delete stay allowed
 over REST. Repo URLs are https/SSH only with no embedded credentials — the URL
-is written into SKILL.md and served to agents.
+is written into an exported SKILL.md and served to agents.
 
 The server is **discoverable**: `server/src/discovery/endpoints.ts` builds an MCP
 Server Card for `/mcp` and each enabled workspace, and `app.ts` serves them with
@@ -138,8 +148,7 @@ npm run db:up / db:down  # a local Postgres (docker-compose.dev.yml)
 | --- | --- |
 | **Biome** | Single formatter+linter on the org config: `useImportType`, `noUnusedImports`, `useBlockStatements`, `noMagicNumbers`, kebab-case filenames, and `no-negation.grit` (negate a logic check with `=== false`, not `!`). Vendored cubeui files are excluded |
 | **Express 5 + @modelcontextprotocol/sdk** | `StreamableHTTPServerTransport` (stateless) for `/mcp`; the CLI entry (`server/src/cli.ts`) bridges stdio to a local daemon's `/mcp` through `@cubicecho/mcp-daemon`. One `Server` per request/process exposing tools + resources |
-| **Drizzle `1.0.0-rc.5`** | Settings, workspaces and usage. Two entry points, never a fallback between them: `index.ts` (Docker) requires `DATABASE_URL`, Postgres 18+ (`db/postgres.ts`); `cli.ts` (the bin) opens PGlite in `DATA_DIR/pg` (`db/pglite.ts`), which no other module may import, and ignores `DATABASE_URL`, since an agent may run in a project that sets its own. PGlite is pinned: its Postgres major must equal compose's, as it holds users' data. Boot refuses a database with migrations it does not know |
-| **Skill files** | `DATA_DIR/skills/<name>.md` or `<name>/SKILL.md` (Markdown + YAML frontmatter); watched (chokidar, debounced) + `POST /api/reload`; atomic writes |
+| **Drizzle `1.0.0-rc.5`** | Everything that is kept. Two entry points, never a fallback between them: `index.ts` (Docker) requires `DATABASE_URL`, Postgres 18+ (`db/postgres.ts`); `cli.ts` (the bin) opens PGlite in `DATA_DIR/pg` (`db/pglite.ts`), which no other module may import, and ignores `DATABASE_URL`, since an agent may run in a project that sets its own. PGlite is pinned: its Postgres major must equal compose's, as it holds users' data. Boot refuses a database with migrations it does not know |
 | **Node ≥22.18 type stripping** | Server dev runs `.ts` directly (`node --watch`), no build step; `tsc` with `rewriteRelativeImportExtensions` emits `dist/` for prod — so **use `.ts` extensions in all relative imports** in `server/` and `shared/` |
 | **Vite + React 19 + shadcn/ui + TanStack Router/Query** | Same frontend stack as sibling repos — plain REST with shared zod DTOs; `react-markdown` + `remark-gfm` for the editor preview |
 | **Single bearer token auth** | `MCP_SKILLS_TOKEN` env or generated into the settings row; guards `/api/*` and `/mcp*`; `SECURE_LOCAL_NET=true` disables auth entirely (trusted-network escape hatch) |
@@ -163,22 +172,18 @@ const input = createSkillRequestSchema.parse(req.body); // throws → 400 via er
 ```
 
 **Database writes go through `ConfigStore`,** in the order they were made (`enqueue`), and it keeps the copy everyone
-reads. `config/records.ts` maps rows to the shared shapes; `config/import-files.ts` is the one-time import of an older
+reads. `config/records.ts` and `config/skill-records.ts` map rows to the shared shapes; `config/import-files.ts` is the one-time import of an older
 version's files.
 
-**Skill writes are atomic:** write to a temp file in the same dir, then `rename`. Skill frontmatter parses leniently (`.passthrough()`) so
-hand-added keys survive round-trips.
+**Frontmatter parses leniently** (`.passthrough()`), so unknown keys survive round-trips.
 
 **Skill names are slugs:** `^[a-z0-9][a-z0-9._-]*$`, max 64. Names double as
 tool names (dots sanitized to `_` for the MCP tool name; when two served skills
 sanitize to one name the later is numbered `<tool>__2` — `skillToolNames` in
 `server/src/skills/skill-view.ts`) and resource URIs
-(`skill://<name>`). A skill's canonical identity is its frontmatter `name` when
-that is a valid slug (so a folder can be named anything — the on-disk basename
-is only a storage detail, resolved via the skill's stored `path`); it falls
-back to the on-disk basename otherwise. If neither yields a valid slug the skill
-is skipped with a warning, and a name that two skills resolve to keeps the first
-(sorted) — never crash the load.
+(`skill://<name>`). A skill read from files is named by its frontmatter `name` when
+that is a valid slug, else by its file or folder; one with neither is skipped with a
+warning, and of two with one name the first (sorted) is kept — never crash the import.
 
 **Frontend:** shadcn/ui primitives in `app/src/components/ui/` (no app logic
 there); feature components in `app/src/components/domain/`; file-based routes in

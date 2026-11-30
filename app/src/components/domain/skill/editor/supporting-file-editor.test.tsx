@@ -1,17 +1,24 @@
+import { ApiErrorCode } from '@mcp-skills/shared';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { createRef, type Ref } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { ApiRequestError } from '@/lib/api';
 import { toasts } from '@/test/toasts';
 import type { EditorHandle } from './editor-frame';
 import { SupportingFileEditor } from './supporting-file-editor';
 
-type MutateOptions = { onSuccess?: () => void };
-const mutate = vi.fn((_input: unknown, options?: MutateOptions) => options?.onSuccess?.());
-let fileQuery: { data?: { content: string; binary: boolean; size: number }; isPending: boolean; error: null };
+type MutateOptions = { onSuccess?: (skill: { version: number }) => void; onError?: (error: unknown) => void };
+const mutate = vi.fn((_input: unknown, options?: MutateOptions) => options?.onSuccess?.({ version: 2 }));
+const refetch = vi.fn();
+let fileQuery: {
+  data?: { content: string; binary: boolean; size: number; version: number };
+  isPending: boolean;
+  error: null;
+};
 
 vi.mock('@/lib/queries', () => ({
-  useSkillFileContent: () => ({ ...fileQuery, refetch: vi.fn() }),
+  useSkillFileContent: () => ({ ...fileQuery, refetch }),
   useWriteSkillFile: () => ({ mutate, isPending: false }),
 }));
 
@@ -31,7 +38,7 @@ describe('SupportingFileEditor', () => {
   beforeEach(() => {
     mutate.mockClear();
     toasts.success.mockClear();
-    fileQuery = { data: { content: '# Notes', binary: false, size: 7 }, isPending: false, error: null };
+    fileQuery = { data: { content: '# Notes', binary: false, size: 7, version: 1 }, isPending: false, error: null };
   });
 
   it('starts clean, showing the file as saved', () => {
@@ -62,7 +69,7 @@ describe('SupportingFileEditor', () => {
     await userEvent.type(editor(), '!');
     await userEvent.click(saveButton());
 
-    expect(mutate.mock.calls[0]?.[0]).toEqual({ path: PATH, content: '# Notes!', encoding: 'utf8' });
+    expect(mutate.mock.calls[0]?.[0]).toEqual({ path: PATH, content: '# Notes!', encoding: 'utf8', baseVersion: 1 });
     expect(toasts.success).toHaveBeenCalledWith(`Saved ${PATH}`);
     expect(handle.current?.hasUnsavedChanges()).toBe(false);
     expect(saveButton()).toBeDisabled();
@@ -77,7 +84,7 @@ describe('SupportingFileEditor', () => {
     await userEvent.type(editor(), '?');
 
     // The refetch a save sets off lands, carrying the text as saved.
-    fileQuery = { data: { content: '# Notes!', binary: false, size: 8 }, isPending: false, error: null };
+    fileQuery = { data: { content: '# Notes!', binary: false, size: 8, version: 2 }, isPending: false, error: null };
     view.rerender(<SupportingFileEditor skillName="pdf-forms" path={PATH} onClose={() => {}} />);
 
     expect(editor()).toHaveValue('# Notes!?');
@@ -87,7 +94,11 @@ describe('SupportingFileEditor', () => {
   it('takes a changed file as read when nothing is unsaved', () => {
     const view = renderEditor();
 
-    fileQuery = { data: { content: '# Rewritten', binary: false, size: 11 }, isPending: false, error: null };
+    fileQuery = {
+      data: { content: '# Rewritten', binary: false, size: 11, version: 1 },
+      isPending: false,
+      error: null,
+    };
     view.rerender(<SupportingFileEditor skillName="pdf-forms" path={PATH} onClose={() => {}} />);
 
     expect(editor()).toHaveValue('# Rewritten');
@@ -107,7 +118,7 @@ describe('SupportingFileEditor', () => {
   });
 
   it('offers no editor for a binary file', () => {
-    fileQuery = { data: { content: '', binary: true, size: 2048 }, isPending: false, error: null };
+    fileQuery = { data: { content: '', binary: true, size: 2048, version: 1 }, isPending: false, error: null };
     renderEditor();
 
     expect(screen.getByText(/This file is binary/)).toBeInTheDocument();
@@ -121,5 +132,45 @@ describe('SupportingFileEditor', () => {
 
     expect(screen.queryByRole('textbox', { name: PATH })).not.toBeInTheDocument();
     expect(saveButton()).toBeDisabled();
+  });
+
+  it('keeps unsaved edits to the version they were made to when someone else’s text arrives', async () => {
+    const view = renderEditor();
+    await userEvent.type(editor(), '!');
+    fileQuery = {
+      data: { content: '# Theirs', binary: false, size: 8, version: 4 },
+      isPending: false,
+      error: null,
+    };
+    view.rerender(<SupportingFileEditor skillName="pdf-forms" path={PATH} onClose={() => {}} />);
+    expect(editor()).toHaveValue('# Notes!');
+    await userEvent.click(saveButton());
+    expect(mutate.mock.calls[0]?.[0]).toMatchObject({ content: '# Notes!', baseVersion: 1 });
+  });
+
+  describe('when someone else has saved meanwhile', () => {
+    beforeEach(async () => {
+      refetch.mockResolvedValue({ data: { content: '# Theirs', binary: false, size: 8, version: 4 }, error: null });
+      mutate.mockImplementationOnce((_input, options) =>
+        options?.onError?.(new ApiRequestError(409, 'changed', undefined, ApiErrorCode.StaleEdit)),
+      );
+      renderEditor();
+      await userEvent.type(editor(), '!');
+      await userEvent.click(saveButton());
+      await screen.findByRole('dialog', { name: 'Someone else changed this' });
+    });
+
+    it('keeps mine by writing it over theirs, from their version', async () => {
+      await userEvent.click(screen.getByRole('button', { name: 'Keep mine' }));
+      expect(mutate.mock.calls[1]?.[0]).toMatchObject({ content: '# Notes!', baseVersion: 4 });
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    });
+
+    it('takes theirs, writing nothing', async () => {
+      await userEvent.click(screen.getByRole('button', { name: 'Take theirs' }));
+      expect(mutate).toHaveBeenCalledTimes(1);
+      expect(editor()).toHaveValue('# Theirs');
+      expect(saveButton()).toBeDisabled();
+    });
   });
 });

@@ -80,6 +80,13 @@ jobs:
           token="$(docker compose exec -T mcp-skills-manager node server/dist/token.js)"
           curl -fsS -H "Authorization: Bearer $token" http://127.0.0.1:3000/api/status
           if docker compose logs | grep -F "$token"; then exit 1; fi
+      - name: Skills are exported and imported through the running server
+        run: |
+          skills() { docker compose exec -T mcp-skills-manager node server/dist/skills.js "$@"; }
+          skills export /data/export
+          docker compose exec -T mcp-skills-manager test -f /data/export/getting-started.md
+          skills import /data/export 2>&1 | tee import.log
+          grep -q '1 unchanged, 0 not imported' import.log
       - name: Logs
         if: failure()
         run: docker compose logs

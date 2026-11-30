@@ -20,12 +20,13 @@ const onSelect = vi.fn();
 
 vi.mock('@/lib/queries', () => ({
   useSkills: () => ({ data: [] }),
+  useFetchSkill: () => vi.fn(),
   useUpdateSkill: () => ({ mutate: vi.fn(), isPending: false }),
   useWriteSkillFile: () => ({ mutate: vi.fn(), isPending: false }),
   useUnlinkSkillSource: () => ({ mutate: vi.fn(), isPending: false }),
   useSyncSkill: () => ({ mutate: vi.fn(), isPending: false }),
   useSkillFileContent: () => ({
-    data: { content: '# Notes', binary: false, size: 7 },
+    data: { content: '# Notes', binary: false, size: 7, version: 1 },
     isPending: false,
     error: null,
     refetch: vi.fn(),

@@ -145,13 +145,13 @@ export function NewSkillDialog({
                             value: 'file',
                             label: 'Single file',
                             iconSlot: <FileText className="size-4" />,
-                            description: `skills/${name || 'name'}.md`,
+                            description: `${name || 'name'}.md`,
                           },
                           {
                             value: 'dir',
                             label: 'Directory',
                             iconSlot: <Folder className="size-4" />,
-                            description: `skills/${name || 'name'}/SKILL.md`,
+                            description: `${name || 'name'}/SKILL.md`,
                           },
                         ]}
                       />

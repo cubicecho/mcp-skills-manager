@@ -78,7 +78,7 @@ export const skillFrontmatterSchema = z
     readonly: z.union([z.boolean(), z.string()]).optional(),
     /**
      * The git folder the skill is linked to and synced from (see `skillSourceSchema`).
-     * Left untyped here so a hand-edited, malformed link never fails the load — the
+     * Left untyped here so a malformed link never fails the import — the
      * skill is then simply treated as not linked.
      */
     source: z.unknown().optional(),

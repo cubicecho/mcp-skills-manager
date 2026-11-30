@@ -23,6 +23,8 @@ export const queryKeys = {
   skills: ['skills'] as const,
   skill: (name: string) => ['skills', name] as const,
   skillFile: (name: string, filePath: string | null) => ['skills', name, 'file', filePath] as const,
+  skillVersions: (name: string) => ['skills', name, 'versions'] as const,
+  skillVersion: (name: string, version: number | null) => ['skills', name, 'versions', version] as const,
   workspaces: ['workspaces'] as const,
   workspace: (slug: string) => ['workspaces', slug] as const,
 };
@@ -155,6 +157,65 @@ export function useSkillFileContent(name: string, filePath: string | null) {
 }
 
 /**
+ * Fetches a skill afresh, for what another editor saved meanwhile.
+ *
+ * @param name - Skill slug.
+ * @returns A function that fetches it, caches it and resolves to it.
+ */
+export function useFetchSkill(name: string) {
+  const queryClient = useQueryClient();
+  return () =>
+    queryClient.fetchQuery({ queryKey: queryKeys.skill(name), queryFn: () => api.getSkill(name), staleTime: 0 });
+}
+
+/**
+ * Lists a skill's earlier versions, uncached, so it is fetched afresh each time it is opened.
+ *
+ * @param name - Skill slug.
+ * @param isOpen - Whether they are on screen; off leaves the query disabled.
+ * @returns The versions query.
+ */
+export function useSkillVersions(name: string, isOpen: boolean) {
+  return useQuery({
+    queryKey: queryKeys.skillVersions(name),
+    queryFn: () => api.listSkillVersions(name),
+    enabled: isOpen,
+    staleTime: 0,
+    gcTime: 0,
+  });
+}
+
+/**
+ * Reads one earlier version of a skill.
+ *
+ * @param name - Skill slug.
+ * @param version - The version; null leaves the query disabled.
+ * @returns The version query.
+ */
+export function useSkillVersion(name: string, version: number | null) {
+  return useQuery({
+    queryKey: queryKeys.skillVersion(name, version),
+    // Only runs once a version is selected (`enabled`).
+    queryFn: () => api.getSkillVersion(name, version ?? 0),
+    enabled: version !== null,
+  });
+}
+
+/**
+ * Puts an earlier version's content back.
+ *
+ * @param name - Skill slug.
+ * @returns The mutation.
+ */
+export function useRestoreSkillVersion(name: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (version: number) => api.restoreSkillVersion(name, version),
+    onSuccess: (skill) => cacheSkillAfterFileChange(queryClient, name, skill),
+  });
+}
+
+/**
  * Polls the workspace list every 10 seconds.
  *
  * @returns The workspaces query.
@@ -184,7 +245,7 @@ export function useUpdateSettings() {
 }
 
 /**
- * Asks the server to re-read its files, then marks every cached resource stale: a reload can change any of them.
+ * Asks the server to re-read its database, then marks every cached resource stale: a reload can change any of them.
  *
  * @returns The mutation, resolving to the reloaded skill and workspace counts.
  */
