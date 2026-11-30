@@ -92,6 +92,19 @@ describe('the mcp-skills bin', { timeout: PROCESS_TEST_TIMEOUT_MS }, () => {
     await Promise.all([first.close(), second.close()]);
   });
 
+  it('keeps a session going when the daemon crashes', async () => {
+    const client = await stdioClient();
+    const paths = statePaths(defaultStateDir('mcp-skills-manager', dataDir, env));
+    const crashed = await readState(paths);
+    expect(crashed).not.toBeNull();
+    const { pid } = crashed ?? { pid: Number.NaN };
+    process.kill(pid, 'SIGKILL');
+
+    expect(await skillUris(client)).toContain('skill://getting-started');
+    expect((await readState(paths))?.pid).not.toBe(pid);
+    await client.close();
+  });
+
   it('serves a workspace with --workspace', async () => {
     const client = await stdioClient(['--workspace', 'examples']);
     expect(await skillUris(client)).toContain('skill://getting-started');

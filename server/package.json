@@ -11,7 +11,7 @@
     "db:migrate": "drizzle-kit migrate"
   },
   "dependencies": {
-    "@cubicecho/mcp-daemon": "^0.1.0",
+    "@cubicecho/mcp-daemon": "^0.1.1",
     "@cubicecho/mcp-discovery": "^0.5.0",
     "@electric-sql/pglite": "0.5.17",
     "@mcp-skills/shared": "*",
