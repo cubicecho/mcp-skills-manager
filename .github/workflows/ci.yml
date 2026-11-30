@@ -64,7 +64,8 @@ jobs:
         env:
           MCP_SKILLS_TOKEN: ci
       - name: The API answers
-        run: curl -fsS -H 'Authorization: Bearer ci' http://127.0.0.1:3000/api/status
+        run: |
+          curl -fsS -H 'Authorization: Bearer ci' http://127.0.0.1:3000/api/status
       - name: Logs
         if: failure()
         run: docker compose logs
