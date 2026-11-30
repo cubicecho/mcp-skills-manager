@@ -123,7 +123,7 @@ describe('management REST API', () => {
       expect(temp.store.getSettings().authEnabled).toBe(true);
     });
 
-    it('reloads from disk and reports the counts', async () => {
+    it('reloads from the database and reports the counts', async () => {
       const res = await request(api).post('/api/reload');
       expect(res.status).toBe(200);
       expect(res.body).toEqual({ reloaded: true, skillCount: 1, workspaceCount: 1 });
@@ -241,6 +241,7 @@ describe('management REST API', () => {
         'tags',
         'updatedAt',
         'usage',
+        'version',
       ]);
     });
 
@@ -319,7 +320,14 @@ describe('management REST API', () => {
 
       const read = await request(api).get('/api/skills/getting-started/files/content').query({ path: 'ref/a.md' });
       expect(read.status).toBe(200);
-      expect(read.body).toEqual({ path: 'ref/a.md', content: 'hello', encoding: 'utf8', size: 5, binary: false });
+      expect(read.body).toEqual({
+        path: 'ref/a.md',
+        content: 'hello',
+        encoding: 'utf8',
+        size: 5,
+        binary: false,
+        version: 2,
+      });
 
       const folder = await request(api).post('/api/skills/getting-started/folders').send({ path: 'empty' });
       expect(folder.status).toBe(200);
@@ -369,6 +377,56 @@ describe('management REST API', () => {
         error: 'Unsafe file path "../x"',
         detail: 'paths must stay within the skill directory',
       });
+    });
+  });
+
+  describe('versions', () => {
+    it('lists, reads and restores the versions of a skill', async () => {
+      const original = (await request(api).get('/api/skills/getting-started')).body.body;
+      await request(api).patch('/api/skills/getting-started').send({ body: 'changed' });
+      const listed = await request(api).get('/api/skills/getting-started/versions');
+      expect(listed.body).toMatchObject([{ version: 1, change: 'created' }]);
+      const read = await request(api).get('/api/skills/getting-started/versions/1');
+      expect(read.body).toMatchObject({ version: 1, body: original, files: [] });
+      const restored = await request(api).post('/api/skills/getting-started/versions/1/restore');
+      expect(restored.body).toMatchObject({ version: 3, body: original });
+      expect((await request(api).get('/api/skills/getting-started/versions/9')).status).toBe(404);
+      expect((await request(api).get('/api/skills/getting-started/versions/x')).status).toBe(400);
+      expect((await request(api).get('/api/skills/nope/versions')).status).toBe(404);
+    });
+
+    it('answers a stale edit with 409 and a code', async () => {
+      await request(api).patch('/api/skills/getting-started').send({ body: 'theirs', baseVersion: 1 });
+      const stale = await request(api).patch('/api/skills/getting-started').send({ body: 'mine', baseVersion: 1 });
+      expect([stale.status, stale.body.code]).toEqual([409, 'stale_edit']);
+
+      const file = { path: 'a.md', content: '1' };
+      await request(api).put('/api/skills/getting-started/files').send(file);
+      const written = await request(api)
+        .put('/api/skills/getting-started/files')
+        .send({ ...file, baseVersion: 1 });
+      expect([written.status, written.body.code]).toEqual([409, 'stale_edit']);
+      const deleted = await request(api)
+        .delete('/api/skills/getting-started/files')
+        .query({ path: 'a.md', baseVersion: 1 });
+      expect(deleted.status).toBe(409);
+    });
+
+    it('replaces a skill by upload only when asked to, and never a linked one', async () => {
+      const upload = { name: 'getting-started', format: 'file', files: [{ path: 'x.md', content: '# New' }] };
+      const refused = await request(api).post('/api/skills/import').send(upload);
+      expect([refused.status, refused.body.code]).toEqual([409, 'skill_exists']);
+      const replaced = await request(api)
+        .post('/api/skills/import')
+        .send({ ...upload, replace: true });
+      expect(replaced.body).toMatchObject({ body: '# New', version: 2 });
+
+      await request(api).post('/api/skills/import-git').send({ repo: 'https://example.com/r.git' });
+      const linked = await request(api)
+        .post('/api/skills/import')
+        .send({ ...upload, name: 'demo', replace: true });
+      expect(linked.status).toBe(409);
+      expect((await request(api).post('/api/skills/demo/versions/1/restore')).status).toBe(409);
     });
   });
 

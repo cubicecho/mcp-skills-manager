@@ -14,7 +14,7 @@ describe('parseMarkdown', () => {
 
   it('treats a document without frontmatter as all body', () => {
     const raw = '# Just a body\n';
-    expect(parseMarkdown(raw)).toEqual({ frontmatter: {}, body: raw });
+    expect(parseMarkdown(raw)).toEqual({ frontmatter: {}, body: raw, mistyped: [] });
   });
 
   it('preserves unknown frontmatter keys (passthrough)', () => {
@@ -37,7 +37,11 @@ describe('parseMarkdown', () => {
   });
 
   it('reads frontmatter that is not a mapping as empty', () => {
-    expect(parseMarkdown('---\n- a\n- b\n---\nbody\n')).toEqual({ frontmatter: {}, body: 'body\n' });
+    expect(parseMarkdown('---\n- a\n- b\n---\nbody\n')).toEqual({
+      frontmatter: {},
+      body: 'body\n',
+      mistyped: ['(the whole frontmatter)'],
+    });
   });
 
   it('handles CRLF line endings', () => {

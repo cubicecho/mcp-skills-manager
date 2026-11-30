@@ -13,7 +13,7 @@ Every skill is exposed two ways at once:
   (`skill://<name>/<path>`), the endpoint advertises RFC 6570 **resource
   templates** with argument **completion** (skill names and file paths), and
   `resources/list` is **paginated**. Clients that subscribe get **live updates**
-  (`resources/list_changed` + `resources/updated`) when skills change on disk —
+  (`resources/list_changed` + `resources/updated`) when skills change —
   always over stdio, and over HTTP when `httpLiveUpdates` is enabled.
 
 Every endpoint also serves two meta-tools for **discovery**: `list_skills`
@@ -64,13 +64,16 @@ clients.
   prompts, so a client can start the skill from a slash command
 - 🔧 **Tool modes** — advertise skills as one tool each (`per-skill`) or a
   single `load_skill` loader, globally or per workspace
+- 🕓 **Version history** — every save keeps the version before it, and a stale
+  edit is refused rather than undoing someone else's
+- 📦 **Export and import** — skills as ordinary `SKILL.md` folders, in both directions
 - 📁 **Two skill formats** — a flat `<name>.md` file, or a
   `<name>/SKILL.md` directory (Claude Code convention) with supporting files
 - 🔌 **HTTP and stdio** transports
-- 📡 **Live resource updates** — subscribers are notified when skills change on
-  disk (always over stdio; over HTTP with `httpLiveUpdates`)
-- 🗃️ **Postgres or nothing to install** — the server keeps settings, workspaces and usage in Postgres; the
-  `mcp-skills` command keeps them in a local database of its own
+- 📡 **Live resource updates** — subscribers are notified when skills change
+  (always over stdio; over HTTP with `httpLiveUpdates`)
+- 🗃️ **Postgres or nothing to install** — the server keeps everything in Postgres; the
+  `mcp-skills` command keeps it in a local database of its own
 - 🔐 **Bearer-token auth** guarding the API and MCP endpoints
 
 ## Quick start
@@ -156,11 +159,14 @@ The daemon keeps its lock, state file and log in `$XDG_STATE_HOME/mcp-skills-man
 bridges send. A session of a newer version replaces an older daemon. This comes from
 [`@cubicecho/mcp-daemon`](https://github.com/cubicecho/mcp-daemon).
 
-## Skills on disk
+## Skills
 
-Skills live under `DATA_DIR/skills/` in either of two shapes:
+Skills are kept in the database, with their supporting files and their earlier
+versions. They are written in the web UI, over the REST API, by agents over MCP,
+or synced from git; nothing reads them from disk. As files — uploaded, exported,
+imported, or in a git repo — a skill is one of two shapes:
 
-**Flat file** — `DATA_DIR/skills/commit-messages.md`:
+**Flat file** — `commit-messages.md`:
 
 ```markdown
 ---
@@ -173,9 +179,9 @@ description: Write clear, conventional git commit messages.
 ...the skill body...
 ```
 
-**Directory** (Claude Code convention) — `DATA_DIR/skills/pdf-forms/SKILL.md`
-plus any supporting files (`reference.md`, scripts, templates). Supporting files
-are listed on the skill and referenced in the rendered tool output so the agent
+**Directory** (Claude Code convention) — `pdf-forms/SKILL.md` plus any
+supporting files (`reference.md`, scripts, templates). Supporting files are
+listed on the skill and referenced in the rendered tool output so the agent
 knows they exist.
 
 The frontmatter `name` must be a slug: lowercase letters, digits, `.`, `_`, `-`
@@ -183,7 +189,44 @@ The frontmatter `name` must be a slug: lowercase letters, digits, `.`, `_`, `-`
 An optional `tags` key (a comma-separated string or a YAML list) organises
 skills and feeds the `search_skills` filter. `readonly: true` stops agents from
 modifying the skill over MCP (the web UI and REST API can still edit it).
-Unknown frontmatter keys are preserved across round-trips.
+Unknown frontmatter keys are preserved across round-trips, in their order; YAML
+comments and quoting are not. A supporting file keeps whether it is executable
+through import, export, git and `.zip`s. A skill whose own document is executable
+(a network share that marks everything so) has that ignored. An import logs the
+skill and key of each frontmatter value it cannot keep.
+
+### Versions and conflicts
+
+Each save of a skill's content keeps the version before it, up to 100 of them.
+**Version history** in the skill's toolbar compares one with the current content
+and restores it, as a new version. The name, `global`, `readonly` and the git
+link belong to the skill, not to a version. Deleting a skill deletes its history.
+
+An edit can say which version it was based on (`baseVersion` over REST,
+`base_version` on the `update_skill` and `write_skill_file` MCP tools;
+`list_skills` and every write answer the current one). It is refused, with a 409
+and `code: "stale_edit"`, when the field or file it changes has changed since.
+The web UI always sends it, and then shows both sides to keep one.
+
+### Export and import
+
+```bash
+mcp-skills export <dir>      # every skill as SKILL.md folders and .md files
+mcp-skills import <dir>      # load such a folder
+```
+
+Both work whether or not the daemon is running. With the Docker image, whose
+server must be running, and with a folder the container can reach:
+
+```bash
+docker compose exec mcp-skills-manager node server/dist/skills.js export /data/export
+docker compose exec mcp-skills-manager node server/dist/skills.js import /data/export
+```
+
+A file or skill that differs is left alone and named, and the command exits 1;
+`--replace` overwrites it (a replaced skill keeps its history). Neither command
+deletes anything. The `mcp-skills` command's database is one opaque folder, so
+an export is the way to back up readable skills.
 
 ### Skill prompts
 
@@ -194,7 +237,7 @@ slash commands (Claude Code shows `prompts/refactor.md` as
 `/mcp__<server>__refactor`), so a prompt is the way to start a skill by name
 instead of asking the agent to go and find it.
 
-`DATA_DIR/skills/coding-standards/prompts/refactor.md`:
+`coding-standards/prompts/refactor.md`:
 
 ```markdown
 ---
@@ -224,7 +267,7 @@ Load the `coding-standards` skill and follow its refactor workflow.
   sorted name keeps the bare name and each later one is served as
   `<skill>__<name>`.
 - Prompt files are written and read like any other supporting file
-  (`write_skill_file`, the web UI, or on disk). They are left out of the
+  (`write_skill_file` or the web UI). They are left out of the
   "bundled supporting files" list an agent sees when it loads the skill.
 
 ### Git-linked skills
@@ -237,7 +280,7 @@ follows the default branch) and the folder holding the `SKILL.md` (blank is the
 repo root); pasting a GitHub/GitLab folder link such as
 `https://github.com/owner/repo/tree/main/skills/my-skill` fills all three.
 
-The link is stored in the skill's frontmatter, with the commit the last sync
+The link is kept with the skill (an export writes it to the frontmatter), with the commit the last sync
 fetched:
 
 ```markdown
@@ -254,8 +297,8 @@ source:
 ```
 
 - **Sync is manual.** *Sync now* (or `POST /api/skills/:name/sync`) replaces the
-  skill's whole folder with the repo's copy; files removed upstream are removed
-  here. Nothing syncs on a timer. Agents can sync too, with the `sync_skill`
+  skill's whole content with the repo's copy; files removed upstream are removed
+  here, and what it held stays in the version history. Nothing syncs on a timer. Agents can sync too, with the `sync_skill`
   MCP tool: it only pulls from the source a human linked, and refuses a skill
   marked read-only. Add `sync_skill` to `disabledAuthoringTools` to turn it off.
 - **Linked skills are locked.** Their content cannot be edited in the web UI,
@@ -265,8 +308,8 @@ source:
   `SKILL.md` names it differently), `global`, `readonly` and workspace
   membership. The skill can still be renamed and deleted.
 - **Repo URLs** must be `https://…`, `ssh://…` or `user@host:path`. An https URL
-  may not embed a username or token — the URL is written into `SKILL.md`, which
-  agents read. Symlinks in the repo folder are skipped, and a folder may hold at
+  may not embed a username or token — the URL is written into an exported `SKILL.md`,
+  and served to agents. Symlinks in the repo folder are skipped, and a folder may hold at
   most 500 files.
 - **Private repos** use the credentials of the machine (or container) running
   the server: an SSH key the server's user can read, or a git credential helper
@@ -296,26 +339,12 @@ from the **Workspaces** page in the web UI or over the API.
 
 ## Configuration
 
-Settings, workspaces and usage counts are in the database:
+Skills, settings, workspaces and usage counts are in the database:
 
 | How it runs | Database |
 | --- | --- |
 | The server (`npm start`, Docker) | the Postgres 18 or later that `DATABASE_URL` names |
 | The `mcp-skills` command, in every mode | its own, in `DATA_DIR/pg` (PGlite, nothing to install) |
-
-Skills are under `DATA_DIR`:
-
-```
-data/
-└── skills/
-    ├── <name>.md              # flat-file skill
-    └── <name>/                # directory-format skill
-        ├── SKILL.md
-        └── <supporting files>
-```
-
-Edits to skills are watched (debounced) and hot-reloaded; you can also force a
-re-read with the **Reload** button on the Settings page or `POST /api/reload`.
 
 ### Environment variables
 
@@ -323,7 +352,7 @@ re-read with the **Reload** button on the Settings page or `POST /api/reload`.
 | --- | --- | --- |
 | `DATABASE_URL` | — | Required by the server: a `postgres://` URL. The `mcp-skills` command ignores it |
 | `DB_CONNECT_TIMEOUT_MS` | `60000` | How long the server waits for Postgres when it starts |
-| `DATA_DIR` | `./data` for the server; `$XDG_DATA_HOME/mcp-skills-manager`, else `~/.local/share/mcp-skills-manager`, for the `mcp-skills` command | Root directory for skills, and the command's database |
+| `DATA_DIR` | `./data` for the server; `$XDG_DATA_HOME/mcp-skills-manager`, else `~/.local/share/mcp-skills-manager`, for the `mcp-skills` command | Where an earlier version's files are imported from, and the command's database |
 | `PORT` | `3000` | HTTP listen port |
 | `MCP_SKILLS_TOKEN` | — | Bearer token; overrides the generated one |
 | `SECURE_LOCAL_NET` | `false` | Set `true` to disable auth entirely (trusted networks only) |
@@ -339,13 +368,19 @@ mcp-skills token                                                   # the mcp-ski
 
 ### Upgrading to the database
 
-Earlier versions kept settings, workspaces and usage as files under `DATA_DIR`. The first start on an empty database
-imports `config/settings.json`, `config/workspaces/*.json` and `usage.json`, all or nothing, and renames each to
-`*.imported`. Skills are not touched, and clients keep the same token.
+Earlier versions kept everything as files under `DATA_DIR`. The first start imports `config/settings.json`,
+`config/workspaces/*.json`, `usage.json` and the skills under `skills/`, all or nothing. It renames each file to
+`*.imported` and moves the skills to `skills.imported/`. Clients keep the same token. Keep mounting the old `DATA_DIR`
+for that first start.
 
-- **The files are no longer read.** Editing `settings.json` or a workspace file by hand does nothing after the import;
-  the server warns of any it finds. Use the web UI or the API, and `PORT`, `MCP_SKILLS_TOKEN` or `SECURE_LOCAL_NET` for
-  what they do not offer. Keys the server does not know are dropped (the `*.imported` file still has them).
+- **The files are no longer read.** Editing `settings.json`, a workspace file or a skill by hand does nothing after the
+  import; the server warns of any it finds. Use the web UI or the API, `mcp-skills import` for skills, and `PORT`,
+  `MCP_SKILLS_TOKEN` or `SECURE_LOCAL_NET` for what they do not offer. Keys the server does not know are dropped from
+  settings and workspaces (the `*.imported` file still has them).
+- **What is no skill it can keep** (no valid name, not UTF-8 text, a name another one has, any other file) is logged and
+  left in `skills/`. Symlinks inside a skill are not imported; `skills.imported/` still has them. Workspace members and
+  usage of skills that are not there are dropped, and named.
+- **A skill is named once:** one whose folder had another name is now exported under its own.
 - **An invalid workspace file** is skipped with a logged line and left where it is. An invalid `settings.json` stops
   the start, with nothing imported.
 - **The `mcp-skills` command's default data dir moved** from `./data`, which depended on where it was started, to one
@@ -397,12 +432,17 @@ All routes require the bearer token (unless `SECURE_LOCAL_NET=true`).
 | `POST` | `/api/skills/:name/folders` | Create an empty sub-folder |
 | `POST` | `/api/skills/:name/files/move` | Rename / move a file or folder |
 | `DELETE` | `/api/skills/:name/files?path=` | Delete a file or folder |
+| `GET` | `/api/skills/:name/versions` | List a skill's earlier versions |
+| `GET` | `/api/skills/:name/versions/:version` | Read one |
+| `POST` | `/api/skills/:name/versions/:version/restore` | Put its content back, as a new version |
+| `GET` | `/api/transfer`, `/api/transfer/:name` | What `export` reads: the names, and one skill with its files |
+| `PUT` | `/api/transfer/:name?replace=` | What `import` writes |
 | `GET` | `/api/workspaces` | List workspaces |
 | `POST` | `/api/workspaces` | Create a workspace |
 | `GET` | `/api/workspaces/:slug` | Get a workspace |
 | `PATCH` | `/api/workspaces/:slug` | Update a workspace |
 | `DELETE` | `/api/workspaces/:slug` | Delete a workspace |
-| `POST` | `/api/reload` | Re-read all config from disk |
+| `POST` | `/api/reload` | Re-read everything from the database |
 | `ALL` | `/mcp` | MCP endpoint — all skills |
 | `ALL` | `/mcp/w/:slug` | MCP endpoint — a workspace's skills |
 
@@ -413,7 +453,7 @@ Monorepo with npm workspaces:
 - **`shared/`** — zod schemas and inferred types; the single source of truth for
   config-file shapes and REST DTOs.
 - **`server/`** — Express 5 + the MCP TypeScript SDK. A `ConfigStore` owns the
-  flat-file state (atomic writes, chokidar watching); the gateway builds an MCP
+  state, in the database and in memory; the gateway builds an MCP
   `Server` exposing skills as tools and resources over HTTP
   (`StreamableHTTPServerTransport` — stateless by default, or stateful sessions
   with SSE push when `httpLiveUpdates` is on) or stdio.

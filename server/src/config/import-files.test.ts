@@ -1,10 +1,14 @@
 import { existsSync } from 'node:fs';
-import { chmod, cp, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { chmod, cp, lstat, mkdir, mkdtemp, readdir, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
+import { drizzle } from 'drizzle-orm/pglite';
+import { migrate } from 'drizzle-orm/pglite/migrator';
 import request from 'supertest';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { buildApp } from '../app.ts';
+import { MIGRATIONS_FOLDER } from '../db/database.ts';
+import { openMemoryDatabase } from '../db/pglite.ts';
 import { useTestDb } from '../test/test-db.ts';
 import { readSettings, readUsage, readWorkspaces } from './records.ts';
 import { ConfigStore } from './store.ts';
@@ -66,7 +70,7 @@ describe('the first start on an old data dir', () => {
         slug: 'team',
         enabled: true,
         description: 'The team’s skills',
-        skills: ['review', 'ghost', 'release'],
+        skills: ['review', 'release'],
         skillToolMode: 'per-skill',
       },
     ]);
@@ -100,7 +104,7 @@ describe('the first start on an old data dir', () => {
       .mock.calls.flat()
       .filter((line) => String(line).includes('imported settings'));
     expect(lines).toEqual([
-      `[db] imported settings, 2 workspaces, usage of 2 skills from ${dataDir}; the files are kept as *.imported`,
+      `[db] imported settings, 2 workspaces, usage of 2 skills, 2 skills from ${dataDir}; the files are kept as *.imported`,
     ]);
   });
 
@@ -167,5 +171,146 @@ describe('the first start on an old data dir', () => {
     expect((await readSettings(database.db))?.authToken).toBe(store.getSettings().authToken);
     expect(store.getWorkspaces().map((workspace) => workspace.slug)).toEqual(['examples']);
     expect(existsSync(at('config'))).toBe(false);
+  });
+
+  it('moves the skills in, with their files and settings, and keeps the folder beside as skills.imported', async () => {
+    await start();
+    expect(store.getSkill('release')).toMatchObject({ format: 'file', description: 'Cut a release', global: false });
+    expect(store.getSkill('review')).toMatchObject({ format: 'dir', tags: ['code'], version: 1 });
+    const file = await store.readSupportingFile('review', 'references/checklist.md');
+    expect(file.content).toBe(await readFile(path.join(FIXTURE, 'skills/review/references/checklist.md'), 'utf8'));
+    expect(existsSync(at('skills'))).toBe(false);
+    expect(existsSync(at('skills.imported/release.md'))).toBe(true);
+    expect(existsSync(at('skills.imported/review/references/checklist.md'))).toBe(true);
+  });
+
+  it('leaves where it is, and names, what is no skill it can keep', async () => {
+    await mkdir(at('skills/Bad Folder'));
+    await writeFile(at('skills/Bad Folder/SKILL.md'), '---\ndescription: no valid name\n---\n\nkept\n');
+    await writeFile(at('skills/binary.md'), Buffer.from([0x23, 0, 0xff]));
+    await writeFile(at('skills/zz-release.md'), '---\nname: release\n---\n\nsecond of its name\n');
+    await writeFile(at('skills/notes.txt'), 'not a skill');
+    await symlink('/etc/hostname', at('skills/review/link'));
+    await start();
+    expect(store.getSkills().map((skill) => skill.name)).toEqual(['release', 'review']);
+    for (const entry of ['Bad Folder/SKILL.md', 'binary.md', 'zz-release.md', 'notes.txt']) {
+      expect(existsSync(at('skills', entry)), entry).toBe(true);
+      expect(console.error).toHaveBeenCalledWith(
+        expect.stringContaining(`[db] not importing ${at('skills', entry.replace('/SKILL.md', ''))}`),
+      );
+    }
+    expect(console.warn).toHaveBeenCalledWith(expect.stringContaining('without "link"'));
+    expect((await lstat(at('skills.imported/review/link'))).isSymbolicLink()).toBe(true);
+    await store.close();
+
+    await start();
+    expect(console.warn).toHaveBeenCalledWith(expect.stringContaining(`[db] ignoring ${at('skills')}`));
+    expect(store.getSkills()).toHaveLength(2);
+  });
+
+  it('keeps what survives a round trip: odd names, unknown keys, loose spellings', async () => {
+    await mkdir(at('skills/PDF-Forms/scripts'), { recursive: true });
+    await writeFile(
+      at('skills/PDF-Forms/SKILL.md'),
+      '---\nname: pdf-forms\ndescription: 123\nreadonly: yes\ntags: alpha, beta ,alpha\nauthor: ada\n---\n\n# Forms\n',
+    );
+    await writeFile(at('skills/PDF-Forms/scripts/fill.py'), 'print(1)');
+    await mkdir(at('skills/PDF-Forms/empty'));
+    await start();
+    const skill = store.getSkill('pdf-forms');
+    expect(skill).toMatchObject({ readOnly: true, tags: ['alpha', 'beta'], path: 'pdf-forms/SKILL.md' });
+    const bundle = await store.readBundle('pdf-forms');
+    expect(bundle.document).toContain('author: ada');
+    expect(bundle.folders).toEqual(['empty']);
+    expect(bundle.files).toEqual([{ path: 'scripts/fill.py', content: Buffer.from('print(1)'), executable: false }]);
+  });
+
+  it('keeps which files are executable, unless the folder’s permissions mean nothing', async () => {
+    for (const name of ['modes', 'share']) {
+      await mkdir(at('skills', name));
+      await writeFile(at('skills', name, 'SKILL.md'), `---\nname: ${name}\n---\n\nb\n`);
+      await writeFile(at('skills', name, 'run.sh'), 'x', { mode: 0o755 });
+      await writeFile(at('skills', name, 'plain.md'), 'x');
+    }
+    await chmod(at('skills/share/SKILL.md'), 0o755);
+    await start();
+    const executable = (name: string) =>
+      store.requireSkill(name).files.flatMap((file) => (file.executable === true ? [file.path] : []));
+    expect([executable('modes'), executable('share')]).toEqual([['run.sh'], []]);
+  });
+
+  it('names the skill and the key of each frontmatter value it cannot keep, never the value', async () => {
+    const write = (name: string, frontmatter: string) =>
+      writeFile(at('skills', `${name}.md`), `---\n${frontmatter}\n---\n\nb\n`);
+    await write('typed', 'name: typed\ndescription: 12345\nglobal: s3cret\nlicense: [s3cret]\nkept: 1');
+    await write('formed', 'name: s3cret Name\nreadonly: s3cret\nweight: .nan');
+    await write('linked', 'source: { repo: "https://example.com/r.git", syncedAt: s3cret, token: s3cret }');
+    await write('listed', '- s3cret');
+    await start();
+    const lines = vi.mocked(console.warn).mock.calls.flat().map(String);
+    const keys = (name: string) =>
+      lines.flatMap((line) => line.match(new RegExp(`skill "${name}" without the value of "(.*)" as`))?.[1] ?? []);
+    expect(keys('typed').sort()).toEqual(['description', 'global', 'license']);
+    expect(keys('formed').sort()).toEqual(['name', 'readonly', 'weight']);
+    expect(keys('linked').sort()).toEqual(['source.syncedAt', 'source.token']);
+    expect(keys('listed')).toEqual(['(the whole frontmatter)']);
+    expect(keys('review')).toEqual([]);
+    expect(lines.join('\n')).not.toMatch(/s3cret|12345/);
+    expect(store.getSkill('typed')?.frontmatter).toMatchObject({ kept: 1 });
+  });
+
+  it('still starts when the skills cannot be moved, and does not import them again', async () => {
+    await chmod(at('skills'), READ_ONLY_DIR);
+    try {
+      await start();
+      await store.deleteSkill('review');
+      await store.close();
+      await start();
+    } finally {
+      await chmod(at('skills'), WRITABLE_DIR);
+    }
+    expect(store.getSkills().map((skill) => skill.name)).toEqual(['release']);
+  });
+});
+
+/** It makes a database of its own and migrates it twice. */
+const OWN_DATABASE_TIMEOUT_MS = 30_000;
+
+describe('the first start on a database the version before made', { timeout: OWN_DATABASE_TIMEOUT_MS }, () => {
+  it('imports the skills, and keeps the memberships and usage of those there are', async () => {
+    for (const method of ['log', 'warn', 'error'] as const) {
+      vi.spyOn(console, method).mockImplementation(() => {});
+    }
+    const dataDir = await mkdtemp(path.join(tmpdir(), 'mcp-skills-upgrade-'));
+    await cp(path.join(FIXTURE, 'skills'), path.join(dataDir, 'skills'), { recursive: true });
+    const [first = ''] = (await readdir(MIGRATIONS_FOLDER)).sort();
+    await cp(path.join(MIGRATIONS_FOLDER, first), path.join(dataDir, 'drizzle', first), { recursive: true });
+    const database = openMemoryDatabase();
+    await migrate(drizzle({ client: database.client }), { migrationsFolder: path.join(dataDir, 'drizzle') });
+    await database.client.exec(`
+      insert into settings (auth_token) values ('kept-token');
+      insert into workspaces (name, slug) values ('Team', 'team');
+      insert into workspace_skills (workspace_id, skill_name, position)
+        select id, n, p from workspaces, (values ('review', 0), ('ghost', 1), ('release', 2)) as s (n, p);
+      insert into skill_usage (skill_name, count) values ('review', 7), ('ghost', 1);
+    `);
+
+    await database.ensureSchema();
+    const store = new ConfigStore({ db: database.db, dataDir });
+    await store.init();
+    expect(store.getSettings().authToken).toBe('kept-token');
+    expect(store.getSkills().map(({ name, description }) => [name, description])).toEqual([
+      ['release', 'Cut a release'],
+      ['review', 'Review a change'],
+    ]);
+    expect(store.getWorkspace('team')?.skills).toEqual(['review', 'release']);
+    expect(store.getUsage('review').count).toBe(7);
+    expect(console.warn).toHaveBeenCalledWith(expect.stringContaining('are not there: ghost'));
+    expect(existsSync(path.join(dataDir, 'skills.imported/release.md'))).toBe(true);
+
+    await store.close();
+    await database.close();
+    await rm(dataDir, { recursive: true, force: true });
+    vi.restoreAllMocks();
   });
 });

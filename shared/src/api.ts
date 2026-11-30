@@ -1,7 +1,14 @@
 import { z } from 'zod';
 import { MAX_SKILL_FILES } from './defaults.ts';
 import { skillToolModeSchema } from './settings.ts';
-import { fileEncodingSchema, skillFormatSchema, skillRelPathSchema, skillSchema } from './skill.ts';
+import {
+  fileEncodingSchema,
+  SkillChange,
+  skillFileSchema,
+  skillFormatSchema,
+  skillRelPathSchema,
+  skillSchema,
+} from './skill.ts';
 import { gitSourceSchema } from './skill-source.ts';
 import { slugSchema } from './slug.ts';
 import { workspaceConfigSchema, workspaceNameSchema } from './workspace.ts';
@@ -10,6 +17,9 @@ import { workspaceConfigSchema, workspaceNameSchema } from './workspace.ts';
  * DTOs for the management REST API (/api/*).
  * All endpoints require `Authorization: Bearer <token>` unless auth is disabled.
  */
+
+/** The version an edit was based on; the edit is refused when what it changes has changed since. */
+const baseVersionSchema = z.number().int().positive().optional();
 
 /** Runtime usage stats for a skill: how often it has been loaded over MCP, and when last. */
 export const skillUsageSchema = z.object({
@@ -44,7 +54,7 @@ export const createSkillRequestSchema = z.object({
   description: z.string().default(''),
   /** Markdown body (frontmatter is generated from name/description). */
   body: z.string().default(''),
-  /** On-disk layout: `file` → `<name>.md`, `dir` → `<name>/SKILL.md`. Left out, REST writes `file` and MCP `dir`. */
+  /** Layout: `file` → `<name>.md`, `dir` → `<name>/SKILL.md`. Left out, REST writes `file` and MCP `dir`. */
   format: skillFormatSchema.optional(),
   /** Serve on the root `/mcp` aggregate. Omit for the default (true); false → workspace-scoped only. */
   global: z.boolean().optional(),
@@ -63,6 +73,8 @@ export const skillFileContentSchema = z.object({
   path: skillRelPathSchema,
   content: z.string(),
   encoding: fileEncodingSchema.default('utf8'),
+  /** Whether the file is executable; left out when the upload cannot tell, and a file it replaces then decides. */
+  executable: z.boolean().optional(),
 });
 /** One file of an upload: its path, content and encoding. */
 export type SkillFileContent = z.infer<typeof skillFileContentSchema>;
@@ -78,6 +90,8 @@ export const importSkillRequestSchema = z.object({
   title: z.string().optional(),
   format: skillFormatSchema,
   files: z.array(skillFileContentSchema).min(1).max(MAX_SKILL_FILES),
+  /** Replace the skill that has the name, keeping its settings; its content stays in the version history. */
+  replace: z.boolean().optional(),
 });
 /** What POST /api/skills/import accepts. */
 export type ImportSkillRequest = z.infer<typeof importSkillRequestSchema>;
@@ -93,7 +107,7 @@ export const importGitSkillRequestSchema = gitSourceSchema.extend({
 export type ImportGitSkillRequest = z.infer<typeof importGitSkillRequestSchema>;
 
 /** Body of PUT /api/skills/:name/files: add or overwrite one supporting file; promotes a `file` skill to `dir`. */
-export const writeSkillFileRequestSchema = skillFileContentSchema;
+export const writeSkillFileRequestSchema = skillFileContentSchema.extend({ baseVersion: baseVersionSchema });
 /** What PUT /api/skills/:name/files accepts. */
 export type WriteSkillFileRequest = z.infer<typeof writeSkillFileRequestSchema>;
 
@@ -108,6 +122,8 @@ export const skillFileReadSchema = z.object({
   size: z.number().int().nonnegative(),
   /** True when the file is not valid UTF-8 text and should not be opened in the text editor. */
   binary: z.boolean(),
+  /** The skill's version the file was read at, to send back as `baseVersion`. */
+  version: z.number().int().positive(),
 });
 /** One supporting file as GET /api/skills/:name/files/content returns it. */
 export type SkillFileRead = z.infer<typeof skillFileReadSchema>;
@@ -116,6 +132,7 @@ export type SkillFileRead = z.infer<typeof skillFileReadSchema>;
 export const createSkillFolderRequestSchema = z.object({
   /** Directory path relative to the skill root, e.g. "reference/examples". */
   path: skillRelPathSchema,
+  baseVersion: baseVersionSchema,
 });
 /** What POST /api/skills/:name/folders accepts. */
 export type CreateSkillFolderRequest = z.infer<typeof createSkillFolderRequestSchema>;
@@ -126,13 +143,36 @@ export const moveSkillPathRequestSchema = z.object({
   from: skillRelPathSchema,
   /** New path, relative to the skill root. */
   to: skillRelPathSchema,
+  baseVersion: baseVersionSchema,
 });
 /** What POST /api/skills/:name/files/move accepts. */
 export type MoveSkillPathRequest = z.infer<typeof moveSkillPathRequestSchema>;
 
+/** One version of a skill before its current one — GET /api/skills/:name/versions. */
+export const skillVersionSummarySchema = z.object({
+  version: z.number().int().positive(),
+  /** What made it. */
+  change: z.enum(SkillChange),
+  /** When it was made, ISO 8601. */
+  savedAt: z.string(),
+});
+/** One earlier version of a skill, without its content. */
+export type SkillVersionSummary = z.infer<typeof skillVersionSummarySchema>;
+
+/** One version of a skill with what it held — GET /api/skills/:name/versions/:version. */
+export const skillVersionDetailSchema = skillVersionSummarySchema.extend({
+  format: skillFormatSchema,
+  description: z.string(),
+  body: z.string(),
+  tags: z.array(z.string()),
+  files: z.array(skillFileSchema),
+});
+/** One earlier version of a skill with its content. */
+export type SkillVersionDetail = z.infer<typeof skillVersionDetailSchema>;
+
 /** Body of PATCH /api/skills/:name. */
 export const updateSkillRequestSchema = z.object({
-  /** Rename the skill (moves the file/dir). */
+  /** Rename the skill. */
   name: slugSchema.optional(),
   description: z.string().optional(),
   body: z.string().optional(),
@@ -142,6 +182,7 @@ export const updateSkillRequestSchema = z.object({
   readOnly: z.boolean().optional(),
   /** Replace the skill's tags/categories. */
   tags: z.array(z.string()).optional(),
+  baseVersion: baseVersionSchema,
 });
 /** What PATCH /api/skills/:name accepts. */
 export type UpdateSkillRequest = z.infer<typeof updateSkillRequestSchema>;
@@ -159,7 +200,7 @@ export type SyncSkillResponse = z.infer<typeof syncSkillResponseSchema>;
 export const workspaceStatusSchema = workspaceConfigSchema.extend({
   /** Endpoint path of the workspace's filtered aggregate, e.g. "/mcp/w/backend". */
   path: z.string(),
-  /** Number of member skills that currently exist on disk. */
+  /** Number of member skills that currently exist. */
   resolvedCount: z.number().int().nonnegative(),
 });
 /** A workspace config with its endpoint path and resolved skill count. */
@@ -206,10 +247,22 @@ export const serverStatusSchema = z.object({
 /** What GET /api/status returns. */
 export type ServerStatus = z.infer<typeof serverStatusSchema>;
 
+/** Failures a client can do something about. */
+export const ApiErrorCode = {
+  /** The edit was based on a version since changed. */
+  StaleEdit: 'stale_edit',
+  /** An upload's name is taken, and it may replace what has it. */
+  SkillExists: 'skill_exists',
+} as const;
+/** A failure a client can do something about, one of {@link ApiErrorCode}. */
+export type ApiErrorCode = (typeof ApiErrorCode)[keyof typeof ApiErrorCode];
+
 /** Standard error envelope for non-2xx responses. */
 export const apiErrorSchema = z.object({
   error: z.string(),
   detail: z.string().optional(),
+  /** Names a failure a client handles; absent on the others. */
+  code: z.enum(ApiErrorCode).optional(),
 });
 /** The body of a non-2xx response. */
 export type ApiError = z.infer<typeof apiErrorSchema>;

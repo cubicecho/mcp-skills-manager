@@ -21,6 +21,8 @@ export const settings = pgTable(
     skillToolMode: text('skill_tool_mode').$type<SkillToolMode>().notNull().default('per-skill'),
     httpLiveUpdates: boolean('http_live_updates').notNull().default(false),
     lanAdvertise: boolean('lan_advertise').notNull().default(false),
+    /** When DATA_DIR/skills was imported; null until the first start that looks for it. */
+    skillsImportedAt: timestamp('skills_imported_at', { withTimezone: true }),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp('updated_at', { withTimezone: true })
       .notNull()

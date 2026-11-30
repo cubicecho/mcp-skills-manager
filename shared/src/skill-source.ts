@@ -3,8 +3,8 @@ import { LENGTH_LIMITS } from './defaults.ts';
 
 /**
  * Schemas for a skill's git source: the folder in a git repo a skill is linked
- * to and synced from. The link is stored under the `source` key of the skill's
- * frontmatter, so it stays hand-editable alongside the rest of the skill.
+ * to and synced from. An export writes it under the `source` key of the skill's
+ * frontmatter, and an import reads it from there.
  */
 
 /** `user@host:path`, git's scp-like SSH syntax. */

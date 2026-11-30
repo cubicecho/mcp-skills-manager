@@ -459,7 +459,7 @@ describe('MCP authoring tools', () => {
       }),
     );
 
-    expect(text).toBe('Edited skill "backups" (replaced 2).');
+    expect(text).toBe('Edited skill "backups" (replaced 2; version 2).');
     const skill = temp.store.getSkill('backups');
     expect(skill?.body.trim()).toBe('# Restores\n\nRun pg_restore once.');
     expect(skill).toMatchObject({ description: 'Backups', tags: ['ops'] });
@@ -497,7 +497,7 @@ describe('MCP authoring tools', () => {
         arguments: { name: 'backups', path: 'notes.md', edits: [{ old_text: 'One\nTwo', new_text: '1\n2' }] },
       }),
     );
-    expect(text).toBe('Edited "notes.md" in skill "backups" (replaced 1).');
+    expect(text).toBe('Edited "notes.md" in skill "backups" (replaced 1; version 4).');
     expect((await temp.store.readSupportingFile('backups', 'notes.md')).content).toBe('1\r\n2\r\n');
 
     const binary = await client.callTool({

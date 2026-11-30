@@ -34,7 +34,7 @@ export function RenameButton({
           onClose={() => setOpen(false)}
           prompt={{
             title: 'Rename skill',
-            description: 'The id is the file or folder name on disk, and clients load the skill by it.',
+            description: 'Clients load the skill by its id, and an export names its file or folder after it.',
             label: 'Skill id',
             initial: skill.name,
             submitLabel: 'Rename',

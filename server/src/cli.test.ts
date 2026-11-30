@@ -1,5 +1,5 @@
 import { execFile } from 'node:child_process';
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { promisify } from 'node:util';
@@ -81,11 +81,8 @@ describe('the mcp-skills bin', { timeout: PROCESS_TEST_TIMEOUT_MS }, () => {
     const changed = new Promise<void>((resolve) => {
       second.setNotificationHandler(ResourceListChangedNotificationSchema, () => resolve());
     });
-    // A hand edit to the data dir, as another tool would make it: the daemon's watcher picks it up.
-    await writeFile(
-      path.join(dataDir, 'skills', 'added-later.md'),
-      '---\nname: added-later\ndescription: d\n---\n\nb\n',
-    );
+    // Another client's change: the daemon announces it to every session.
+    await first.callTool({ name: 'create_skill', arguments: { name: 'added-later', description: 'd', body: 'b' } });
     await expect(
       Promise.race([
         changed,

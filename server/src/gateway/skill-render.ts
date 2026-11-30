@@ -108,6 +108,7 @@ function indexLine(skill: Skill, mode: SkillToolMode, toolNames: ReadonlyMap<str
     ...(files.length > 0 ? [`files: ${files.join(', ')}`] : []),
     ...(meta.allowedTools ? [`allowed tools: ${meta.allowedTools.join(', ')}`] : []),
     ...(meta.license ? [`license ${meta.license}`] : []),
+    `version ${skill.version}`,
     `changed ${skill.updatedAt.slice(0, DATE_CHARS)}`,
   ];
   const description = skill.description ? `: ${skill.description.trim().replace(/\s+/g, ' ')}` : '';

@@ -1,6 +1,8 @@
+import { ApiErrorCode } from '@mcp-skills/shared';
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { ApiRequestError } from '@/lib/api';
 import { UPLOAD_SKILL_FORM_ID, UploadSkillForm } from './upload-skill-form';
 
 const mutate = vi.fn();
@@ -83,5 +85,35 @@ describe('UploadSkillForm', () => {
     const { onStatusChange } = renderForm();
 
     expect(onStatusChange).toHaveBeenLastCalledWith({ ready: false, pending: false, dirty: false });
+  });
+
+  it('offers to replace a skill that has the name, and does so only when told to', async () => {
+    const { onImported } = renderForm();
+    mutate.mockImplementationOnce((_body, options) =>
+      options.onError(new ApiRequestError(409, 'exists', undefined, ApiErrorCode.SkillExists)),
+    );
+    await pickMarkdown();
+    await userEvent.click(screen.getByRole('button', { name: 'Import skill' }));
+
+    expect(await screen.findByText('There is already a skill named "my-skill"')).toBeInTheDocument();
+    expect(mutate.mock.calls[0]?.[0]).toMatchObject({ replace: false });
+    expect(onImported).not.toHaveBeenCalled();
+
+    mutate.mockImplementation((_body, options) => options.onSuccess({ name: 'my-skill' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Replace it' }));
+    expect(mutate.mock.calls[1]?.[0]).toMatchObject({ name: 'my-skill', replace: true });
+    expect(onImported).toHaveBeenCalled();
+  });
+
+  it('takes the offer back once another name is typed', async () => {
+    renderForm();
+    mutate.mockImplementationOnce((_body, options) =>
+      options.onError(new ApiRequestError(409, 'exists', undefined, ApiErrorCode.SkillExists)),
+    );
+    await pickMarkdown();
+    await userEvent.click(screen.getByRole('button', { name: 'Import skill' }));
+    await screen.findByRole('button', { name: 'Replace it' });
+    await userEvent.type(screen.getByLabelText(/^Skill id/), '-2');
+    expect(screen.queryByRole('button', { name: 'Replace it' })).not.toBeInTheDocument();
   });
 });

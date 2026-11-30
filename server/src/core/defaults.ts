@@ -6,14 +6,17 @@ export const DEFAULT_KEEP_ALIVE_TIMEOUT_MS = 75_000;
 /** Largest JSON body /api and /mcp accept, as `express.json` reads it; uploads carry base64 files inline. */
 export const BODY_LIMIT = '25mb';
 
-/** How long on-disk changes are gathered before the store reloads, in ms. */
-export const WATCH_DEBOUNCE_MS = 300;
+/** How long changes are gathered before the store says it changed, in ms. */
+export const CHANGE_DEBOUNCE_MS = 300;
 
 /** How long recorded skill uses are gathered before they are written, in ms. */
 export const USAGE_FLUSH_MS = 500;
 
 /** Random bytes in a generated auth token; it is written as twice as many hex characters. */
 export const AUTH_TOKEN_BYTES = 32;
+
+/** Largest JSON body the bin's own routes accept, as `express.json` reads it: one skill, its files base64. */
+export const LOCAL_BODY_LIMIT = '512mb';
 
 /** How long `mcp-skills token` waits for a running server to answer, in ms. */
 export const TOKEN_REQUEST_TIMEOUT_MS = 5000;
@@ -48,6 +51,14 @@ export const DATABASE_DEFAULTS: Readonly<DatabaseSettings> = Object.freeze({
   retryBackoffFactor: 2,
   lockRetryMs: 50,
 });
+
+/** How a skill's earlier versions are kept. */
+export interface SkillVersionSettings {
+  /** How many versions before the current one are kept of each skill. */
+  keptPerSkill: number;
+}
+
+export const SKILL_VERSION_DEFAULTS: Readonly<SkillVersionSettings> = Object.freeze({ keptPerSkill: 100 });
 
 /** The environment variables the server reads. */
 export const EnvVar = {

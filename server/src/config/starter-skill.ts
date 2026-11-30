@@ -2,7 +2,7 @@
 const GETTING_STARTED_BODY = `# Getting started
 
 Welcome to **MCP Skills Manager**. This is a starter skill, created automatically
-because your data directory was empty. Feel free to edit or delete it.
+because the server had no skills yet. Feel free to edit or delete it.
 
 ## What a skill is
 
@@ -14,14 +14,13 @@ served two ways at once:
 
 ## Authoring skills
 
-Skills live under \`DATA_DIR/skills\` in one of two shapes:
+Skills live in the server's database. A skill is one of two shapes:
 
-- a flat file: \`skills/<name>.md\`
-- a directory: \`skills/<name>/SKILL.md\` plus any supporting files
+- a single document
+- a directory: a document plus any supporting files
 
-Both start with YAML frontmatter carrying \`name\` and \`description\`, followed by
-the Markdown body. Edit them here in the web UI, or on disk — changes are picked
-up automatically.
+Edit them here in the web UI, or let agents author them over MCP. \`mcp-skills export\`
+writes them as ordinary \`SKILL.md\` files, and \`mcp-skills import\` loads such files.
 
 ## Workspaces
 

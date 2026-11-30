@@ -17,7 +17,12 @@ export interface ParsedMarkdown {
   frontmatter: SkillFrontmatter;
   /** Everything after the block; the whole document when it has none, or its YAML is malformed. */
   body: string;
+  /** Frontmatter keys left out because their value is of the wrong type. */
+  mistyped: string[];
 }
+
+/** Stands for the whole block where a key is named, when the block is no mapping. */
+const WHOLE_BLOCK = '(the whole frontmatter)';
 
 /**
  * Splits a raw Markdown document into its frontmatter and body.
@@ -28,40 +33,42 @@ export interface ParsedMarkdown {
 export function parseMarkdown(raw: string): ParsedMarkdown {
   const match = raw.match(FRONTMATTER_RE);
   if (!match) {
-    return { frontmatter: {}, body: raw };
+    return { frontmatter: {}, body: raw, mistyped: [] };
   }
   let parsed: unknown;
   try {
     parsed = parseYaml(match[1] ?? '') ?? {};
   } catch {
     // Malformed frontmatter: treat the whole document as body rather than losing content.
-    return { frontmatter: {}, body: raw };
+    return { frontmatter: {}, body: raw, mistyped: [] };
   }
-  return { frontmatter: readFrontmatter(parsed), body: raw.slice(match[0].length) };
+  return { ...readFrontmatter(parsed), body: raw.slice(match[0].length) };
 }
 
 /**
  * Validates parsed frontmatter, giving up only the keys that are wrong.
  *
  * @param parsed - The YAML value of the frontmatter block.
- * @returns The frontmatter without its mistyped keys; empty when the block is not a mapping.
+ * @returns The frontmatter without its mistyped keys, and those keys; empty when the block is not a mapping.
  *
  * @remarks
  * One mistyped value must not take `readonly` or `global` down with it, nor erase the other keys on the next save.
  */
-function readFrontmatter(parsed: unknown): SkillFrontmatter {
+function readFrontmatter(parsed: unknown): Omit<ParsedMarkdown, 'body'> {
   const whole = skillFrontmatterSchema.safeParse(parsed);
   if (whole.success) {
-    return whole.data;
+    return { frontmatter: whole.data, mistyped: [] };
   }
   const isMapping = typeof parsed === 'object' && parsed !== null && Array.isArray(parsed) === false;
   if (isMapping === false) {
-    return {};
+    return { frontmatter: {}, mistyped: [WHOLE_BLOCK] };
   }
-  const mistyped = new Set(whole.error.issues.map((issue) => issue.path[0]));
-  const kept = Object.entries(parsed as Record<string, unknown>).filter(([key]) => mistyped.has(key) === false);
+  const mistyped = new Set(whole.error.issues.map((issue) => String(issue.path[0])));
+  const kept = Object.entries(parsed).filter(([key]) => mistyped.has(key) === false);
   const rest = skillFrontmatterSchema.safeParse(Object.fromEntries(kept));
-  return rest.success ? rest.data : {};
+  return rest.success
+    ? { frontmatter: rest.data, mistyped: [...mistyped] }
+    : { frontmatter: {}, mistyped: [WHOLE_BLOCK] };
 }
 
 /**

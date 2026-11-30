@@ -1,17 +1,19 @@
-import { existsSync } from 'node:fs';
-import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
+import { mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
+import { SkillChange } from '@mcp-skills/shared';
 import { unzipSync } from 'fflate';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { fileBlobs } from '../db/tables/file-blobs.ts';
 import type { SkillSourceFetcher } from '../sources/git-fetch.ts';
 import { useTempStore } from '../test/temp-store.ts';
 import { readUsage } from './records.ts';
+import { lockSkill, saveContent } from './skill-records.ts';
 import { ConfigStore } from './store.ts';
 
 const skillMd = (name: string, description: string) =>
   Buffer.from(`---\nname: ${name}\ndescription: ${description}\n---\n\n# ${name}\n`);
 
-/** Wait long enough for the file watcher to start, or to debounce and report a change it saw. */
+/** Waits long enough for a change to be announced. */
 const settle = () => new Promise((resolve) => setTimeout(resolve, 600));
 
 /** File paths only (directories are listed too, but most assertions care about the files). */
@@ -19,6 +21,17 @@ const filePaths = (skill: { files: { path: string; type: 'file' | 'dir' }[] }) =
   skill.files.filter((f) => f.type === 'file').map((f) => f.path);
 const dirPaths = (skill: { files: { path: string; type: 'file' | 'dir' }[] }) =>
   skill.files.filter((f) => f.type === 'dir').map((f) => f.path);
+
+/** The Unix mode of each entry of a zip, read from its central directory. */
+function zipModes(zip: Buffer): Record<string, number> {
+  const modes: Record<string, number> = {};
+  const signature = Buffer.from([0x50, 0x4b, 0x01, 0x02]);
+  for (let at = zip.indexOf(signature); at >= 0; at = zip.indexOf(signature, at + 1)) {
+    const name = zip.subarray(at + 46, at + 46 + zip.readUInt16LE(at + 28)).toString('utf8');
+    modes[name] = zip.readUInt32LE(at + 38) >>> 16;
+  }
+  return modes;
+}
 
 describe('ConfigStore supporting files & import', () => {
   const temp = useTempStore();
@@ -37,7 +50,6 @@ describe('ConfigStore supporting files & import', () => {
     expect(skill.description).toBe('An imported skill');
     expect(filePaths(skill)).toEqual(['reference/notes.md', 'scripts/run.py']);
     expect(dirPaths(skill)).toEqual(['reference', 'scripts']);
-    expect(existsSync(path.join(temp.dir, 'skills/imported/scripts/run.py'))).toBe(true);
   });
 
   it('imports a single-file skill written verbatim as <name>.md', async () => {
@@ -63,13 +75,10 @@ describe('ConfigStore supporting files & import', () => {
 
   it('promotes a file skill to a directory when a supporting file is added', async () => {
     await temp.store.createSkill({ name: 'promote', description: 'd', body: '# Promote' });
-    expect(existsSync(path.join(temp.dir, 'skills/promote.md'))).toBe(true);
 
     const skill = await temp.store.writeSupportingFile('promote', 'data/x.txt', Buffer.from('hello'));
     expect(skill.format).toBe('dir');
     expect(filePaths(skill)).toEqual(['data/x.txt']);
-    expect(existsSync(path.join(temp.dir, 'skills/promote.md'))).toBe(false);
-    expect(existsSync(path.join(temp.dir, 'skills/promote/SKILL.md'))).toBe(true);
     // The body survives the promotion.
     expect(skill.body).toContain('# Promote');
   });
@@ -84,8 +93,6 @@ describe('ConfigStore supporting files & import', () => {
     ).rejects.toMatchObject({
       status: 400,
     });
-    expect(existsSync(path.join(temp.dir, 'skills/escape.txt'))).toBe(false);
-    expect(existsSync(path.join(temp.dir, 'escape.txt'))).toBe(false);
   });
 
   it('refuses to write or delete SKILL.md as a supporting file', async () => {
@@ -129,8 +136,6 @@ describe('ConfigStore supporting files & import', () => {
     });
     const skill = await temp.store.deleteSupportingFile('prune', 'nested/only.txt');
     expect(skill.files).toEqual([]);
-    expect(existsSync(path.join(temp.dir, 'skills/prune/nested'))).toBe(false);
-    expect(existsSync(path.join(temp.dir, 'skills/prune/SKILL.md'))).toBe(true);
   });
 
   it('reads a text file as UTF-8 and a binary file as base64', async () => {
@@ -152,7 +157,6 @@ describe('ConfigStore supporting files & import', () => {
     const skill = await temp.store.createSupportingFolder('folders', 'reference/examples');
     expect(skill.format).toBe('dir');
     expect(dirPaths(skill)).toEqual(['reference', 'reference/examples']);
-    expect(existsSync(path.join(temp.dir, 'skills/folders/reference/examples'))).toBe(true);
     await expect(temp.store.createSupportingFolder('folders', 'reference/examples')).rejects.toMatchObject({
       status: 409,
     });
@@ -169,8 +173,6 @@ describe('ConfigStore supporting files & import', () => {
     });
     const skill = await temp.store.moveSupportingPath('mv', 'a/x.txt', 'b/y.txt');
     expect(filePaths(skill)).toEqual(['b/y.txt']);
-    expect(existsSync(path.join(temp.dir, 'skills/mv/a'))).toBe(false);
-    expect(existsSync(path.join(temp.dir, 'skills/mv/b/y.txt'))).toBe(true);
   });
 
   it('renames a folder and everything under it', async () => {
@@ -185,7 +187,6 @@ describe('ConfigStore supporting files & import', () => {
     });
     const skill = await temp.store.moveSupportingPath('mvdir', 'reference', 'docs');
     expect(filePaths(skill)).toEqual(['docs/deep/data.txt', 'docs/notes.md']);
-    expect(existsSync(path.join(temp.dir, 'skills/mvdir/reference'))).toBe(false);
   });
 
   it('rejects moving a folder into itself and overwriting an existing path', async () => {
@@ -215,7 +216,6 @@ describe('ConfigStore supporting files & import', () => {
     });
     const skill = await temp.store.deleteSupportingFile('rmdir', 'scripts');
     expect(filePaths(skill)).toEqual(['keep.txt']);
-    expect(existsSync(path.join(temp.dir, 'skills/rmdir/scripts'))).toBe(false);
   });
 
   it('exports a directory skill as a zip nested under <name>/', async () => {
@@ -242,79 +242,8 @@ describe('ConfigStore supporting files & import', () => {
   });
 });
 
-describe('ConfigStore on-disk skill identity', () => {
+describe('ConfigStore skill identity', () => {
   const temp = useTempStore();
-
-  /** Write a dir-convention skill (folder + SKILL.md + optional supporting files) straight to disk. */
-  const dropDirSkill = async (
-    folder: string,
-    frontmatter: string,
-    files: Record<string, string> = {},
-  ): Promise<void> => {
-    const root = path.join(temp.dir, 'skills', folder);
-    await mkdir(root, { recursive: true });
-    await writeFile(path.join(root, 'SKILL.md'), `---\n${frontmatter}\n---\n\n# ${folder}\n`);
-    for (const [rel, content] of Object.entries(files)) {
-      await mkdir(path.join(root, path.dirname(rel)), { recursive: true });
-      await writeFile(path.join(root, rel), content);
-    }
-  };
-
-  it('loads a skill under its frontmatter name even when the folder is not a slug', async () => {
-    // A real Agent-Skills folder copied in with an uppercased directory name — previously dropped
-    // silently because the folder basename failed the slug check.
-    await dropDirSkill('PDF-Forms', 'name: pdf-forms\ndescription: fill pdfs', { 'scripts/fill.py': 'print(1)' });
-    await temp.store.reload();
-
-    const skill = temp.store.getSkill('pdf-forms');
-    expect(skill).toBeDefined();
-    expect(skill?.path).toBe('PDF-Forms/SKILL.md');
-    expect(filePaths(skill ?? { files: [] })).toEqual(['scripts/fill.py']);
-    // Bundled files resolve through the real on-disk folder, not the identity name.
-    const read = await temp.store.readSupportingFile('pdf-forms', 'scripts/fill.py');
-    expect(read.content).toBe('print(1)');
-  });
-
-  it('prefers the frontmatter name over a differing folder name', async () => {
-    await dropDirSkill('haxe-lang', 'name: haxe\ndescription: haxe');
-    await temp.store.reload();
-    expect(temp.store.getSkill('haxe')).toBeDefined();
-    expect(temp.store.getSkill('haxe-lang')).toBeUndefined();
-  });
-
-  it('falls back to the folder name when no frontmatter name is given', async () => {
-    await dropDirSkill('plain', 'description: no name key');
-    await temp.store.reload();
-    expect(temp.store.getSkill('plain')).toBeDefined();
-  });
-
-  it('skips a skill when neither the folder nor the frontmatter yields a valid slug', async () => {
-    await dropDirSkill('Bad Folder', 'description: still no valid name');
-    await temp.store.reload();
-    // Not seen, but the load did not crash and other skills are unaffected.
-    expect(temp.store.getSkills().some((s) => s.name.includes(' '))).toBe(false);
-  });
-
-  it('keeps the first of two skills that resolve to the same name', async () => {
-    // Sorted folder order: "aaa" before "zzz"; both declare name "dupe".
-    await dropDirSkill('aaa', 'name: dupe\ndescription: first');
-    await dropDirSkill('zzz', 'name: dupe\ndescription: second');
-    await temp.store.reload();
-    const dupe = temp.store.getSkill('dupe');
-    expect(dupe?.path).toBe('aaa/SKILL.md');
-    expect(dupe?.description).toBe('first');
-  });
-
-  it('edits a mismatched-folder skill against its real folder, preserving identity', async () => {
-    await dropDirSkill('My-Skill', 'name: my-skill\ndescription: d');
-    await temp.store.reload();
-    const skill = await temp.store.writeSupportingFile('my-skill', 'notes.txt', Buffer.from('hi'));
-    expect(skill.name).toBe('my-skill');
-    expect(filePaths(skill)).toEqual(['notes.txt']);
-    // Written into the real folder, never a new folder named after the identity.
-    expect(existsSync(path.join(temp.dir, 'skills/My-Skill/notes.txt'))).toBe(true);
-    expect(existsSync(path.join(temp.dir, 'skills/my-skill'))).toBe(false);
-  });
 
   it('refuses to create a skill, or rename one, onto a name another skill holds', async () => {
     await temp.store.createSkill({ name: 'taken', description: 'd', body: 'b' });
@@ -323,57 +252,9 @@ describe('ConfigStore on-disk skill identity', () => {
       status: 409,
     });
     await expect(temp.store.renameSkill('other', 'taken')).rejects.toMatchObject({ status: 409 });
+    await temp.store.reload();
     expect(temp.store.getSkill('taken')?.description).toBe('d');
-  });
-
-  it("refuses a new skill whose name is another skill's folder, leaving that skill intact", async () => {
-    await dropDirSkill('haxe-lang', 'name: haxe\ndescription: haxe');
-    await temp.store.reload();
-    for (const format of ['dir', 'file'] as const) {
-      await expect(
-        temp.store.createSkill({ name: 'haxe-lang', description: 'd', body: 'b', format }),
-      ).rejects.toMatchObject({ status: 409 });
-    }
-    await expect(
-      temp.store.importSkill({
-        name: 'haxe-lang',
-        format: 'dir',
-        files: [{ path: 'SKILL.md', content: skillMd('x', 'd') }],
-      }),
-    ).rejects.toMatchObject({ status: 409 });
-    await temp.store.reload();
-    expect(temp.store.getSkill('haxe')?.description).toBe('haxe');
-    expect(temp.store.getSkill('haxe-lang')).toBeUndefined();
-  });
-
-  it('refuses a rename onto a folder that is on disk but is no skill', async () => {
-    await mkdir(path.join(temp.dir, 'skills/stray'), { recursive: true });
-    await writeFile(path.join(temp.dir, 'skills/stray/notes.txt'), 'kept');
-    await temp.store.createSkill({ name: 'mover', description: 'd', body: 'b', format: 'dir' });
-    await expect(temp.store.renameSkill('mover', 'stray')).rejects.toMatchObject({ status: 409 });
-    expect(temp.store.getSkill('mover')).toBeDefined();
-  });
-
-  it('renames a skill to the name of its own folder or file', async () => {
-    await dropDirSkill('haxe-lang', 'name: haxe\ndescription: haxe');
-    await writeFile(path.join(temp.dir, 'skills/stem.md'), '---\nname: declared\ndescription: flat\n---\n\nbody\n');
-    await temp.store.reload();
-    expect((await temp.store.renameSkill('haxe', 'haxe-lang')).path).toBe('haxe-lang/SKILL.md');
-    expect((await temp.store.renameSkill('declared', 'stem')).path).toBe('stem.md');
-    await temp.store.reload();
-    expect(temp.store.getSkill('stem')?.description).toBe('flat');
-  });
-
-  it('refuses to promote a flat skill into a folder another skill holds', async () => {
-    await dropDirSkill('shared', 'name: in-folder\ndescription: folder');
-    await writeFile(path.join(temp.dir, 'skills/shared.md'), '---\nname: in-file\ndescription: flat\n---\n\nbody\n');
-    await temp.store.reload();
-    await expect(temp.store.writeSupportingFile('in-file', 'notes.md', Buffer.from('n'))).rejects.toMatchObject({
-      status: 409,
-    });
-    await temp.store.reload();
-    expect(temp.store.getSkill('in-folder')?.description).toBe('folder');
-    expect(temp.store.getSkill('in-file')?.format).toBe('file');
+    expect(temp.store.getSkill('other')).toBeDefined();
   });
 
   it('registers an upload under the chosen name, not the name its frontmatter declares', async () => {
@@ -395,36 +276,29 @@ describe('ConfigStore on-disk skill identity', () => {
     expect(temp.store.getSkill('upload-file')?.description).toBe('uploaded file');
   });
 
-  it('writes an upload verbatim when its declared name is the chosen one', async () => {
-    const raw = '---\ndescription: d\nname:   same\n---\nbody';
-    await temp.store.importSkill({
-      name: 'same',
-      format: 'file',
-      files: [{ path: 'x.md', content: Buffer.from(raw) }],
+  it('keeps the frontmatter it does not know, in its order, through edits', async () => {
+    const raw = '---\nname: odd\nzeta: 1\nlicense: MIT\nalpha: { b: [1, 2] }\n---\n\nbody\n';
+    await temp.store.importSkill({ name: 'odd', format: 'file', files: [{ path: 'x.md', content: Buffer.from(raw) }] });
+    await temp.store.updateSkill('odd', { description: 'now described' });
+    await temp.store.reload();
+    const { document } = await temp.store.readBundle('odd');
+    expect(document).toBe(
+      '---\nname: odd\ndescription: now described\nlicense: MIT\nzeta: 1\nalpha:\n  b:\n    - 1\n    - 2\n---\n\nbody\n',
+    );
+  });
+
+  it('refuses text the database cannot hold', async () => {
+    const nul = String.fromCharCode(0);
+    await expect(temp.store.createSkill({ name: 'nul', description: 'd', body: `a${nul}b` })).rejects.toMatchObject({
+      status: 400,
     });
-    expect(await readFile(path.join(temp.dir, 'skills/same.md'), 'utf8')).toBe(raw);
+    await temp.store.createSkill({ name: 'fine', description: 'd', body: 'b' });
+    await expect(temp.store.writeSupportingFile('fine', `a${nul}.md`, Buffer.from('x'))).rejects.toMatchObject({
+      status: 400,
+    });
   });
 
-  it('keeps a skill protected and scoped when another frontmatter value is mistyped', async () => {
-    await dropDirSkill('guarded', 'name: guarded\ndescription: 123\nreadonly: true\nglobal: false\nauthor: ada');
-    await temp.store.reload();
-    expect(temp.store.getSkill('guarded')).toMatchObject({ readOnly: true, global: false });
-    await temp.store.updateSkill('guarded', { body: 'edited' });
-    const raw = await readFile(path.join(temp.dir, 'skills/guarded/SKILL.md'), 'utf8');
-    expect(raw).toContain('readonly: true');
-    expect(raw).toContain('author: ada');
-  });
-
-  it('renames a mismatched-folder skill, moving its folder to the new name', async () => {
-    await dropDirSkill('My-Skill', 'name: my-skill\ndescription: d', { 'notes.txt': 'hi' });
-    await temp.store.reload();
-    const renamed = await temp.store.renameSkill('my-skill', 'renamed');
-    expect(renamed.path).toBe('renamed/SKILL.md');
-    expect(existsSync(path.join(temp.dir, 'skills/My-Skill'))).toBe(false);
-    expect(existsSync(path.join(temp.dir, 'skills/renamed/notes.txt'))).toBe(true);
-  });
-
-  it('creates a workspace-scoped skill and deletes a dir skill with its folder', async () => {
+  it('creates a workspace-scoped skill and deletes a dir skill with its files', async () => {
     const scoped = await temp.store.createSkill({
       name: 'scoped',
       description: 'd',
@@ -433,9 +307,11 @@ describe('ConfigStore on-disk skill identity', () => {
       global: false,
     });
     expect(scoped.global).toBe(false);
+    await temp.store.writeSupportingFile('scoped', 'notes.md', Buffer.from('only here'));
     await temp.store.deleteSkill('scoped');
+    await temp.store.reload();
     expect(temp.store.getSkill('scoped')).toBeUndefined();
-    expect(existsSync(path.join(temp.dir, 'skills/scoped'))).toBe(false);
+    expect(await temp.db.select().from(fileBlobs)).toEqual([]);
   });
 });
 
@@ -555,7 +431,7 @@ describe('ConfigStore workspace membership integrity', () => {
     await settle();
     expect(onChange).not.toHaveBeenCalled();
 
-    temp.store.startWatching();
+    temp.store.startAnnouncing();
     await settle();
     await temp.store.updateSettings({ lanAdvertise: false });
     await vi.waitFor(() => expect(onChange).toHaveBeenCalledTimes(1), { timeout: 3000 });
@@ -587,7 +463,7 @@ describe('ConfigStore workspace membership integrity', () => {
 describe('ConfigStore skill tags', () => {
   const temp = useTempStore();
 
-  it('persists normalized tags on create and round-trips them from disk', async () => {
+  it('persists normalized tags on create and round-trips them', async () => {
     const created = await temp.store.createSkill({
       name: 'tagged',
       description: 'd',
@@ -598,7 +474,7 @@ describe('ConfigStore skill tags', () => {
     expect(created.tags).toEqual(['Backend', 'testing']);
     expect(temp.store.getSkill('tagged')?.tags).toEqual(['Backend', 'testing']);
 
-    // A fresh store reading the same file sees the same tags.
+    // A fresh store on the same database sees the same tags.
     const reopened = new ConfigStore({ db: temp.db, dataDir: temp.dir });
     await reopened.init();
     expect(reopened.getSkill('tagged')?.tags).toEqual(['Backend', 'testing']);
@@ -620,16 +496,6 @@ describe('ConfigStore skill tags', () => {
     await temp.store.createSkill({ name: 'keep', description: 'd', body: '# keep', tags: ['stable'] });
     const updated = await temp.store.updateSkill('keep', { description: 'new desc' });
     expect(updated.tags).toEqual(['stable']);
-  });
-
-  it('parses comma-separated frontmatter tags written by hand', async () => {
-    await mkdir(path.join(temp.dir, 'skills'), { recursive: true });
-    await writeFile(
-      path.join(temp.dir, 'skills', 'hand.md'),
-      '---\nname: hand\ndescription: d\ntags: alpha, beta ,alpha\n---\n\n# hand\n',
-    );
-    await temp.store.reload();
-    expect(temp.store.getSkill('hand')?.tags).toEqual(['alpha', 'beta']);
   });
 });
 
@@ -670,27 +536,20 @@ describe('ConfigStore usage analytics', () => {
     expect(temp.store.getUsage('after')).toEqual({ count: 0, lastUsedAt: null });
   });
 
-  it('fires a change event for a file added deep inside a skill', async () => {
+  it('fires a change event for a file added to a skill', async () => {
     await temp.store.createSkill({ name: 'deep', description: 'd', body: '# deep', format: 'dir' });
-    const folder = path.join(temp.dir, 'skills', 'deep', 'a', 'b', 'c');
-    await mkdir(folder, { recursive: true });
-    await temp.store.reload();
     const onChange = vi.fn();
     temp.store.on('change', onChange);
-    temp.store.startWatching();
-    await settle();
-
-    await writeFile(path.join(folder, 'notes.md'), 'x');
-
-    await vi.waitFor(() => expect(onChange).toHaveBeenCalled(), { timeout: 3000 });
-    expect(filePaths(temp.store.requireSkill('deep'))).toContain('a/b/c/notes.md');
+    temp.store.startAnnouncing();
+    await temp.store.writeSupportingFile('deep', 'a/b/c/notes.md', Buffer.from('x'));
+    await vi.waitFor(() => expect(onChange).toHaveBeenCalledOnce(), { timeout: 3000 });
   });
 
   it('fires no change event when usage is recorded', async () => {
     await temp.store.createSkill({ name: 'watched', description: 'd', body: '# watched' });
     const onChange = vi.fn();
     temp.store.on('change', onChange);
-    temp.store.startWatching();
+    temp.store.startAnnouncing();
     await settle();
 
     temp.store.recordSkillUse('watched');
@@ -712,13 +571,13 @@ describe('ConfigStore read-only skills', () => {
   it('persists the flag to frontmatter, survives unrelated edits and a rename, and clears cleanly', async () => {
     await temp.store.createSkill({ name: 'guarded', description: 'd', body: 'b', format: 'dir' });
     expect((await temp.store.updateSkill('guarded', { readOnly: true })).readOnly).toBe(true);
-    expect(await readFile(path.join(temp.dir, 'skills', 'guarded', 'SKILL.md'), 'utf8')).toContain('readonly: true');
+    expect((await temp.store.readBundle('guarded')).document).toContain('readonly: true');
 
     // The store itself stays unrestricted: a human edit (REST/UI) goes through and keeps the flag.
     expect((await temp.store.updateSkill('guarded', { body: 'edited' })).readOnly).toBe(true);
     expect((await temp.store.renameSkill('guarded', 'guarded-2')).readOnly).toBe(true);
 
-    // Round-trips from disk.
+    // Round-trips from the database.
     await temp.store.reload();
     expect(temp.store.getSkill('guarded-2')?.readOnly).toBe(true);
 
@@ -726,23 +585,14 @@ describe('ConfigStore read-only skills', () => {
     expect(cleared.readOnly).toBe(false);
     expect(cleared.frontmatter).not.toHaveProperty('readonly');
   });
-
-  it('honours a hand-written `readonly: yes` without losing the rest of the frontmatter', async () => {
-    await writeFile(
-      path.join(temp.dir, 'skills', 'hand.md'),
-      '---\nname: hand\ndescription: by hand\nreadonly: yes\n---\n\nbody\n',
-    );
-    await temp.store.reload();
-    const skill = temp.store.getSkill('hand');
-    expect(skill?.readOnly).toBe(true);
-    expect(skill?.description).toBe('by hand');
-  });
 });
 
 describe('ConfigStore git-linked skills', () => {
   const source = { repo: 'https://example.com/acme/skills.git', ref: 'main', path: 'skills/demo' };
   /** What the fake repo currently holds: file contents by path, and the commit they are at. */
   let upstream: { commit: string; files: Record<string, string> };
+  /** The files the fake repo marks executable. */
+  const executable = new Set<string>();
   /** Set to hold the next fetch open until the returned function is called. */
   let gate: Promise<void> | null;
 
@@ -750,7 +600,7 @@ describe('ConfigStore git-linked skills', () => {
     await gate;
     for (const [rel, content] of Object.entries(upstream.files)) {
       await mkdir(path.dirname(path.join(destDir, rel)), { recursive: true });
-      await writeFile(path.join(destDir, rel), content);
+      await writeFile(path.join(destDir, rel), content, { mode: executable.has(rel) ? 0o755 : 0o644 });
     }
     return { commit: upstream.commit };
   };
@@ -778,8 +628,6 @@ describe('ConfigStore git-linked skills', () => {
     expect(skill.source).toMatchObject({ ...source, commit: 'c1' });
     expect(skill.source?.syncedAt).toBeTruthy();
     expect(filePaths(skill)).toEqual(['old.md', 'reference/notes.md']);
-    // The staging area is emptied and never shows up as a skill.
-    expect(await readdir(path.join(temp.dir, '.sync'))).toEqual([]);
     await temp.store.reload();
     expect(temp.store.getSkill('demo')?.source?.commit).toBe('c1');
   });
@@ -807,7 +655,6 @@ describe('ConfigStore git-linked skills', () => {
     expect(skill.body.trim()).toBe('v2');
     expect(skill.source).toMatchObject({ ...source, commit: 'c2' });
     expect(filePaths(skill)).toEqual(['new.md']);
-    expect(existsSync(path.join(temp.dir, 'skills/demo/old.md'))).toBe(false);
   });
 
   it('keeps the local name, visibility, read-only flag and workspace membership across a sync', async () => {
@@ -830,7 +677,7 @@ describe('ConfigStore git-linked skills', () => {
     upstream = { commit: 'c2', files: { 'README.md': 'moved away' } };
     await expect(temp.store.syncSkill('demo')).rejects.toMatchObject({ status: 400 });
     expect(temp.store.getSkill('demo')?.source?.commit).toBe('c1');
-    expect(existsSync(path.join(temp.dir, 'skills/demo/reference/notes.md'))).toBe(true);
+    expect((await temp.store.readSupportingFile('demo', 'reference/notes.md')).content).toBe('notes v1');
   });
 
   it('links an existing flat-file skill, converting it to a folder', async () => {
@@ -840,7 +687,6 @@ describe('ConfigStore git-linked skills', () => {
     expect(skill.format).toBe('dir');
     expect(skill.path).toBe('flat/SKILL.md');
     expect(skill.body.trim()).toBe('v1');
-    expect(existsSync(path.join(temp.dir, 'skills/flat.md'))).toBe(false);
   });
 
   it('unlinks without touching the content, after which a sync is refused', async () => {
@@ -851,6 +697,16 @@ describe('ConfigStore git-linked skills', () => {
     expect(skill.body.trim()).toBe('v1');
     expect(filePaths(skill)).toEqual(['old.md', 'reference/notes.md']);
     await expect(temp.store.syncSkill('demo')).rejects.toMatchObject({ status: 400 });
+  });
+
+  it('takes the executable bits the source has', async () => {
+    upstream.files['run.sh'] = 'echo';
+    executable.add('run.sh');
+    const skill = await temp.store.importSkillFromSource({ source });
+    expect(skill.files.filter((file) => file.executable).map((file) => file.path)).toEqual(['run.sh']);
+    executable.clear();
+    upstream.commit = 'c2';
+    expect((await temp.store.syncSkill('demo')).skill.files.some((file) => file.executable)).toBe(false);
   });
 
   it('refuses a second sync while one is in flight', async () => {
@@ -865,14 +721,225 @@ describe('ConfigStore git-linked skills', () => {
     await expect(first).resolves.toMatchObject({ changed: false });
   });
 
-  it('treats a malformed hand-edited link as not linked', async () => {
-    await temp.store.createSkill({ name: 'plain', description: '', body: 'b', format: 'dir' });
-    await writeFile(
-      path.join(temp.dir, 'skills/plain/SKILL.md'),
-      '---\nname: plain\nsource: just-a-string\n---\n\nb\n',
-    );
+  it('treats a malformed link in an upload as not linked, and keeps it', async () => {
+    const raw = '---\nname: plain\nsource: just-a-string\n---\n\nb\n';
+    const skill = await temp.store.importSkill({
+      name: 'plain',
+      format: 'file',
+      files: [{ path: 'x.md', content: Buffer.from(raw) }],
+    });
+    expect(skill.source).toBeUndefined();
+    expect((await temp.store.readBundle('plain')).document).toContain('source: just-a-string');
+  });
+});
+
+describe('ConfigStore versions', () => {
+  const temp = useTempStore();
+
+  beforeEach(async () => {
+    await temp.store.createSkill({ name: 'doc', description: 'first', body: 'one', format: 'dir', tags: ['a'] });
+  });
+
+  it('keeps the version before each save, newest first', async () => {
+    await temp.store.updateSkill('doc', { body: 'two' });
+    await temp.store.writeSupportingFile('doc', 'notes.md', Buffer.from('n1'));
+    expect(temp.store.getSkill('doc')?.version).toBe(3);
+    expect((await temp.store.getVersions('doc')).map(({ version, change }) => [version, change])).toEqual([
+      [2, 'edited'],
+      [1, 'created'],
+    ]);
+    expect(await temp.store.getVersion('doc', 1)).toMatchObject({ body: '\none\n', description: 'first', files: [] });
+    await expect(temp.store.getVersion('doc', 9)).rejects.toMatchObject({ status: 404 });
+  });
+
+  it('makes no version when nothing changes, or only a setting or the name does', async () => {
+    await temp.store.updateSkill('doc', { body: 'one', description: 'first', tags: ['a'] });
+    await temp.store.updateSkill('doc', { global: false, readOnly: true });
+    const renamed = await temp.store.updateSkill('doc', { name: 'doc-2' });
+    expect(renamed).toMatchObject({ version: 1, global: false, readOnly: true });
+    expect(await temp.store.getVersions('doc-2')).toEqual([]);
+  });
+
+  it('restores content and files as a new version, leaving the settings and the name', async () => {
+    await temp.store.writeSupportingFile('doc', 'bin', Buffer.from([0, 255, 1]));
+    await temp.store.deleteSupportingFile('doc', 'bin');
+    await temp.store.updateSkill('doc', { body: 'later', description: 'second', tags: [], readOnly: true });
+    await temp.store.renameSkill('doc', 'doc-2');
+
+    const restored = await temp.store.restoreVersion('doc-2', 2);
+    expect(restored).toMatchObject({ version: 5, description: 'first', body: '\none\n', tags: ['a'], readOnly: true });
+    const file = await temp.store.readSupportingFile('doc-2', 'bin');
+    expect(Buffer.from(file.content, 'base64')).toEqual(Buffer.from([0, 255, 1]));
+    expect((await temp.store.getVersions('doc-2'))[0]).toMatchObject({ version: 4, change: 'edited' });
+  });
+
+  it('refuses an edit of a field changed since its base version, changing nothing', async () => {
+    await temp.store.updateSkill('doc', { body: 'theirs' });
+    const stale = { status: 409, code: 'stale_edit' };
+    await expect(
+      temp.store.updateSkill('doc', { name: 'renamed', body: 'mine', baseVersion: 1 }),
+    ).rejects.toMatchObject(stale);
+    expect(temp.store.getSkill('doc')).toMatchObject({ body: '\ntheirs\n', version: 2 });
+    expect(temp.store.getSkill('renamed')).toBeUndefined();
+    // A field nobody else changed goes through on the same base.
+    expect((await temp.store.updateSkill('doc', { description: 'mine', baseVersion: 1 })).body).toBe('\ntheirs\n');
+    expect((await temp.store.updateSkill('doc', { body: 'mine', baseVersion: 3 })).version).toBe(4);
+    await expect(temp.store.updateSkill('doc', { body: 'x', baseVersion: 99 })).rejects.toMatchObject(stale);
+  });
+
+  it('refuses a file write, move or delete when that file changed since its base version', async () => {
+    await temp.store.writeSupportingFile('doc', 'a.md', Buffer.from('a1'));
+    await temp.store.writeSupportingFile('doc', 'a.md', Buffer.from('a2'));
+    const stale = { status: 409, code: 'stale_edit' };
+    const write = (path: string) =>
+      temp.store.writeSupportingFile('doc', path, Buffer.from('mine'), { baseVersion: 2 });
+    await expect(write('a.md')).rejects.toMatchObject(stale);
+    await expect(temp.store.moveSupportingPath('doc', 'a.md', 'b.md', 2)).rejects.toMatchObject(stale);
+    await expect(temp.store.deleteSupportingFile('doc', 'a.md', 2)).rejects.toMatchObject(stale);
+    expect((await temp.store.readSupportingFile('doc', 'a.md')).content).toBe('a2');
+    expect(filePaths(await write('other.md'))).toEqual(['a.md', 'other.md']);
+  });
+
+  it('counts both of two rewrites made at once', async () => {
+    await Promise.all([
+      temp.store.rewriteBody('doc', (body) => `${body} x`),
+      temp.store.rewriteBody('doc', (body) => `${body} y`),
+    ]);
+    const body = temp.store.getSkill('doc')?.body ?? '';
+    expect([body.includes('x'), body.includes('y')]).toEqual([true, true]);
+  });
+
+  it('keeps only so many versions, and no file only a dropped one had', async () => {
+    const { db } = temp;
+    const id = temp.store.requireSkill('doc').id;
+    await temp.store.writeSupportingFile('doc', 'a.md', Buffer.from('dropped'));
+    await temp.store.deleteSupportingFile('doc', 'a.md');
+    for (const body of ['x', 'y', 'z']) {
+      await db.transaction(async (tx) => {
+        const locked = await lockSkill(tx, id);
+        if (locked !== null) {
+          await saveContent(tx, locked, { ...locked.content, body }, SkillChange.Edited, 2);
+        }
+      });
+    }
+    expect((await temp.store.getVersions('doc')).map(({ version }) => version)).toEqual([5, 4]);
+    expect(await db.select().from(fileBlobs)).toEqual([]);
+  });
+
+  it('keeps the executable bit through a version, an overwrite, a move and a restore', async () => {
+    const isExecutable = (path: string) =>
+      temp.store.requireSkill('doc').files.find((f) => f.path === path)?.executable;
+    await temp.store.writeSupportingFile('doc', 'run.sh', Buffer.from('1'), { executable: true });
+    await temp.store.writeSupportingFile('doc', 'run.sh', Buffer.from('2'));
+    await temp.store.rewriteFile('doc', 'run.sh', () => Buffer.from('3'));
+    expect(isExecutable('run.sh')).toBe(true);
+    await temp.store.moveSupportingPath('doc', 'run.sh', 'bin/run.sh');
+    expect(isExecutable('bin/run.sh')).toBe(true);
+    expect((await temp.store.getVersion('doc', 2)).files).toMatchObject([{ path: 'run.sh', executable: true }]);
+
+    const { version } = await temp.store.writeSupportingFile('doc', 'bin/run.sh', Buffer.from('3'), {
+      executable: false,
+    });
+    expect(isExecutable('bin/run.sh')).toBeUndefined();
+    await temp.store.restoreVersion('doc', version - 1);
+    expect(isExecutable('bin/run.sh')).toBe(true);
     await temp.store.reload();
-    expect(temp.store.getSkill('plain')).toBeDefined();
-    expect(temp.store.getSkill('plain')?.source).toBeUndefined();
+    expect(isExecutable('bin/run.sh')).toBe(true);
+  });
+
+  it('keeps the executable bit of a file an upload replaces without saying, and takes what it says', async () => {
+    await temp.store.writeSupportingFile('doc', 'run.sh', Buffer.from('1'), { executable: true });
+    const upload = (executable?: boolean) =>
+      temp.store.importSkill({
+        name: 'doc',
+        format: 'dir',
+        files: [
+          { path: 'SKILL.md', content: skillMd('doc', 'd') },
+          { path: 'run.sh', content: Buffer.from('2'), executable },
+        ],
+        isReplacing: true,
+      });
+    expect((await upload()).files).toMatchObject([{ path: 'run.sh', executable: true }]);
+    expect((await upload(false)).files[0]).not.toHaveProperty('executable');
+  });
+
+  it('marks executable files in a zip export', async () => {
+    await temp.store.writeSupportingFile('doc', 'run.sh', Buffer.from('1'), { executable: true });
+    const modes = zipModes(await temp.store.exportSkillZip('doc'));
+    expect(modes).toEqual({ 'doc/SKILL.md': 0o100644, 'doc/run.sh': 0o100755 });
+  });
+
+  it('refuses a folder where something has come since its base version', async () => {
+    await temp.store.writeSupportingFile('doc', 'new/a.md', Buffer.from('a'));
+    const stale = { status: 409, code: 'stale_edit' };
+    await expect(temp.store.createSupportingFolder('doc', 'new', 1)).rejects.toMatchObject(stale);
+    await expect(temp.store.createSupportingFolder('doc', 'new', 2)).rejects.toMatchObject({
+      status: 409,
+      code: undefined,
+    });
+    expect((await temp.store.createSupportingFolder('doc', 'other', 1)).version).toBe(3);
+  });
+
+  it('refuses a move onto where something has come since its base version', async () => {
+    await temp.store.writeSupportingFile('doc', 'a.md', Buffer.from('a'));
+    await temp.store.writeSupportingFile('doc', 'b.md', Buffer.from('b'));
+    await expect(temp.store.moveSupportingPath('doc', 'a.md', 'b.md', 2)).rejects.toMatchObject({ code: 'stale_edit' });
+  });
+
+  it('stores equal files once', async () => {
+    await temp.store.writeSupportingFile('doc', 'a.md', Buffer.from('same'));
+    await temp.store.writeSupportingFile('doc', 'b.md', Buffer.from('same'));
+    expect(await temp.db.select().from(fileBlobs)).toHaveLength(1);
+  });
+
+  it('replaces a skill by upload only when told to, keeping its settings and what it held', async () => {
+    await temp.store.updateSkill('doc', { global: false });
+    const upload = {
+      name: 'doc',
+      format: 'dir' as const,
+      files: [
+        { path: 'SKILL.md', content: skillMd('doc', 'uploaded') },
+        { path: 'new.md', content: Buffer.from('n') },
+      ],
+    };
+    await expect(temp.store.importSkill(upload)).rejects.toMatchObject({ status: 409, code: 'skill_exists' });
+    const replaced = await temp.store.importSkill({ ...upload, isReplacing: true });
+    expect(replaced).toMatchObject({ description: 'uploaded', global: false, version: 2 });
+    expect(filePaths(replaced)).toEqual(['new.md']);
+    expect((await temp.store.restoreVersion('doc', 1)).description).toBe('first');
+  });
+});
+
+describe('two servers on one database', () => {
+  const temp = useTempStore();
+
+  it('never overwrites a skill the other server has just made or renamed', async () => {
+    const other = new ConfigStore({ db: temp.db, dataDir: temp.dir });
+    await other.init();
+    await temp.store.createSkill({ name: 'theirs', description: 'theirs', body: 'kept' });
+
+    const taken = { status: 409, message: 'Skill "theirs" already exists' };
+    await expect(other.createSkill({ name: 'theirs', description: 'mine', body: 'lost' })).rejects.toMatchObject(taken);
+    const files = [{ path: 'theirs.md', content: skillMd('theirs', 'mine') }];
+    const upload = { name: 'theirs', format: 'file', files, isReplacing: true } as const;
+    await expect(other.importSkill(upload)).rejects.toMatchObject(taken);
+    await other.createSkill({ name: 'mine', description: 'mine', body: 'mine' });
+    await expect(other.renameSkill('mine', 'theirs')).rejects.toMatchObject(taken);
+
+    await temp.store.reload();
+    expect(temp.store.getSkill('theirs')).toMatchObject({ description: 'theirs', body: '\nkept\n' });
+    await other.close();
+  });
+
+  it('seeds once when both start on an empty database', async () => {
+    await temp.store.deleteSkill('getting-started');
+    await temp.store.deleteWorkspace('examples');
+    const starting = [1, 2].map(() => new ConfigStore({ db: temp.db, dataDir: temp.dir }));
+    await Promise.all(starting.map((store) => store.init()));
+    for (const store of starting) {
+      expect(store.getSkills().map((skill) => skill.name)).toEqual(['getting-started']);
+      expect(store.getWorkspaces()).toHaveLength(1);
+      await store.close();
+    }
   });
 });

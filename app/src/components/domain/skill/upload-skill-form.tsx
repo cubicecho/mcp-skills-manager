@@ -1,13 +1,16 @@
+import { ApiErrorCode } from '@mcp-skills/shared';
 import { useNavigate } from '@tanstack/react-router';
 import { useEffect, useState } from 'react';
 import { InputField, useAppForm } from '@/components/app-form';
 import { FileArchive } from '@/components/app-icons';
 import { FileTree } from '@/components/file-tree';
 import { Alert } from '@/components/ui/alert';
+import { Button } from '@/components/ui/button';
 import { Code } from '@/components/ui/code';
 import { FilePickerButton } from '@/components/ui/file-picker';
 import { FormElement } from '@/components/ui/form-element';
 import { FileText, Folder } from '@/components/ui/icons';
+import { failedWith } from '@/lib/api';
 import { useFormStore } from '@/lib/form-store';
 import { formatCount, joinStats } from '@/lib/format';
 import { useImportSkill } from '@/lib/queries';
@@ -39,24 +42,37 @@ export function UploadSkillForm({
   const navigate = useNavigate();
   const importSkill = useImportSkill();
   const [upload, setUpload] = useState<NormalizedUpload | null>(null);
+  // The name an import was refused for, because a skill has it.
+  const [taken, setTaken] = useState<string>();
   const form = useAppForm({
     defaultValues: { name: '' },
     onSubmit: ({ value }) => {
       if (!upload || upload.error || importSkill.isPending) {
         return;
       }
-      importSkill.mutate(
-        { name: value.name, format: upload.format, files: upload.files },
-        {
-          onSuccess: (skill) => {
-            onImported();
-            navigate({ to: '/skills/$name', params: { name: skill.name } });
-          },
-          onError: toast.apiError,
-        },
-      );
+      send(upload, value.name, false);
     },
   });
+
+  const send = (picked: NormalizedUpload, skillName: string, replace: boolean) => {
+    importSkill.mutate(
+      { name: skillName, format: picked.format, files: picked.files, replace },
+      {
+        onSuccess: (skill) => {
+          onImported();
+          navigate({ to: '/skills/$name', params: { name: skill.name } });
+        },
+        onError: (error) => {
+          if (failedWith(error, ApiErrorCode.SkillExists)) {
+            setTaken(skillName);
+          } else {
+            toast.apiError(error);
+          }
+        },
+      },
+    );
+  };
+
   const name = useFormStore(form.store, (state) => state.values.name);
 
   const nameValid = validateSkillId({ value: name }) === undefined;
@@ -118,6 +134,22 @@ export function UploadSkillForm({
             required
             validators={{ onMount: validateSkillId, onChange: validateSkillId }}
           />
+
+          {taken === name && (
+            <Alert
+              variant="warning"
+              title={`There is already a skill named "${name}"`}
+              description="Replacing it swaps its content and files for this upload. Its settings and workspaces are kept, and what it held stays in its version history."
+              actionSlot={
+                <Button
+                  variant="outline"
+                  disabled={pending}
+                  onClick={() => send(upload, name, true)}
+                  content="Replace it"
+                />
+              }
+            />
+          )}
 
           <div className="flex flex-col gap-1">
             <span className="flex items-center gap-2 text-sm font-medium">

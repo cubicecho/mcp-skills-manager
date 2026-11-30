@@ -10,6 +10,7 @@ function aSkill(name: string, overrides: Partial<SkillSummary> = {}): SkillSumma
     format: 'dir',
     path: `${name}/SKILL.md`,
     updatedAt: '2026-01-01T00:00:00.000Z',
+    version: 1,
     files: [],
     ...overrides,
   });

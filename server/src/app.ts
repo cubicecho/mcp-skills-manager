@@ -11,6 +11,7 @@ import { BODY_LIMIT } from './core/defaults.ts';
 import { discoveryEndpoints } from './discovery/endpoints.ts';
 import { createMcpRouter } from './gateway/routes.ts';
 import type { McpSessionManager } from './gateway/session-manager.ts';
+import { API_TRANSFER_PATH, createTransferRouter, LOCAL_TRANSFER_PATH } from './transfer/router.ts';
 
 /** What the HTTP app needs to be built. */
 export interface AppDeps {
@@ -42,24 +43,25 @@ export function buildApp(deps: AppDeps): express.Express {
   const { store, port } = deps;
   const app = express();
   app.disable('x-powered-by');
-  app.use(express.json({ limit: BODY_LIMIT }));
 
   const auth = createAuthMiddleware(() => resolveAuth(store.getSettings()));
+
+  // Before the body parser: these take larger bodies, once the caller is known.
+  app.use(API_TRANSFER_PATH, auth, createTransferRouter(store));
+  if (deps.bridgeToken !== undefined) {
+    // For the bin, which reads the bridge token from the owner-only state file: the database is open here, not there.
+    const bridgeAuth = { enabled: true, token: deps.bridgeToken };
+    const requireBridge = createAuthMiddleware(() => bridgeAuth);
+    app.use(LOCAL_TRANSFER_PATH, requireBridge, createTransferRouter(store));
+    app.get(LOCAL_TOKEN_PATH, requireBridge, (_req, res) => {
+      res.json(reportToken(store.getSettings()));
+    });
+  }
+  app.use(express.json({ limit: BODY_LIMIT }));
 
   // Public by design, so ahead of the auth guard: the AI Catalog and each MCP endpoint's Server Card.
   app.use(discoveryMiddleware(() => discoveryEndpoints(store)));
 
-  if (deps.bridgeToken !== undefined) {
-    // For the bin, which reads the bridge token from the owner-only state file: the database is open here, not there.
-    const bridgeAuth = { enabled: true, token: deps.bridgeToken };
-    app.get(
-      LOCAL_TOKEN_PATH,
-      createAuthMiddleware(() => bridgeAuth),
-      (_req, res) => {
-        res.json(reportToken(store.getSettings()));
-      },
-    );
-  }
   app.use('/api', auth, createApiRouter({ store, port }));
   app.use(
     '/mcp',

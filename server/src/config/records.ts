@@ -1,11 +1,13 @@
 // What the store keeps in the database: settings, workspaces and usage, in the shapes the rest of the server reads.
 import type { SettingsFile, SkillUsage, WorkspaceConfig } from '@mcp-skills/shared';
-import { asc, eq, inArray, isNull } from 'drizzle-orm';
+import { asc, eq, isNull, notInArray } from 'drizzle-orm';
 import type { DB, Transaction } from '../db/database.ts';
 import { settings } from '../db/tables/settings.ts';
 import { skillUsage } from '../db/tables/skill-usage.ts';
+import { skills as skillRows } from '../db/tables/skills.ts';
 import { workspaceSkills } from '../db/tables/workspace-skills.ts';
 import { workspaces } from '../db/tables/workspaces.ts';
+import { skillIds } from './skill-records.ts';
 
 /** The largest count a usage row holds: Postgres's integer. */
 const MAX_COUNT = 2_147_483_647;
@@ -115,7 +117,11 @@ export async function claimAuthToken(db: Queries, generated: string): Promise<st
  */
 export async function readWorkspaces(db: Queries): Promise<WorkspaceConfig[]> {
   const rows = await db.select().from(workspaces);
-  const members = await db.select().from(workspaceSkills).orderBy(asc(workspaceSkills.position));
+  const members = await db
+    .select({ workspaceId: workspaceSkills.workspaceId, name: skillRows.name })
+    .from(workspaceSkills)
+    .innerJoin(skillRows, eq(skillRows.id, workspaceSkills.skillId))
+    .orderBy(asc(workspaceSkills.position));
   return rows.map((row) =>
     storedWorkspace({
       name: row.name,
@@ -123,13 +129,13 @@ export async function readWorkspaces(db: Queries): Promise<WorkspaceConfig[]> {
       enabled: row.enabled,
       description: row.description ?? undefined,
       skillToolMode: row.skillToolMode ?? undefined,
-      skills: members.filter((member) => member.workspaceId === row.id).map((member) => member.skillName),
+      skills: members.filter((member) => member.workspaceId === row.id).map((member) => member.name),
     }),
   );
 }
 
 /**
- * Creates or replaces a workspace by slug, with exactly the skills it names.
+ * Creates or replaces a workspace by slug, with exactly the skills it names; a name no skill has is dropped.
  *
  * @param tx - The transaction.
  * @param config - A validated workspace.
@@ -146,10 +152,12 @@ export async function upsertWorkspace(tx: Transaction, config: WorkspaceConfig):
     throw new Error(`Saving workspace "${slug}" returned no row`);
   }
   await tx.delete(workspaceSkills).where(eq(workspaceSkills.workspaceId, stored.id));
-  if (skills.length > 0) {
+  const ids = await skillIds(tx, skills);
+  const members = skills.flatMap((skillName) => ids.get(skillName) ?? []);
+  if (members.length > 0) {
     await tx
       .insert(workspaceSkills)
-      .values(skills.map((skillName, position) => ({ workspaceId: stored.id, skillName, position })));
+      .values(members.map((skillId, position) => ({ workspaceId: stored.id, skillId, position })));
   }
 }
 
@@ -170,32 +178,74 @@ export async function deleteWorkspace(db: Queries, slug: string): Promise<void> 
  * @returns The stats by skill name.
  */
 export async function readUsage(db: Queries): Promise<Map<string, SkillUsage>> {
-  const rows = await db.select().from(skillUsage);
+  const rows = await db
+    .select({ name: skillRows.name, count: skillUsage.count, lastUsedAt: skillUsage.lastUsedAt })
+    .from(skillUsage)
+    .innerJoin(skillRows, eq(skillRows.id, skillUsage.skillId));
   return new Map(
-    rows.map((row) => [row.skillName, { count: row.count, lastUsedAt: row.lastUsedAt?.toISOString() ?? null }]),
+    rows.map((row) => [row.name, { count: row.count, lastUsedAt: row.lastUsedAt?.toISOString() ?? null }]),
   );
 }
 
 /**
- * Writes the usage of the skills named, dropping those with none.
+ * Writes the usage of the skills named. A name no skill has is skipped.
  *
  * @param tx - The transaction.
- * @param changed - The stats by skill name; null drops the skill's row.
+ * @param changed - The stats by skill name.
  */
-export async function writeUsage(tx: Transaction, changed: ReadonlyMap<string, SkillUsage | null>): Promise<void> {
-  const removed = [...changed].flatMap(([name, stats]) => (stats === null ? [name] : []));
-  if (removed.length > 0) {
-    await tx.delete(skillUsage).where(inArray(skillUsage.skillName, removed));
-  }
-  for (const [skillName, stats] of changed) {
-    if (stats !== null) {
+export async function writeUsage(tx: Transaction, changed: ReadonlyMap<string, SkillUsage>): Promise<void> {
+  const ids = await skillIds(tx, [...changed.keys()]);
+  for (const [name, stats] of changed) {
+    const skillId = ids.get(name);
+    if (skillId !== undefined) {
       const values = { count: Math.min(stats.count, MAX_COUNT), lastUsedAt: dateOf(stats.lastUsedAt) };
       await tx
         .insert(skillUsage)
-        .values({ skillName, ...values })
-        .onConflictDoUpdate({ target: skillUsage.skillName, set: values });
+        .values({ skillId, ...values })
+        .onConflictDoUpdate({ target: skillUsage.skillId, set: values });
     }
   }
+}
+
+/**
+ * Claims the import of the skills folder, which one server does once.
+ *
+ * @param db - The database.
+ * @returns True for the caller that is to do it.
+ */
+export async function claimSkillsImport(db: Queries): Promise<boolean> {
+  const claimed = await db
+    .update(settings)
+    .set({ skillsImportedAt: new Date() })
+    .where(isNull(settings.skillsImportedAt))
+    .returning({ id: settings.id });
+  return claimed.length > 0;
+}
+
+/**
+ * Tells whether the skills folder has been imported.
+ *
+ * @param db - The database.
+ * @returns True once it has.
+ */
+export async function hasImportedSkills(db: Queries): Promise<boolean> {
+  const [row] = await db.select({ at: settings.skillsImportedAt }).from(settings);
+  return row !== undefined && row.at !== null;
+}
+
+/**
+ * Removes the placeholders the import found no skill for, with their memberships and usage.
+ *
+ * @param db - The database.
+ * @param imported - The names of the skills there are.
+ * @returns The names removed.
+ */
+export async function deletePlaceholders(db: Queries, imported: readonly string[]): Promise<string[]> {
+  const rows = await db
+    .delete(skillRows)
+    .where(imported.length > 0 ? notInArray(skillRows.name, [...imported]) : undefined)
+    .returning({ name: skillRows.name });
+  return rows.map((row) => row.name);
 }
 
 /**

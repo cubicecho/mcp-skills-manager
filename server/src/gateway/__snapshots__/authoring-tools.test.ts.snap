@@ -22,7 +22,7 @@ exports[`MCP authoring tools > advertises the same tool definitions on the root 
           "type": "string",
         },
         "format": {
-          "description": "On-disk layout. \`dir\` → <name>/SKILL.md (default, supports ref files); \`file\` → <name>.md.",
+          "description": "Layout. \`dir\` → <name>/SKILL.md (default, supports ref files); \`file\` → <name>.md.",
           "enum": [
             "dir",
             "file",
@@ -65,6 +65,11 @@ exports[`MCP authoring tools > advertises the same tool definitions on the root 
     "inputSchema": {
       "additionalProperties": false,
       "properties": {
+        "base_version": {
+          "description": "The skill version your change is based on, as list_skills or your last write answered it. When given, the call is refused if what it replaces has changed since, so you do not undo someone else’s edit.",
+          "minimum": 1,
+          "type": "integer",
+        },
         "body": {
           "description": "New full Markdown body (omit to keep the current one).",
           "type": "string",
@@ -157,7 +162,7 @@ exports[`MCP authoring tools > advertises the same tool definitions on the root 
       "openWorldHint": false,
       "readOnlyHint": false,
     },
-    "description": "Rename a skill, moving its file/directory on disk. Fails if the new slug is already taken.",
+    "description": "Rename a skill. Fails if the new slug is already taken.",
     "inputSchema": {
       "additionalProperties": false,
       "properties": {
@@ -185,7 +190,7 @@ exports[`MCP authoring tools > advertises the same tool definitions on the root 
       "openWorldHint": false,
       "readOnlyHint": false,
     },
-    "description": "Delete a skill and all its supporting files. This cannot be undone.",
+    "description": "Delete a skill with its supporting files and version history. This cannot be undone.",
     "inputSchema": {
       "additionalProperties": false,
       "properties": {
@@ -212,6 +217,11 @@ exports[`MCP authoring tools > advertises the same tool definitions on the root 
     "inputSchema": {
       "additionalProperties": false,
       "properties": {
+        "base_version": {
+          "description": "The skill version your change is based on, as list_skills or your last write answered it. When given, the call is refused if what it replaces has changed since, so you do not undo someone else’s edit.",
+          "minimum": 1,
+          "type": "integer",
+        },
         "content": {
           "description": "File contents (text, or base64 when encoding is base64).",
           "type": "string",
@@ -405,7 +415,7 @@ exports[`MCP authoring tools > advertises the same tool definitions on the root 
           "type": "string",
         },
         "format": {
-          "description": "On-disk layout. \`dir\` → <name>/SKILL.md (default, supports ref files); \`file\` → <name>.md.",
+          "description": "Layout. \`dir\` → <name>/SKILL.md (default, supports ref files); \`file\` → <name>.md.",
           "enum": [
             "dir",
             "file",
@@ -448,6 +458,11 @@ exports[`MCP authoring tools > advertises the same tool definitions on the root 
     "inputSchema": {
       "additionalProperties": false,
       "properties": {
+        "base_version": {
+          "description": "The skill version your change is based on, as list_skills or your last write answered it. When given, the call is refused if what it replaces has changed since, so you do not undo someone else’s edit.",
+          "minimum": 1,
+          "type": "integer",
+        },
         "body": {
           "description": "New full Markdown body (omit to keep the current one).",
           "type": "string",
@@ -540,7 +555,7 @@ exports[`MCP authoring tools > advertises the same tool definitions on the root 
       "openWorldHint": false,
       "readOnlyHint": false,
     },
-    "description": "Rename a skill, moving its file/directory on disk. Fails if the new slug is already taken.",
+    "description": "Rename a skill. Fails if the new slug is already taken.",
     "inputSchema": {
       "additionalProperties": false,
       "properties": {
@@ -568,7 +583,7 @@ exports[`MCP authoring tools > advertises the same tool definitions on the root 
       "openWorldHint": false,
       "readOnlyHint": false,
     },
-    "description": "Delete a skill and all its supporting files. This cannot be undone.",
+    "description": "Delete a skill with its supporting files and version history. This cannot be undone.",
     "inputSchema": {
       "additionalProperties": false,
       "properties": {
@@ -595,6 +610,11 @@ exports[`MCP authoring tools > advertises the same tool definitions on the root 
     "inputSchema": {
       "additionalProperties": false,
       "properties": {
+        "base_version": {
+          "description": "The skill version your change is based on, as list_skills or your last write answered it. When given, the call is refused if what it replaces has changed since, so you do not undo someone else’s edit.",
+          "minimum": 1,
+          "type": "integer",
+        },
         "content": {
           "description": "File contents (text, or base64 when encoding is base64).",
           "type": "string",
