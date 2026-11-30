@@ -1,9 +1,8 @@
 import { ErrorCode, parseOrThrow } from '@cubicecho/server-kit/graphql';
 import { HttpStatus } from '@mcp-skills/shared';
-import { DrizzleQueryError } from 'drizzle-orm/errors';
 import { GraphQLError } from 'graphql';
 import { ZodError, z } from 'zod';
-import { HttpError } from '../errors.ts';
+import { HttpError, loggableError } from '../errors.ts';
 
 /** The code each HTTP status becomes. A failed git fetch is one the caller fixes, by naming another source. */
 const CODES: Readonly<Record<number, ErrorCode>> = Object.freeze({
@@ -25,12 +24,8 @@ export function asGraphQLError(error: unknown): unknown {
     const issues = error.issues.map((issue) => `${issue.path.join('.') || '(input)'}: ${issue.message}`);
     return new GraphQLError(issues.join('; '), { extensions: { code: ErrorCode.BadUserInput } });
   }
-  if (error instanceof DrizzleQueryError) {
-    // Its message holds the query's values, which may be a skill's body or the token. Its cause is the driver's error.
-    return new Error('A database query failed', { cause: error.cause });
-  }
   if (error instanceof HttpError === false) {
-    return error;
+    return loggableError(error);
   }
   const code = CODES[error.status];
   if (code === undefined) {

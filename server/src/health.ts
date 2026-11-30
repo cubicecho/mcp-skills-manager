@@ -1,6 +1,7 @@
 import { sql } from 'drizzle-orm';
 import { HEALTH_TIMEOUT_MS } from './core/defaults.ts';
 import type { DB } from './db/database.ts';
+import { loggableError } from './errors.ts';
 import { SERVER_VERSION } from './version.ts';
 
 /** What /healthz answers. */
@@ -25,7 +26,7 @@ export async function checkHealth(db: Pick<DB, 'execute'>, timeoutMs = HEALTH_TI
     await Promise.race([db.execute(sql`select 1`), late]);
     return { ok: true, version: SERVER_VERSION };
   } catch (error) {
-    console.error('[db] not healthy:', error);
+    console.error('[db] not healthy:', loggableError(error));
     return { ok: false, version: SERVER_VERSION };
   } finally {
     clearTimeout(timer);

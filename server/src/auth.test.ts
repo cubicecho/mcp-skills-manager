@@ -1,6 +1,8 @@
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
+import { inspect } from 'node:util';
+import { sql } from 'drizzle-orm';
 import type express from 'express';
 import request from 'supertest';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -134,6 +136,29 @@ describe('bearer auth', () => {
     const output = JSON.stringify(written.flatMap((spy) => spy.mock.calls));
     expect(output).not.toContain(generated);
     expect(output).not.toContain('from-env');
+  });
+
+  it('logs no token when saving the settings fails', async () => {
+    const app = await startApp();
+    const token = (await storedToken()) ?? '';
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+    // Postgres refuses the row, quoting it, token and all.
+    await database.db.execute(sql`alter table settings add constraint ck_refused check (not lan_advertise)`);
+    try {
+      const authorization = `Bearer ${token}`;
+      const saved = request(app).patch('/api/settings').set('Authorization', authorization);
+      expect((await saved.send({ lanAdvertise: true })).status).toBe(500);
+      const query = 'mutation { updateSettings(input: { lanAdvertise: true }) { id } }';
+      await request(app).post('/graphql').set('Authorization', authorization).send({ query });
+    } finally {
+      await database.db.execute(sql`alter table settings drop constraint ck_refused`);
+    }
+    const output = log.mock.calls
+      .flat()
+      .map((value) => inspect(value, { depth: null }))
+      .join('\n');
+    expect(output).toContain('ck_refused');
+    expect(output).not.toContain(token);
   });
 
   it('keeps the first token when two servers generate one at once', async () => {
