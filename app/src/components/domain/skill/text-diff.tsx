@@ -23,7 +23,9 @@ export interface DiffLine {
  * @returns Every line of both, in order.
  */
 export function lineDiff(before: string, after: string): DiffLine[] {
-  return diffLines(`${before.trim()}\n`, `${after.trim()}\n`).flatMap((part) => {
+  // An empty text is no line, rather than one that is empty.
+  const [from, to] = [before, after].map((text) => (text.trim() === '' ? '' : `${text.trim()}\n`));
+  return diffLines(from ?? '', to ?? '').flatMap((part) => {
     const kind = part.added ? 'added' : part.removed ? 'removed' : 'same';
     const lines = part.value.replace(/\n$/, '').split('\n');
     return lines.map((text): DiffLine => ({ kind, text }));
