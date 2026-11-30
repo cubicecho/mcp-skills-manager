@@ -927,7 +927,7 @@ describe('two servers on one database', () => {
     await expect(other.renameSkill('mine', 'theirs')).rejects.toMatchObject(taken);
 
     await temp.store.reload();
-    expect(temp.store.getSkill('theirs')).toMatchObject({ description: 'theirs', body: 'kept' });
+    expect(temp.store.getSkill('theirs')).toMatchObject({ description: 'theirs', body: '\nkept\n' });
     await other.close();
   });
 
