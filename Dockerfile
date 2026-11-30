@@ -42,7 +42,8 @@ COPY shared/package.json ./shared/
 COPY server/package.json ./server/
 COPY app/package.json ./app/
 
-RUN npm ci --omit=dev && npm cache clean --force
+# Optional ones too: vitest and vite are optional peers of @cubicecho/server-kit.
+RUN npm ci --omit=dev --omit=optional && npm cache clean --force
 
 # NOTE: @mcp-skills/shared is a source-only TS package — its package.json
 # exports point at ./src/index.ts, and server's tsc build compiles only

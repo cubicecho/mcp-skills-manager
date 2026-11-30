@@ -281,7 +281,7 @@ async function requireReadable(file: string): Promise<void> {
     const user = process.getuid?.();
     throw new Error(
       `[db] Cannot read ${file}${user === undefined ? '' : ` as user ${user}`}, so nothing was imported. Give the data ` +
-        `dir to the server's user and start again${user === undefined ? '' : `: chown -R ${user}:${process.getgid?.() ?? user} <data dir>`}.`,
+        `dir to the server's user and start again${user === undefined ? '' : `: chown -R ${user}:${process.getgid?.() ?? user} <data dir>`}`,
       { cause },
     );
   }
