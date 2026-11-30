@@ -22,7 +22,7 @@ COPY . .
 RUN npm run build
 
 # ── Stage 2: runtime ──────────────────────────────────────────────────────────
-# The server reads flat files from /data and serves markdown; it installs nothing
+# The server reads skills from /data and serves markdown; it installs nothing
 # at runtime. The one child process it spawns is `git`, to sync a skill linked to
 # a folder in a git repo — so the slim node image gets git, CA certificates for
 # https remotes and an ssh client for SSH ones.
@@ -54,11 +54,13 @@ RUN npm ci --omit=dev && npm cache clean --force
 COPY shared ./shared
 
 COPY --from=builder /app/server/dist ./server/dist
+# The migrations, applied on boot.
+COPY server/drizzle ./server/drizzle
 COPY --from=builder /app/app/dist ./app/dist
 
 ENV NODE_ENV=production
-# Skills, workspaces, and settings all live under /data — mount a volume here to
-# persist them (and to hand-edit skill markdown on the host).
+# Skills live under /data — mount a volume here to persist them. Everything else is
+# in the Postgres that DATABASE_URL names.
 ENV DATA_DIR=/data
 
 RUN mkdir -p /data

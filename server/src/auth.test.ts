@@ -1,4 +1,4 @@
-import { mkdtemp, readFile, rm, stat } from 'node:fs/promises';
+import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import type express from 'express';
@@ -6,9 +6,13 @@ import request from 'supertest';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { buildApp } from './app.ts';
 import { createAuthMiddleware, resolveAuth } from './auth.ts';
+import { claimAuthToken, readSettings } from './config/records.ts';
 import { ConfigStore } from './config/store.ts';
+import { settings } from './db/tables/settings.ts';
+import { useTestDb } from './test/test-db.ts';
 
 describe('bearer auth', () => {
+  const database = useTestDb();
   let dir: string;
   let store: ConfigStore;
 
@@ -17,18 +21,17 @@ describe('bearer auth', () => {
    * @returns The app, ready for supertest.
    */
   async function startApp(): Promise<express.Express> {
-    store = new ConfigStore(dir);
+    store = new ConfigStore({ db: database.db, dataDir: dir });
     await store.init();
     return buildApp({ store, port: 4321, appDistDir: path.join(dir, 'no-app') });
   }
 
   /**
-   * Reads the token persisted in settings.json.
+   * Reads the stored token.
    * @returns The token, or null when none is stored.
    */
   async function storedToken(): Promise<string | null> {
-    const raw = await readFile(path.join(dir, 'config/settings.json'), 'utf8');
-    return (JSON.parse(raw) as { authToken: string | null }).authToken;
+    return (await readSettings(database.db))?.authToken ?? null;
   }
 
   beforeEach(async () => {
@@ -68,7 +71,7 @@ describe('bearer auth', () => {
     expect(await storedToken()).toBeNull();
   });
 
-  it('takes the token from MCP_SKILLS_TOKEN over the one in settings.json', async () => {
+  it('takes the token from MCP_SKILLS_TOKEN over the stored one', async () => {
     await startApp();
     const fromSettings = store.getSettings().authToken ?? '';
     await store.close();
@@ -95,13 +98,13 @@ describe('bearer auth', () => {
   });
 
   it('names where the token in force comes from', () => {
-    const settings = { authEnabled: true, authToken: 'stored' };
-    expect(resolveAuth(settings, { MCP_SKILLS_TOKEN: 'env' })).toEqual({
+    const stored = { authEnabled: true, authToken: 'stored' };
+    expect(resolveAuth(stored, { MCP_SKILLS_TOKEN: 'env' })).toEqual({
       enabled: true,
       token: 'env',
       tokenSource: 'env',
     });
-    expect(resolveAuth(settings, { SECURE_LOCAL_NET: 'yes' }).enabled).toBe(false);
+    expect(resolveAuth(stored, { SECURE_LOCAL_NET: 'yes' }).enabled).toBe(false);
     expect(resolveAuth({ authEnabled: true, authToken: null }, {})).toEqual({
       enabled: true,
       token: null,
@@ -119,10 +122,26 @@ describe('bearer auth', () => {
     expect(store.getSettings().authToken).toBe(first);
   });
 
-  it('writes settings.json readable by its owner only', async () => {
+  it('logs no token, generated or set', async () => {
+    const written = (['log', 'warn', 'error'] as const).map((level) =>
+      vi.spyOn(console, level).mockImplementation(() => {}),
+    );
     await startApp();
-    const { mode } = await stat(path.join(dir, 'config/settings.json'));
-    expect(mode & 0o777).toBe(0o600);
+    const generated = await storedToken();
+    await store.close();
+    vi.stubEnv('MCP_SKILLS_TOKEN', 'from-env');
+    await startApp();
+    const output = JSON.stringify(written.flatMap((spy) => spy.mock.calls));
+    expect(output).not.toContain(generated);
+    expect(output).not.toContain('from-env');
+  });
+
+  it('keeps the first token when two servers generate one at once', async () => {
+    await startApp();
+    await database.db.update(settings).set({ authToken: null });
+    const tokens = await Promise.all([claimAuthToken(database.db, 'one'), claimAuthToken(database.db, 'two')]);
+    expect(tokens).toEqual(['one', 'one']);
+    expect(await storedToken()).toBe('one');
   });
 
   it('refuses every request when auth is on and there is no token to match', async () => {

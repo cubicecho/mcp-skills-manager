@@ -30,12 +30,15 @@ import { type FSWatcher, watch } from 'chokidar';
 import { zipSync } from 'fflate';
 import { resolveAuth } from '../auth.ts';
 import { AUTH_TOKEN_BYTES, WATCH_DEBOUNCE_MS } from '../core/defaults.ts';
+import type { DB } from '../db/database.ts';
 import { errorMessage, HttpError } from '../errors.ts';
 import { localFlags, parseMarkdown, serializeMarkdown } from '../skills/markdown.ts';
 import { byName, ORDER_LOCALE } from '../skills/skill-name.ts';
 import { fetchGitFolder, type SkillSourceFetcher } from '../sources/git-fetch.ts';
 import { SkillSync, type StagedSource, type SyncTarget } from '../sources/skill-sync.ts';
-import { parseJsonFile, writeBufferAtomic, writeJsonAtomic, writeTextAtomic } from './atomic-file.ts';
+import { writeBufferAtomic, writeTextAtomic } from './atomic-file.ts';
+import { importFiles } from './import-files.ts';
+import * as records from './records.ts';
 import { isBinary, pruneEmptyDirs, safeRelPath, toPosix, walkEntries } from './skill-files.ts';
 import { dirSkillPath, fileSkillPath, isMarkdownFile, SKILL_FILE, skillFolder, skillPath } from './skill-layout.ts';
 import { STARTER_SKILL, STARTER_WORKSPACE } from './starter-skill.ts';
@@ -51,8 +54,12 @@ export interface ConfigState {
   workspaces: WorkspaceConfig[];
 }
 
-/** Collaborators a store can be built with; the defaults are what production uses. */
+/** What a store is built with. */
 export interface ConfigStoreOptions {
+  /** The migrated database. */
+  db: DB;
+  /** Root directory holding `skills/` and the `.sync` staging area. */
+  dataDir: string;
   /**
    * Fetches a linked skill's folder from its git source.
    *
@@ -110,22 +117,21 @@ function declaringName(content: Buffer, name: string): Buffer {
 }
 
 /**
- * Owns the flat, hand-editable state under DATA_DIR and keeps a copy of it in memory.
+ * Owns the server's state and keeps a copy of it in memory: settings, workspaces and usage in the database, and skills
+ * under DATA_DIR.
  *
  * @remarks
- * The state is config/settings.json, config/workspaces/<slug>.json, and skills/<name>.md or
- * skills/<name>/SKILL.md (Markdown with YAML frontmatter). File writes are atomic: a temp file, then a rename.
- * Once watching, it emits `change` with the new state after a debounced reload of either tree.
+ * A skill is skills/<name>.md or skills/<name>/SKILL.md (Markdown with YAML frontmatter). File writes are atomic: a
+ * temp file, then a rename. Once watching, it emits `change` with the new state after a debounced reload, when a
+ * skill's files, the settings or a workspace changed.
  */
 export class ConfigStore extends EventEmitter<{ change: [ConfigState] }> {
-  /** `<dataDir>/config`, holding settings.json and the workspaces dir. */
-  private readonly configDir: string;
-  /** `<configDir>/workspaces`, one `<slug>.json` per workspace. */
-  private readonly workspacesDir: string;
+  /** The database. */
+  private readonly db: DB;
+  /** Root directory. */
+  private readonly dataDir: string;
   /** `<dataDir>/skills`, holding every skill's file or folder. */
   private readonly skillsDir: string;
-  /** Absolute path to settings.json. */
-  private readonly settingsFile: string;
   /**
    * `<dataDir>/.sync`, where a folder is built before it goes live and parked on its way out.
    *
@@ -140,50 +146,47 @@ export class ConfigStore extends EventEmitter<{ change: [ConfigState] }> {
   private skills = new Map<string, Skill>();
   /** Workspaces keyed by slug. */
   private workspaces = new Map<string, WorkspaceConfig>();
-  /** The file name each loaded workspace was read from, keyed by slug; it need not be `<slug>.json`. */
-  private workspaceFileNames = new Map<string, string>();
+  /** The last database access queued; each waits for the one before, so writes land in the order they were made. */
+  private queue: Promise<unknown> = Promise.resolve();
+  /** Counts changes to the settings and workspaces, so a reload can tell its read is out of date. */
+  private changes = 0;
   /** The file watcher; null until `startWatching` and again after `close`. */
   private watcher: FSWatcher | null = null;
   /** The reload waiting on a burst of watch events to end; null when none is waiting. */
   private watchDebounce: NodeJS.Timeout | null = null;
-  /** Usage stats, authoritative in memory once loaded; flushed to usage.json (unwatched) after each record. */
+  /** Usage stats, authoritative in memory once loaded; flushed to the database after each record. */
   private readonly usage: UsageTracker;
-  /** Absolute path to usage.json, at the dataDir root and outside the watched dirs so a write triggers no reload. */
-  private readonly usageFile: string;
   /** Fetches linked skills from git and swaps them in; it stages under `.sync`, outside the watched dirs. */
   private readonly sync: SkillSync;
 
   /**
-   * Sets up the paths and collaborators; nothing is read from disk until `init`.
+   * Sets up the paths and collaborators; nothing is read until `init`.
    *
-   * @param dataDir - Root directory holding `config/`, `skills/`, usage.json and the `.sync` staging area.
-   * @param [options] - Collaborators to swap in, such as a fake `fetchSource` in tests.
+   * @param options - The database, the data dir, and collaborators to swap in, such as a fake `fetchSource` in tests.
    */
-  constructor(dataDir: string, options: ConfigStoreOptions = {}) {
+  constructor(options: ConfigStoreOptions) {
     super();
     // Each live stateful-HTTP MCP session holds a `change` listener until it disconnects, so the count
     // tracks concurrent clients and is no leak signal: turn the 10-listener warning off.
     this.setMaxListeners(0);
-    this.configDir = path.join(dataDir, 'config');
-    this.workspacesDir = path.join(this.configDir, 'workspaces');
-    this.skillsDir = path.join(dataDir, 'skills');
-    this.settingsFile = path.join(this.configDir, 'settings.json');
-    this.usageFile = path.join(dataDir, 'usage.json');
-    this.usage = new UsageTracker(this.usageFile);
-    this.stagingDir = path.join(dataDir, '.sync');
+    this.db = options.db;
+    this.dataDir = options.dataDir;
+    this.skillsDir = path.join(options.dataDir, 'skills');
+    this.usage = new UsageTracker(options.db);
+    this.stagingDir = path.join(options.dataDir, '.sync');
     this.sync = new SkillSync(
       { skillsDir: this.skillsDir, syncDir: this.stagingDir },
       options.fetchSource ?? fetchGitFolder,
     );
   }
 
-  /** Creates the directories, loads everything, then seeds the defaults when the store is empty. */
+  /** Imports an older version's files, loads everything, then seeds the defaults when the store is empty. */
   async init(): Promise<void> {
-    await mkdir(this.workspacesDir, { recursive: true });
     await mkdir(this.skillsDir, { recursive: true });
+    await importFiles(this.db, this.dataDir);
     await this.loadAll();
-    // Usage lives outside the watched dirs and stays authoritative in memory, so it is loaded
-    // once here rather than in loadAll() (which reruns on every disk-change reload).
+    // Usage stays authoritative in memory, so it is loaded once here rather than in loadAll() (which reruns on every
+    // reload).
     await this.usage.load();
     await this.seedDefaults();
   }
@@ -205,7 +208,7 @@ export class ConfigStore extends EventEmitter<{ change: [ConfigState] }> {
   }
 
   /**
-   * Re-reads settings, skills and workspaces from disk.
+   * Re-reads settings and workspaces from the database, and skills from disk.
    *
    * @returns The new snapshot.
    */
@@ -215,7 +218,8 @@ export class ConfigStore extends EventEmitter<{ change: [ConfigState] }> {
   }
 
   /**
-   * Watches the config and skills dirs: a burst of changes reloads the store, then emits `change`.
+   * Starts emitting `change`: a burst of changes to the skills dir, the settings or the workspaces reloads the store,
+   * then emits it.
    *
    * @remarks
    * The watch has no depth limit, since a skill lists its files however deep they are.
@@ -224,23 +228,42 @@ export class ConfigStore extends EventEmitter<{ change: [ConfigState] }> {
     if (this.watcher) {
       return;
     }
-    this.watcher = watch([this.configDir, this.skillsDir], { ignoreInitial: true });
-    this.watcher.on('all', () => {
-      if (this.watchDebounce) {
-        clearTimeout(this.watchDebounce);
-      }
-      this.watchDebounce = setTimeout(() => {
-        this.watchDebounce = null;
-        this.reload()
-          .then((state) => this.emit('change', state))
-          .catch((err: unknown) => {
-            console.error(`Reload after file change failed: ${errorMessage(err)}`);
-          });
-      }, WATCH_DEBOUNCE_MS);
-    });
+    this.watcher = watch(this.skillsDir, { ignoreInitial: true });
+    this.watcher.on('all', () => this.scheduleChange());
   }
 
-  /** Drops a pending reload, flushes pending usage counts and stops the watcher; call on shutdown. */
+  /** Reloads and emits `change` once things have been quiet for `WATCH_DEBOUNCE_MS`; does nothing unless watching. */
+  private scheduleChange(): void {
+    if (this.watcher === null) {
+      return;
+    }
+    if (this.watchDebounce) {
+      clearTimeout(this.watchDebounce);
+    }
+    this.watchDebounce = setTimeout(() => {
+      this.watchDebounce = null;
+      this.reload()
+        .then((state) => this.emit('change', state))
+        .catch((err: unknown) => {
+          console.error(`Reload after a change failed: ${errorMessage(err)}`);
+        });
+    }, WATCH_DEBOUNCE_MS);
+  }
+
+  /**
+   * Runs a database access after those queued before it.
+   *
+   * @typeParam T - What it resolves to.
+   * @param access - The access.
+   * @returns What it resolved to.
+   */
+  private enqueue<T>(access: () => Promise<T>): Promise<T> {
+    const result = this.queue.then(access);
+    this.queue = result.catch(() => {});
+    return result;
+  }
+
+  /** Drops a pending reload, flushes pending usage, stops the watcher and waits for owed writes; call on shutdown. */
   async close(): Promise<void> {
     if (this.watchDebounce) {
       clearTimeout(this.watchDebounce);
@@ -248,10 +271,10 @@ export class ConfigStore extends EventEmitter<{ change: [ConfigState] }> {
     }
     // Flush any pending usage write so counts survive a graceful shutdown.
     await this.usage.close();
-    if (this.watcher) {
-      await this.watcher.close();
-      this.watcher = null;
-    }
+    const watcher = this.watcher;
+    this.watcher = null;
+    await watcher?.close();
+    await this.queue;
   }
 
   /**
@@ -270,23 +293,27 @@ export class ConfigStore extends EventEmitter<{ change: [ConfigState] }> {
   /**
    * Reads the settings as stored, auth token included.
    *
-   * @returns The in-memory settings.json contents.
+   * @returns The settings in memory.
    */
   getSettings(): SettingsFile {
     return this.settings;
   }
 
   /**
-   * Merges a partial update into the settings, writes settings.json and applies it in memory.
+   * Merges a partial update into the settings, stores it and applies it in memory.
    *
    * @param patch - The keys to change; the merged result is validated before anything is written.
    * @returns The settings now in force.
    */
   async updateSettings(patch: Partial<SettingsFile>): Promise<SettingsFile> {
-    const next = settingsFileSchema.parse({ ...this.settings, ...patch });
-    await writeJsonAtomic(this.settingsFile, next);
-    this.settings = next;
-    return next;
+    return this.enqueue(async () => {
+      const next = records.storedSettings(settingsFileSchema.parse({ ...this.settings, ...patch }));
+      await records.updateSettings(this.db, next);
+      this.settings = next;
+      this.changes += 1;
+      this.scheduleChange();
+      return next;
+    });
   }
 
   /**
@@ -410,7 +437,7 @@ export class ConfigStore extends EventEmitter<{ change: [ConfigState] }> {
    * @param name - Skill slug.
    *
    * @remarks
-   * The write to usage.json is delayed and best-effort, so it never blocks or fails a load.
+   * The write to the database is delayed and best-effort, so it never blocks or fails a load.
    */
   recordSkillUse(name: string): void {
     this.usage.record(name);
@@ -1059,7 +1086,7 @@ export class ConfigStore extends EventEmitter<{ change: [ConfigState] }> {
   }
 
   /**
-   * Creates or replaces a workspace and writes its config file.
+   * Creates or replaces a workspace.
    *
    * @param config - Workspace to store, keyed by its slug.
    * @returns The stored workspace, with members that no longer exist dropped.
@@ -1067,23 +1094,64 @@ export class ConfigStore extends EventEmitter<{ change: [ConfigState] }> {
   async saveWorkspace(config: WorkspaceConfig): Promise<WorkspaceConfig> {
     const parsed = workspaceConfigSchema.parse(config);
     // A workspace only lists live skills: silently drop any member that no longer exists.
-    const pruned: WorkspaceConfig = { ...parsed, skills: parsed.skills.filter((name) => this.skills.has(name)) };
-    this.workspaces.set(pruned.slug, pruned);
-    await writeJsonAtomic(this.workspaceFile(pruned.slug), pruned);
+    const live = parsed.skills.filter((name) => this.skills.has(name));
+    const pruned = records.storedWorkspace({ ...parsed, skills: live });
+    await this.changeWorkspace(pruned.slug, pruned, () =>
+      this.db.transaction((tx) => records.upsertWorkspace(tx, pruned)),
+    );
     return pruned;
   }
 
   /**
-   * Removes a workspace and its config file.
+   * Removes a workspace.
    *
    * @param slug - Workspace slug.
    * @throws HttpError 404 when no workspace has the slug.
    */
   async deleteWorkspace(slug: string): Promise<void> {
     this.requireWorkspace(slug);
-    this.workspaces.delete(slug);
-    await rm(this.workspaceFile(slug), { force: true });
-    this.workspaceFileNames.delete(slug);
+    await this.changeWorkspace(slug, undefined, () => records.deleteWorkspace(this.db, slug));
+  }
+
+  /**
+   * Applies a workspace change in memory at once, so the next one builds on it, then stores it.
+   *
+   * @param slug - The workspace's slug.
+   * @param next - The workspace; undefined removes it.
+   * @param write - Stores it.
+   * @returns Nothing once stored. A refused write puts back what was there, unless it has changed again.
+   */
+  private async changeWorkspace(
+    slug: string,
+    next: WorkspaceConfig | undefined,
+    write: () => Promise<void>,
+  ): Promise<void> {
+    const previous = this.workspaces.get(slug);
+    this.setWorkspace(slug, next);
+    try {
+      await this.enqueue(write);
+    } catch (error) {
+      if (this.workspaces.get(slug) === next) {
+        this.setWorkspace(slug, previous);
+      }
+      throw error;
+    }
+    this.scheduleChange();
+  }
+
+  /**
+   * Sets or removes a workspace in memory.
+   *
+   * @param slug - The workspace's slug.
+   * @param config - The workspace; undefined removes it.
+   */
+  private setWorkspace(slug: string, config: WorkspaceConfig | undefined): void {
+    this.changes += 1;
+    if (config === undefined) {
+      this.workspaces.delete(slug);
+    } else {
+      this.workspaces.set(slug, config);
+    }
   }
 
   /**
@@ -1109,16 +1177,6 @@ export class ConfigStore extends EventEmitter<{ change: [ConfigState] }> {
   knownWorkspaces(): string {
     const slugs = this.getWorkspaces().map((workspace) => workspace.slug);
     return slugs.length > 0 ? `the workspaces are ${slugs.join(', ')}` : 'there are no workspaces yet';
-  }
-
-  /**
-   * Builds the path of a workspace's config file.
-   *
-   * @param slug - Workspace slug.
-   * @returns Absolute path of the file the workspace was loaded from, or of `<slug>.json` for a new one.
-   */
-  private workspaceFile(slug: string): string {
-    return path.join(this.workspacesDir, this.workspaceFileNames.get(slug) ?? `${slug}.json`);
   }
 
   /**
@@ -1172,41 +1230,36 @@ export class ConfigStore extends EventEmitter<{ change: [ConfigState] }> {
     return dirSkillPath(skillFolder(skill));
   }
 
-  /** Replaces the in-memory settings, skills and workspaces with what is on disk. */
+  /** Replaces the in-memory settings, skills and workspaces with what is stored. */
   private async loadAll(): Promise<void> {
-    this.settings = await this.loadSettings();
+    const startedAt = this.changes;
+    await this.enqueue(() => this.loadRecords(startedAt));
     this.skills = await this.loadSkills();
-    this.workspaces = await this.loadWorkspaces();
   }
 
   /**
-   * Reads settings.json, using the schema defaults when the file is missing.
+   * Replaces the in-memory settings and workspaces with the database's, generating an auth token when auth is
+   * enforced and none is configured.
    *
-   * @returns The settings, holding a newly generated auth token when auth is enforced and no token is configured.
+   * @param startedAt - How many changes there had been when the load was asked for.
    *
    * @remarks
-   * A generated token is logged. The file is written when a token was generated or the file was missing.
+   * A change made since is newer than what it read, so it keeps what is in memory then. A token is never logged:
+   * `mcp-skills token` shows a generated one.
    */
-  private async loadSettings(): Promise<SettingsFile> {
-    const file = this.settingsFile;
-    const isOnDisk = existsSync(file);
-    const loaded = isOnDisk
-      ? await parseJsonFile(file, settingsFileSchema.parse.bind(settingsFileSchema))
-      : settingsFileSchema.parse({});
+  private async loadRecords(startedAt: number): Promise<void> {
+    const loaded = (await records.readSettings(this.db)) ?? settingsFileSchema.parse({});
+    const workspaces = await records.readWorkspaces(this.db);
     const auth = resolveAuth(loaded);
     const needsGeneratedToken = auth.enabled && auth.token === null;
     const settings = needsGeneratedToken
-      ? { ...loaded, authToken: randomBytes(AUTH_TOKEN_BYTES).toString('hex') }
+      ? { ...loaded, authToken: await records.claimAuthToken(this.db, randomBytes(AUTH_TOKEN_BYTES).toString('hex')) }
       : loaded;
-    if (needsGeneratedToken) {
-      console.log(`Generated auth token (persisted to ${file}):\n  ${settings.authToken}`);
+    if (this.changes !== startedAt) {
+      return;
     }
-    const needsWrite = needsGeneratedToken || isOnDisk === false;
-    if (needsWrite) {
-      await mkdir(this.configDir, { recursive: true });
-      await writeJsonAtomic(file, settings);
-    }
-    return settings;
+    this.settings = settings;
+    this.workspaces = new Map(workspaces.map((workspace) => [workspace.slug, workspace]));
   }
 
   /**
@@ -1311,43 +1364,5 @@ export class ConfigStore extends EventEmitter<{ change: [ConfigState] }> {
       }
     }
     return out.sort((a, b) => a.path.localeCompare(b.path, ORDER_LOCALE));
-  }
-
-  /**
-   * Loads every `*.json` workspace config in the workspaces dir.
-   *
-   * @returns The workspaces, keyed by slug.
-   *
-   * @remarks
-   * An invalid file is logged and skipped. A config whose slug differs from its file name is kept, with a
-   * warning, and its file name is remembered so that saving and deleting it reach that file. When two files
-   * declare one slug the first by file name is kept and the other is skipped with a warning.
-   */
-  private async loadWorkspaces(): Promise<Map<string, WorkspaceConfig>> {
-    const workspaces = new Map<string, WorkspaceConfig>();
-    this.workspaceFileNames = new Map();
-    if (!existsSync(this.workspacesDir)) {
-      return workspaces;
-    }
-    const files = (await readdir(this.workspacesDir)).filter((f) => f.endsWith('.json'));
-    for (const file of files.sort()) {
-      const fullPath = path.join(this.workspacesDir, file);
-      try {
-        const config = await parseJsonFile(fullPath, workspaceConfigSchema.parse.bind(workspaceConfigSchema));
-        if (`${config.slug}.json` !== file) {
-          console.warn(`Workspace config ${fullPath} has slug "${config.slug}" that does not match its filename`);
-        }
-        const earlier = this.workspaceFileNames.get(config.slug);
-        if (earlier !== undefined) {
-          console.warn(`Ignoring workspace config ${fullPath}: ${earlier} already declares the slug "${config.slug}"`);
-          continue;
-        }
-        workspaces.set(config.slug, config);
-        this.workspaceFileNames.set(config.slug, file);
-      } catch (err) {
-        console.error(`Ignoring invalid workspace config ${fullPath}: ${errorMessage(err)}`);
-      }
-    }
-    return workspaces;
   }
 }

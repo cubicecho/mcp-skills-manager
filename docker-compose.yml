@@ -2,20 +2,27 @@ services:
   mcp-skills-manager:
     build: .
     image: mcp-skills-manager
+    depends_on:
+      postgres: { condition: service_healthy }
     ports:
       - '3000:3000'
     # To advertise on the LAN over mDNS (Settings → Network discovery), multicast
     # has to reach the host's network, which the default bridge network drops.
     # Replace `ports` with:
     # network_mode: host
+    # (and reach Postgres on a published port, since host networking leaves the
+    # compose network).
     volumes:
-      # Skills, workspaces, and settings — hand-editable on the host; edits are
-      # picked up automatically (or force a re-read with POST /api/reload).
+      # Skills. Settings, workspaces and usage are in Postgres: those an older
+      # version kept here are imported on the first start, and kept as *.imported.
       - ./data:/data
     environment:
+      # Required: the server refuses to start without it.
+      DATABASE_URL: postgres://mcp_skills:${POSTGRES_PASSWORD:-mcp_skills}@postgres:5432/mcp_skills
       # Set a bearer token, OR set SECURE_LOCAL_NET=true to disable auth on a
-      # trusted local network. If neither is set, a token is generated into
-      # data/config/settings.json on first run and printed to the logs.
+      # trusted local network. If neither is set, a token is generated on
+      # the first start and kept in the database. To see it:
+      # docker compose exec mcp-skills-manager node server/dist/token.js
       MCP_SKILLS_TOKEN: ${MCP_SKILLS_TOKEN:-}
       SECURE_LOCAL_NET: ${SECURE_LOCAL_NET:-}
     restart: unless-stopped
@@ -32,3 +39,19 @@ services:
       timeout: 5s
       start_period: 15s
       retries: 3
+  postgres:
+    image: postgres:18-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: mcp_skills
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-mcp_skills}
+      POSTGRES_DB: mcp_skills
+    # No `ports`: the database is for the server beside it.
+    volumes: [mcp_skills_pgdata:/var/lib/postgresql]
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U mcp_skills -d mcp_skills']
+      interval: 5s
+      timeout: 5s
+      retries: 10
+volumes:
+  mcp_skills_pgdata:

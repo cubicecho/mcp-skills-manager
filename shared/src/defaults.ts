@@ -26,5 +26,5 @@ export const LENGTH_LIMITS: Readonly<LengthLimits> = Object.freeze({
 /** Most files one skill may hold when it is uploaded or fetched from a git source. */
 export const MAX_SKILL_FILES = 500;
 
-/** The port the server listens on when neither settings.json nor `PORT` names one. */
+/** The port the server listens on when neither the settings nor `PORT` names one. */
 export const DEFAULT_PORT = 3000;

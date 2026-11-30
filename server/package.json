@@ -4,26 +4,34 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "DATA_DIR=../data PORT=3001 node --env-file-if-exists=../.env --watch src/index.ts",
+    "dev": "PORT=3001 node --env-file-if-exists=../.env --watch src/cli.ts serve --data-dir ../data",
+    "token": "node --env-file-if-exists=../.env src/cli.ts token --data-dir ../data",
     "build": "tsc -p tsconfig.json",
-    "test": "vitest run"
+    "test": "vitest run",
+    "db:generate": "drizzle-kit generate",
+    "db:migrate": "drizzle-kit migrate"
   },
   "dependencies": {
-    "@cubicecho/mcp-daemon": "^0.1.0",
+    "@cubicecho/mcp-daemon": "^0.1.1",
     "@cubicecho/mcp-discovery": "^0.5.0",
+    "@electric-sql/pglite": "0.5.17",
     "@mcp-skills/shared": "*",
     "@modelcontextprotocol/sdk": "^1.0.0",
     "bonjour-service": "^1.4.4",
     "chokidar": "^4.0.0",
+    "drizzle-orm": "1.0.0-rc.5",
     "express": "^5.0.0",
     "fflate": "^0.8.3",
     "minisearch": "^7.2.0",
+    "pg": "^8.23.1",
     "yaml": "^2.6.0",
     "zod": "^4.6.5"
   },
   "devDependencies": {
     "@types/express": "^5.0.0",
+    "@types/pg": "^8.23.1",
     "@types/supertest": "^6.0.0",
+    "drizzle-kit": "1.0.0-rc.5",
     "supertest": "^7.0.0"
   }
 }

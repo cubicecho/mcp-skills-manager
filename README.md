@@ -38,7 +38,7 @@ tools (`create_skill`, `update_skill`, `edit_skill`, `rename_skill`,
 own skills. `edit_skill` swaps exact passages of a skill's body or of one of its
 supporting files, so a small change does not resend the whole text. These are
 gated on a setting (on by default), and `disabledAuthoringTools` in
-`settings.json` leaves named tools out while the rest stay. To protect an individual skill, mark it
+the settings leaves named tools out while the rest stay. To protect an individual skill, mark it
 **read-only** (the toggle in the skill editor, or `readonly: true` in its
 frontmatter): agents can still load it, but every authoring tool refuses to
 edit, rename or delete it — or, for a directory skill, anything in its folder.
@@ -69,7 +69,8 @@ clients.
 - 🔌 **HTTP and stdio** transports
 - 📡 **Live resource updates** — subscribers are notified when skills change on
   disk (always over stdio; over HTTP with `httpLiveUpdates`)
-- 🗃️ **Flat-file config** — hand-editable on disk, watched and hot-reloaded
+- 🗃️ **Postgres or nothing to install** — the server keeps settings, workspaces and usage in Postgres; the
+  `mcp-skills` command keeps them in a local database of its own
 - 🔐 **Bearer-token auth** guarding the API and MCP endpoints
 
 ## Quick start
@@ -79,22 +80,25 @@ npm install
 npm run dev          # server on :3001, web UI on :3000 (proxies to the server)
 ```
 
-Open http://localhost:3000. On first run a bearer token is generated into
-`data/config/settings.json` and printed to the server logs; paste it into the
-web UI when prompted.
+Open http://localhost:3000. On the first start a bearer token is generated:
+`npm run dev:token` shows it. Paste it into the web UI when prompted. Development
+uses a local database in `data/pg`, so it needs no Postgres.
 
 ### Production
 
 ```bash
 npm run build        # shared → server → app
-npm run start        # HTTP server on :3000, also serving the built web UI
+npm run start        # HTTP server on :3000, also serving the built web UI; DATABASE_URL names its Postgres
 ```
 
 Or with Docker:
 
 ```bash
-docker compose up --build      # mounts ./data at /data, serves on :3000
+docker compose up --build      # the server on :3000 with ./data at /data, and its Postgres
 ```
+
+The server needs **Postgres 18 or later** and refuses to start without
+`DATABASE_URL`. See [Upgrading to the database](#upgrading-to-the-database).
 
 ## Connecting an agent
 
@@ -273,7 +277,7 @@ source:
 
 ## Workspaces
 
-A workspace is a JSON file at `DATA_DIR/config/workspaces/<slug>.json`:
+A workspace is a named list of skills:
 
 ```json
 {
@@ -288,19 +292,21 @@ A workspace is a JSON file at `DATA_DIR/config/workspaces/<slug>.json`:
 It is served at `/mcp/w/backend` (HTTP) and via `--workspace backend` (stdio).
 Disabled workspaces return 404. An optional `skillToolMode` (`per-skill` or
 `loader`) overrides the global default for this workspace only. Manage workspaces
-from the **Workspaces** page in the web UI, or edit the files directly — changes
-are picked up automatically.
+from the **Workspaces** page in the web UI or over the API.
 
 ## Configuration
 
-Everything lives under `DATA_DIR` (default `./data`):
+Settings, workspaces and usage counts are in the database:
+
+| How it runs | Database |
+| --- | --- |
+| The server (`npm start`, Docker) | the Postgres 18 or later that `DATABASE_URL` names |
+| The `mcp-skills` command, in every mode | its own, in `DATA_DIR/pg` (PGlite, nothing to install) |
+
+Skills are under `DATA_DIR`:
 
 ```
 data/
-├── config/
-│   ├── settings.json          # port, auth token, auth/authoring toggles, tool mode, httpLiveUpdates, lanAdvertise
-│   └── workspaces/
-│       └── <slug>.json        # one file per workspace
 └── skills/
     ├── <name>.md              # flat-file skill
     └── <name>/                # directory-format skill
@@ -308,21 +314,44 @@ data/
         └── <supporting files>
 ```
 
-Edits on disk are watched (debounced) and hot-reloaded; you can also force a
+Edits to skills are watched (debounced) and hot-reloaded; you can also force a
 re-read with the **Reload** button on the Settings page or `POST /api/reload`.
 
 ### Environment variables
 
 | Variable | Default | Description |
 | --- | --- | --- |
-| `DATA_DIR` | `./data` | Root directory for skills and config |
-| `PORT` | `3000` (or `settings.json`) | HTTP listen port |
-| `MCP_SKILLS_TOKEN` | — | Bearer token; overrides the one in `settings.json` |
+| `DATABASE_URL` | — | Required by the server: a `postgres://` URL. The `mcp-skills` command ignores it |
+| `DB_CONNECT_TIMEOUT_MS` | `60000` | How long the server waits for Postgres when it starts |
+| `DATA_DIR` | `./data` for the server; `$XDG_DATA_HOME/mcp-skills-manager`, else `~/.local/share/mcp-skills-manager`, for the `mcp-skills` command | Root directory for skills, and the command's database |
+| `PORT` | `3000` | HTTP listen port |
+| `MCP_SKILLS_TOKEN` | — | Bearer token; overrides the generated one |
 | `SECURE_LOCAL_NET` | `false` | Set `true` to disable auth entirely (trusted networks only) |
 | `HTTP_KEEP_ALIVE_TIMEOUT_MS` | `75000` | How long an idle client connection stays open (Node's own default is 5 s). Keep it above the idle timeout of any reverse proxy in front; `0` never closes one |
 
 If no token is configured and `SECURE_LOCAL_NET` is not set, a random token is
-generated into `settings.json` on first run and logged.
+generated on the first start and kept in the database. No token is ever logged. To see a generated one:
+
+```bash
+docker compose exec mcp-skills-manager node server/dist/token.js   # the server
+mcp-skills token                                                   # the mcp-skills command (--data-dir as usual)
+```
+
+### Upgrading to the database
+
+Earlier versions kept settings, workspaces and usage as files under `DATA_DIR`. The first start on an empty database
+imports `config/settings.json`, `config/workspaces/*.json` and `usage.json`, all or nothing, and renames each to
+`*.imported`. Skills are not touched, and clients keep the same token.
+
+- **The files are no longer read.** Editing `settings.json` or a workspace file by hand does nothing after the import;
+  the server warns of any it finds. Use the web UI or the API, and `PORT`, `MCP_SKILLS_TOKEN` or `SECURE_LOCAL_NET` for
+  what they do not offer. Keys the server does not know are dropped (the `*.imported` file still has them).
+- **An invalid workspace file** is skipped with a logged line and left where it is. An invalid `settings.json` stops
+  the start, with nothing imported.
+- **The `mcp-skills` command's default data dir moved** from `./data`, which depended on where it was started, to one
+  per user. It warns when it finds an old `./data`; pass `--data-dir ./data` to keep using it.
+- **Going back** to an earlier version: restore the `*.imported` names. Changes made since are only in the database.
+- **A database a newer version has migrated is refused**, with nothing changed.
 
 ### Network discovery
 
@@ -338,8 +367,7 @@ These are public, with no token needed. They name the endpoints and workspaces
 and say whether a bearer token is required, but never carry the token itself.
 Both come from [`@cubicecho/mcp-discovery`](https://github.com/cubicecho/mcp-discovery).
 
-**Advertise on the local network** (Settings page, or `lanAdvertise: true` in
-`settings.json`; off by default) also announces the server over mDNS as an
+**Advertise on the local network** (Settings page; off by default) also announces the server over mDNS as an
 `_mcp._tcp` service, so it can be found without knowing its address. mDNS needs
 multicast, which Docker's default bridge network drops: in a container, use
 `network_mode: host` for the announcement to reach the LAN.

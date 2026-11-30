@@ -1,0 +1,11 @@
+{
+  "port": 4100,
+  "authToken": "fixture-token",
+  "authEnabled": true,
+  "authoringEnabled": true,
+  "disabledAuthoringTools": ["delete_skill", "not_a_tool"],
+  "skillToolMode": "loader",
+  "httpLiveUpdates": true,
+  "lanAdvertise": false,
+  "note": "a key only a person reads"
+}
