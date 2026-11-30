@@ -158,6 +158,16 @@ function unknownSkill(name: string): HttpError {
 }
 
 /**
+ * Says a name is taken.
+ *
+ * @param name - The name.
+ * @returns The error.
+ */
+function takenName(name: string): HttpError {
+  return new HttpError(HttpStatus.Conflict, `Skill "${name}" already exists`);
+}
+
+/**
  * Says a skill has no such file.
  *
  * @param name - The skill.
@@ -377,7 +387,16 @@ export class ConfigStore extends EventEmitter<{ change: [ConfigState] }> {
       return;
     }
     console.log('No skills or workspaces found; seeding a starter skill and workspace.');
-    await this.createSkill(STARTER_SKILL);
+    try {
+      await this.createSkill(STARTER_SKILL);
+    } catch (error) {
+      const isSeededElsewhere = error instanceof HttpError && error.status === HttpStatus.Conflict;
+      if (isSeededElsewhere === false) {
+        throw error;
+      }
+      // Another server starting on the same database got there first.
+      await this.loadAll();
+    }
     await this.saveWorkspace(workspaceConfigSchema.parse(STARTER_WORKSPACE));
   }
 
@@ -660,7 +679,11 @@ export class ConfigStore extends EventEmitter<{ change: [ConfigState] }> {
       this.requireFreeName(skill.name);
       const id = await this.db.transaction(async (tx) => {
         const entries = await storeFiles(tx, files);
-        return skillRecords.insertSkill(tx, { ...skill, entries });
+        const stored = await skillRecords.insertSkill(tx, { ...skill, entries });
+        if (stored === null) {
+          throw takenName(skill.name);
+        }
+        return stored;
       });
       return this.reloadSkill(id);
     });
@@ -752,6 +775,10 @@ export class ConfigStore extends EventEmitter<{ change: [ConfigState] }> {
       await this.requireFresh(tx, locked, baseVersion, (base, current) => isFreshDocument(patch, base, current));
       if (target !== name) {
         this.requireFreeName(target);
+        const taken = await skillRecords.skillIds(tx, [target]);
+        if (taken.size > 0) {
+          throw takenName(target);
+        }
         await skillRecords.renameSkill(tx, row.id, target);
       }
       const hasFlags = global !== undefined || readOnly !== undefined;
@@ -1338,7 +1365,7 @@ export class ConfigStore extends EventEmitter<{ change: [ConfigState] }> {
    */
   private requireFreeName(name: string): void {
     if (this.skills.has(name)) {
-      throw new HttpError(HttpStatus.Conflict, `Skill "${name}" already exists`);
+      throw takenName(name);
     }
   }
 

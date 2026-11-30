@@ -909,3 +909,37 @@ describe('ConfigStore versions', () => {
     expect((await temp.store.restoreVersion('doc', 1)).description).toBe('first');
   });
 });
+
+describe('two servers on one database', () => {
+  const temp = useTempStore();
+
+  it('never overwrites a skill the other server has just made or renamed', async () => {
+    const other = new ConfigStore({ db: temp.db, dataDir: temp.dir });
+    await other.init();
+    await temp.store.createSkill({ name: 'theirs', description: 'theirs', body: 'kept' });
+
+    const taken = { status: 409, message: 'Skill "theirs" already exists' };
+    await expect(other.createSkill({ name: 'theirs', description: 'mine', body: 'lost' })).rejects.toMatchObject(taken);
+    const files = [{ path: 'theirs.md', content: skillMd('theirs', 'mine') }];
+    const upload = { name: 'theirs', format: 'file', files, isReplacing: true } as const;
+    await expect(other.importSkill(upload)).rejects.toMatchObject(taken);
+    await other.createSkill({ name: 'mine', description: 'mine', body: 'mine' });
+    await expect(other.renameSkill('mine', 'theirs')).rejects.toMatchObject(taken);
+
+    await temp.store.reload();
+    expect(temp.store.getSkill('theirs')).toMatchObject({ description: 'theirs', body: 'kept' });
+    await other.close();
+  });
+
+  it('seeds once when both start on an empty database', async () => {
+    await temp.store.deleteSkill('getting-started');
+    await temp.store.deleteWorkspace('examples');
+    const starting = [1, 2].map(() => new ConfigStore({ db: temp.db, dataDir: temp.dir }));
+    await Promise.all(starting.map((store) => store.init()));
+    for (const store of starting) {
+      expect(store.getSkills().map((skill) => skill.name)).toEqual(['getting-started']);
+      expect(store.getWorkspaces()).toHaveLength(1);
+      await store.close();
+    }
+  });
+});

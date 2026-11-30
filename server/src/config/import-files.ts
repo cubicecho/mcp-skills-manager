@@ -194,14 +194,15 @@ async function importSkills(tx: Transaction, folder: SkillsFolder): Promise<void
       });
     }
     const { name: _declared, ...document } = parseDocument(bundle.document);
-    await insertSkill(tx, {
+    const skill = {
       ...document,
       name: bundle.name,
       format: bundle.format,
       entries: [...entries, ...bundle.folders.map((path) => ({ path, blob: null, executable: false }))],
       change: SkillChange.Imported,
       savedAt: changedAt,
-    });
+    };
+    await insertSkill(tx, skill, true);
   }
   const dropped = await deletePlaceholders(
     tx,

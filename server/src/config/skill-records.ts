@@ -299,16 +299,14 @@ async function writeSource(tx: Queries, skillId: string, source: SkillSource | u
 }
 
 /**
- * Stores a new skill, or fills the placeholder the migration made for its name.
+ * Stores a new skill.
  *
  * @param tx - The transaction.
  * @param skill - The skill.
- * @returns Its id.
- *
- * @remarks
- * Only the first import meets placeholders. The store refuses a name that is taken before it gets here.
+ * @param [isFilling] - Whether it fills the placeholder the migration made for its name: the first import only.
+ * @returns Its id, or null, with nothing stored, when the name is taken. Another server may have taken it.
  */
-export async function insertSkill(tx: Queries, skill: NewSkill): Promise<string> {
+export async function insertSkill(tx: Queries, skill: NewSkill, isFilling = false): Promise<string | null> {
   const { name, format, description, body, tags, frontmatter, global, readOnly, change } = skill;
   const savedAt = skill.savedAt ?? new Date();
   const values = {
@@ -323,13 +321,13 @@ export async function insertSkill(tx: Queries, skill: NewSkill): Promise<string>
     savedAt,
     updatedAt: savedAt,
   };
-  const [stored] = await tx
-    .insert(skills)
-    .values({ name, ...values })
-    .onConflictDoUpdate({ target: skills.name, set: values })
-    .returning({ id: skills.id });
+  const insert = tx.insert(skills).values({ name, ...values });
+  const [stored] = await (isFilling
+    ? insert.onConflictDoUpdate({ target: skills.name, set: values })
+    : insert.onConflictDoNothing({ target: skills.name })
+  ).returning({ id: skills.id });
   if (stored === undefined) {
-    throw new Error(`Saving skill "${name}" returned no row`);
+    return null;
   }
   await writeEntries(tx, stored.id, skill.entries);
   await writeSource(tx, stored.id, skill.source);
