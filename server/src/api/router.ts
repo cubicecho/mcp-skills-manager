@@ -26,11 +26,15 @@ import {
   writeSkillFileRequestSchema,
 } from '@mcp-skills/shared';
 import { type Request, Router } from 'express';
+import { z } from 'zod';
 import { isAuthEffective } from '../auth.ts';
 import type { ConfigStore } from '../config/store.ts';
 import { HttpError } from '../errors.ts';
 import { resolveSkillName } from '../skills/skill-name.ts';
 import { SERVER_VERSION } from '../version.ts';
+
+/** A skill version in a URL. */
+const versionSchema = z.coerce.number().int().positive();
 
 /** What the management API needs from the process that mounts it. */
 export interface ApiDeps {
@@ -59,6 +63,7 @@ function toSummary(store: ConfigStore, skill: Skill): SkillSummary {
     files: skill.files,
     tags: skill.tags,
     source: skill.source,
+    version: skill.version,
     usage: store.getUsage(skill.name),
   };
 }
@@ -87,6 +92,16 @@ function requirePathQuery(req: Request): string {
     throw new HttpError(HttpStatus.BadRequest, 'A "path" query parameter is required');
   }
   return relPath;
+}
+
+/**
+ * Reads the optional `baseVersion` query parameter.
+ *
+ * @param req - The request.
+ * @returns The version, or undefined when none is given. Throws 400 for anything else.
+ */
+function baseVersionQuery(req: Request): number | undefined {
+  return versionSchema.optional().parse(req.query.baseVersion);
 }
 
 /**
@@ -176,7 +191,10 @@ export function createApiRouter(deps: ApiDeps): Router {
       path: file.path,
       content: Buffer.from(file.content, file.encoding),
     }));
-    const skill = await store.importSkill({ name, format: request.format, files });
+    if (request.replace === true && store.getSkill(name) !== undefined) {
+      requireUnlinked(name);
+    }
+    const skill = await store.importSkill({ name, format: request.format, files, isReplacing: request.replace });
     res.status(HttpStatus.Created).json(toDetail(store, skill));
   });
 
@@ -200,15 +218,7 @@ export function createApiRouter(deps: ApiDeps): Router {
     if (editsContent) {
       requireUnlinked(name);
     }
-    // The rename goes first: it is the step that can be refused (the name is taken), and then nothing has changed.
-    const renamed = update.name === undefined ? name : (await store.renameSkill(name, update.name)).name;
-    const skill = await store.updateSkill(renamed, {
-      description: update.description,
-      body: update.body,
-      global: update.global,
-      readOnly: update.readOnly,
-      tags: update.tags,
-    });
+    const skill = await store.updateSkill(name, update);
     res.json(toDetail(store, skill));
   });
 
@@ -237,6 +247,23 @@ export function createApiRouter(deps: ApiDeps): Router {
     res.json(response);
   });
 
+  // The versions kept of a skill, newest first.
+  router.get('/skills/:name/versions', async (req, res) => {
+    res.json(await store.getVersions(req.params.name));
+  });
+
+  router.get('/skills/:name/versions/:version', async (req, res) => {
+    store.requireSkill(req.params.name);
+    res.json(await store.getVersion(req.params.name, versionSchema.parse(req.params.version)));
+  });
+
+  // Put a kept version's content back, as a new version.
+  router.post('/skills/:name/versions/:version/restore', async (req, res) => {
+    const name = req.params.name;
+    requireUnlinked(name);
+    res.json(toDetail(store, await store.restoreVersion(name, versionSchema.parse(req.params.version))));
+  });
+
   // Export a skill as a .zip download.
   router.get('/skills/:name/export', async (req, res) => {
     const name = req.params.name;
@@ -258,7 +285,8 @@ export function createApiRouter(deps: ApiDeps): Router {
     const name = req.params.name;
     requireUnlinked(name);
     const request = writeSkillFileRequestSchema.parse(req.body);
-    const skill = await store.writeSupportingFile(name, request.path, Buffer.from(request.content, request.encoding));
+    const content = Buffer.from(request.content, request.encoding);
+    const skill = await store.writeSupportingFile(name, request.path, content, request.baseVersion);
     res.json(toDetail(store, skill));
   });
 
@@ -276,15 +304,15 @@ export function createApiRouter(deps: ApiDeps): Router {
     const name = req.params.name;
     requireUnlinked(name);
     const request = moveSkillPathRequestSchema.parse(req.body);
-    const skill = await store.moveSupportingPath(name, request.from, request.to);
+    const skill = await store.moveSupportingPath(name, request.from, request.to, request.baseVersion);
     res.json(toDetail(store, skill));
   });
 
-  // Delete a supporting file or folder: DELETE /skills/:name/files?path=<relative path>
+  // Delete a supporting file or folder: DELETE /skills/:name/files?path=<relative path>&baseVersion=<version>
   router.delete('/skills/:name/files', async (req, res) => {
     const name = req.params.name;
     requireUnlinked(name);
-    const skill = await store.deleteSupportingFile(name, requirePathQuery(req));
+    const skill = await store.deleteSupportingFile(name, requirePathQuery(req), baseVersionQuery(req));
     res.json(toDetail(store, skill));
   });
 

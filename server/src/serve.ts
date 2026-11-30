@@ -37,7 +37,7 @@ export interface StartedServer {
 }
 
 /**
- * Loads and watches the store, and starts the HTTP server.
+ * Loads the store, and starts the HTTP server.
  *
  * @param options - Where the data is, how to listen, and whether this is the local daemon.
  * @returns The server, once it listens. A port in use rejects with a message saying so.
@@ -60,7 +60,7 @@ export async function startServer(options: StartServerOptions): Promise<StartedS
     // A toggle in the UI writes the settings, so it arrives here.
     void advertiser.sync();
   });
-  store.startWatching();
+  store.startAnnouncing();
 
   const sessions = new McpSessionManager();
   const app = buildApp({ store, port, sessions, bridgeToken: options.bridgeToken, alwaysLive: isDaemon });

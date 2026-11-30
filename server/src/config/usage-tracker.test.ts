@@ -1,11 +1,31 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { SkillChange } from '@mcp-skills/shared';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { USAGE_FLUSH_MS } from '../core/defaults.ts';
 import { useTestDb } from '../test/test-db.ts';
 import { readUsage } from './records.ts';
+import { insertSkill } from './skill-records.ts';
 import { UsageTracker } from './usage-tracker.ts';
 
 describe('UsageTracker', () => {
   const database = useTestDb();
+
+  beforeEach(async () => {
+    for (const name of ['demo', 'first', 'second']) {
+      await insertSkill(database.db, {
+        name,
+        format: 'file',
+        description: '',
+        body: '',
+        tags: [],
+        frontmatter: {},
+        entries: [],
+        global: true,
+        readOnly: false,
+        source: undefined,
+        change: SkillChange.Created,
+      });
+    }
+  });
 
   afterEach(() => {
     vi.useRealTimers();
@@ -43,5 +63,14 @@ describe('UsageTracker', () => {
     await tracker.close();
     expect(await storedCount('first')).toBe(1);
     expect(await storedCount('second')).toBe(1);
+  });
+
+  it('skips a skill that was deleted meanwhile', async () => {
+    const tracker = new UsageTracker(database.db);
+    tracker.record('gone');
+    tracker.record('demo');
+    await tracker.close();
+    expect(await storedCount('gone')).toBeUndefined();
+    expect(await storedCount('demo')).toBe(1);
   });
 });

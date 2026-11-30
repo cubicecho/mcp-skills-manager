@@ -612,7 +612,7 @@ function registerLiveUpdates(
     return {};
   });
 
-  // A disk change may touch any skill, so say the list moved and nudge every subscribed URI. Over-notifying
+  // A change may touch any skill, so say the list moved and nudge every subscribed URI. Over-notifying
   // beats diffing: the client re-reads, and the content is authoritative either way.
   const unsubscribe = onSkillsChanged(() => {
     notifyQuietly('resources/list_changed', server.sendResourceListChanged());

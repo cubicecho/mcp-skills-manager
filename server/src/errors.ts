@@ -1,4 +1,4 @@
-import type { ApiError } from '@mcp-skills/shared';
+import type { ApiError, ApiErrorCode } from '@mcp-skills/shared';
 import type { Response } from 'express';
 
 /** An error carrying an HTTP status code; rendered by the API error middleware as { error, detail? }. */
@@ -7,6 +7,8 @@ export class HttpError extends Error {
   readonly status: number;
   /** The specifics of the failure, sent beside the message when present. */
   readonly detail?: string;
+  /** Names a failure a client handles, sent beside the message when present. */
+  readonly code?: ApiErrorCode;
 
   /**
    * Builds an error the API error middleware answers with `status`.
@@ -14,13 +16,14 @@ export class HttpError extends Error {
    * @param status - HTTP status code.
    * @param message - What went wrong, as the caller reads it.
    * @param [detail] - The specifics, sent as the envelope's `detail`.
-   * @param [options] - Standard error options, such as the `cause`.
+   * @param [options] - Standard error options, such as the `cause`, and the envelope's `code`.
    */
-  constructor(status: number, message: string, detail?: string, options?: ErrorOptions) {
+  constructor(status: number, message: string, detail?: string, options?: ErrorOptions & { code?: ApiErrorCode }) {
     super(message, options);
     this.name = 'HttpError';
     this.status = status;
     this.detail = detail;
+    this.code = options?.code;
   }
 }
 

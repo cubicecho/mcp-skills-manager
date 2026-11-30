@@ -7,11 +7,15 @@ import { printToken, readTokenReport, reportToken, requestToken, type TokenRepor
 import { resolveDataDir } from './data-dir.ts';
 import { errorMessage } from './errors.ts';
 import { type StartedServer, type StartServerOptions, startServer } from './serve.ts';
+import { isTransferCommand, parseTransfer, runTransfer, type TransferCommand } from './transfer/commands.ts';
+import { LOCAL_TRANSFER_PATH } from './transfer/router.ts';
+import { httpVault, isReachable, storeVault } from './transfer/vault.ts';
 import { SERVER_VERSION } from './version.ts';
 
 // The bin: `mcp-skills` with no command is a stdio MCP server, bridged to a local daemon that owns the data dir and
 // is started on first use. `serve` runs the HTTP server in the foreground; `daemon start|stop|status` manage the
-// daemon, and `token` shows the generated bearer token. Every session shares the one daemon, so the store is never opened twice.
+// daemon, and `token` shows the generated bearer token, and `export` and `import`
+// move skills to and from files. Every session shares the one daemon, so the store is never opened twice.
 
 /** The folder the daemon's lock, state and log go under, in the user's state home. */
 const STATE_APP_NAME = 'mcp-skills-manager';
@@ -112,12 +116,46 @@ async function localToken(dir: string): Promise<TokenReport> {
 }
 
 /**
+ * Runs the export or import command: through the running server, which has the database open, else on the database.
+ *
+ * @param command - The command.
+ * @param args - The arguments after it.
+ * @returns The exit code.
+ */
+async function transferSkills(command: TransferCommand, args: string[]): Promise<number> {
+  const request = parseTransfer(command, args);
+  const dir = dataDirOf({ 'data-dir': request.dataDir });
+  const log = (line: string) => console.error(line);
+  const state = await readState(statePaths(defaultStateDir(STATE_APP_NAME, dir)));
+  const running = state === null ? null : httpVault(`${state.url}${LOCAL_TRANSFER_PATH}`, state.token);
+  if (running !== null && (await isReachable(running))) {
+    return runTransfer(running, request, log);
+  }
+  const { openLocalDatabase } = await import('./db/pglite.ts');
+  const database = await openLocalDatabase(dir);
+  try {
+    await database.ensureSchema();
+    const { ConfigStore } = await import('./config/store.ts');
+    const store = new ConfigStore({ db: database.db, dataDir: dir });
+    await store.init({ isSeeding: false });
+    const code = await runTransfer(storeVault(store), request, log);
+    await store.close();
+    return code;
+  } finally {
+    await database.close();
+  }
+}
+
+/**
  * Runs the bin.
  *
  * @returns The exit code.
  */
 async function main(): Promise<number> {
   const [command, ...args] = process.argv.slice(2);
+  if (isTransferCommand(command)) {
+    return transferSkills(command, args);
+  }
   return command === TOKEN_COMMAND ? showToken(args) : runCli(app);
 }
 

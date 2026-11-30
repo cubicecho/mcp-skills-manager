@@ -13,7 +13,7 @@ import { READ_ONLY_HINTS } from './meta-tools.ts';
  * MCP tools that let an agent author and maintain skills over the endpoint it reads them from.
  *
  * @remarks
- * Every tool delegates to the ConfigStore mutators, so validation and atomic writes are shared with the REST
+ * Every tool delegates to the ConfigStore mutators, so validation and versions are shared with the REST
  * layer. A workspace endpoint scopes a new skill to its workspace by default and reaches only the skills it
  * serves, while the root endpoint reaches them all. A read-only or git-linked skill is refused by every tool
  * that would change it, and no tool here can lift either. The one exception is sync_skill, which pulls a linked
@@ -24,6 +24,15 @@ import { READ_ONLY_HINTS } from './meta-tools.ts';
 const JSON_STRING = { type: 'string' } as const;
 /** JSON Schema of a list-of-strings argument. */
 const JSON_STRING_ARRAY = { type: 'array', items: { type: 'string' } } as const;
+
+/** JSON Schema of the version a change was based on. */
+const JSON_BASE_VERSION = {
+  type: 'integer',
+  minimum: 1,
+  description:
+    'The skill version your change is based on, as list_skills or your last write answered it. When given, the call is ' +
+    'refused if what it replaces has changed since, so you do not undo someone else’s edit.',
+} as const;
 
 /** One authoring tool: its advertised MCP definition plus the handler that runs it. */
 export interface AuthoringTool {
@@ -166,8 +175,11 @@ const createArgs = z.object({
   global: z.boolean().optional(),
   tags: z.array(z.string()).optional(),
 });
+/** The version a change was based on, as every tool that takes one reads it. */
+const baseVersionArg = z.number().int().positive().optional();
 const updateArgs = z.object({
   name: z.string(),
+  base_version: baseVersionArg,
   description: z.string().optional(),
   body: z.string().optional(),
   global: z.boolean().optional(),
@@ -187,6 +199,7 @@ const writeFileArgs = z.object({
   path: skillRelPathSchema,
   content: z.string(),
   encoding: fileEncodingSchema.optional(),
+  base_version: baseVersionArg,
 });
 /** Arguments of every tool that addresses one path inside a skill's folder. */
 const skillPathArgs = z.object({ skill: z.string(), path: skillRelPathSchema });
@@ -315,10 +328,13 @@ export function buildAuthoringTools(deps: AuthoringDeps): AuthoringTool[] {
    * @returns How many passages were swapped.
    */
   const editBody = async (name: string, replacements: Replacement[]): Promise<number> => {
-    const skill = store.requireSkill(name);
-    const { text, replaced } = applyReplacements(skill.body, replacements);
-    await store.updateSkill(name, { body: text });
-    return replaced;
+    let count = 0;
+    await store.rewriteBody(name, (body) => {
+      const { text, replaced } = applyReplacements(body, replacements);
+      count = replaced;
+      return text;
+    });
+    return count;
   };
 
   /**
@@ -330,17 +346,19 @@ export function buildAuthoringTools(deps: AuthoringDeps): AuthoringTool[] {
    * @returns How many passages were swapped.
    */
   const editSupportingFile = async (name: string, relPath: string, replacements: Replacement[]): Promise<number> => {
-    const file = await store.readSupportingFile(name, relPath);
-    if (file.binary) {
-      throw new HttpError(
-        HttpStatus.BadRequest,
-        `"${relPath}" is a binary file: replace it whole with write_skill_file`,
-      );
-    }
-    const { text, replaced } = applyReplacements(file.content, replacements);
-    const stored = file.content.includes('\r\n') ? text.replaceAll('\n', '\r\n') : text;
-    await store.writeSupportingFile(name, relPath, Buffer.from(stored, 'utf8'));
-    return replaced;
+    let count = 0;
+    await store.rewriteFile(name, relPath, (file) => {
+      if (file.binary) {
+        throw new HttpError(
+          HttpStatus.BadRequest,
+          `"${relPath}" is a binary file: replace it whole with write_skill_file`,
+        );
+      }
+      const { text, replaced } = applyReplacements(file.content, replacements);
+      count = replaced;
+      return Buffer.from(file.content.includes('\r\n') ? text.replaceAll('\n', '\r\n') : text, 'utf8');
+    });
+    return count;
   };
 
   /**
@@ -395,7 +413,7 @@ export function buildAuthoringTools(deps: AuthoringDeps): AuthoringTool[] {
             format: {
               type: 'string',
               enum: ['dir', 'file'],
-              description: 'On-disk layout. `dir` → <name>/SKILL.md (default, supports ref files); `file` → <name>.md.',
+              description: 'Layout. `dir` → <name>/SKILL.md (default, supports ref files); `file` → <name>.md.',
             },
             global: {
               type: 'boolean',
@@ -464,6 +482,7 @@ export function buildAuthoringTools(deps: AuthoringDeps): AuthoringTool[] {
               ...JSON_STRING_ARRAY,
               description: 'Replace the skill tags/categories (empty list clears them). Omit to leave unchanged.',
             },
+            base_version: JSON_BASE_VERSION,
           },
           required: ['name'],
           additionalProperties: false,
@@ -480,9 +499,10 @@ export function buildAuthoringTools(deps: AuthoringDeps): AuthoringTool[] {
             body: input.body,
             global: input.global,
             tags: input.tags,
+            baseVersion: input.base_version,
           }),
         );
-        return `Updated skill "${skill.name}". ${whereVisible(skill, workspaceSlug, toolNameOf(skill))} ${fileSummary(skill)}`;
+        return `Updated skill "${skill.name}" (version ${skill.version}). ${whereVisible(skill, workspaceSlug, toolNameOf(skill))} ${fileSummary(skill)}`;
       },
     }),
     tool({
@@ -540,16 +560,16 @@ export function buildAuthoringTools(deps: AuthoringDeps): AuthoringTool[] {
         const { path: relPath } = input;
         if (relPath === undefined) {
           const replaced = await guard(() => editBody(input.name, replacements));
-          return `Edited skill "${input.name}" (replaced ${replaced}).`;
+          return `Edited skill "${input.name}" (replaced ${replaced}; version ${store.requireSkill(input.name).version}).`;
         }
         const replaced = await guard(() => editSupportingFile(input.name, relPath, replacements));
-        return `Edited "${relPath}" in skill "${input.name}" (replaced ${replaced}).`;
+        return `Edited "${relPath}" in skill "${input.name}" (replaced ${replaced}; version ${store.requireSkill(input.name).version}).`;
       },
     }),
     tool({
       definition: {
         name: 'rename_skill',
-        description: 'Rename a skill, moving its file/directory on disk. Fails if the new slug is already taken.',
+        description: 'Rename a skill. Fails if the new slug is already taken.',
         inputSchema: {
           type: 'object',
           properties: {
@@ -576,7 +596,7 @@ export function buildAuthoringTools(deps: AuthoringDeps): AuthoringTool[] {
     tool({
       definition: {
         name: 'delete_skill',
-        description: 'Delete a skill and all its supporting files. This cannot be undone.',
+        description: 'Delete a skill with its supporting files and version history. This cannot be undone.',
         inputSchema: {
           type: 'object',
           properties: { name: { ...JSON_STRING, description: 'Slug of the skill to delete.' } },
@@ -606,6 +626,7 @@ export function buildAuthoringTools(deps: AuthoringDeps): AuthoringTool[] {
             path: { ...JSON_STRING, description: 'Path relative to the skill directory, e.g. "scripts/run.py".' },
             content: { ...JSON_STRING, description: 'File contents (text, or base64 when encoding is base64).' },
             encoding: { type: 'string', enum: ['utf8', 'base64'], description: 'Encoding of `content`. Default utf8.' },
+            base_version: JSON_BASE_VERSION,
           },
           required: ['skill', 'path', 'content'],
           additionalProperties: false,
@@ -617,9 +638,14 @@ export function buildAuthoringTools(deps: AuthoringDeps): AuthoringTool[] {
       target: { skill: (input) => input.skill, access: 'write' },
       run: async (input) => {
         const skill = await guard(() =>
-          store.writeSupportingFile(input.skill, input.path, Buffer.from(input.content, input.encoding ?? 'utf8')),
+          store.writeSupportingFile(
+            input.skill,
+            input.path,
+            Buffer.from(input.content, input.encoding ?? 'utf8'),
+            input.base_version,
+          ),
         );
-        return `Wrote "${input.path}" to skill "${skill.name}". ${fileSummary(skill)}`;
+        return `Wrote "${input.path}" to skill "${skill.name}" (version ${skill.version}). ${fileSummary(skill)}`;
       },
     }),
     tool({

@@ -63,25 +63,28 @@ export class UsageTracker {
    *
    * @param from - The skill's old name.
    * @param to - The skill's new name.
+   *
+   * @remarks
+   * The row follows by itself: it names the skill by id.
    */
   retarget(from: string, to: string): void {
     const stats = this.usage.get(from);
     if (stats) {
       this.usage.delete(from);
       this.usage.set(to, stats);
-      this.scheduleFlush(from, to);
+      this.changed.delete(from);
+      this.scheduleFlush(to);
     }
   }
 
   /**
-   * Drops a deleted skill's stats.
+   * Drops a deleted skill's stats, whose row went with the skill.
    *
    * @param name - Skill slug.
    */
   forget(name: string): void {
-    if (this.usage.delete(name)) {
-      this.scheduleFlush(name);
-    }
+    this.usage.delete(name);
+    this.changed.delete(name);
   }
 
   /** Finishes the writes owed, so counts survive a graceful shutdown; a failure is ignored. */
@@ -98,12 +101,10 @@ export class UsageTracker {
   /**
    * Schedules a write `USAGE_FLUSH_MS` from now, unless one is already waiting; a failed write is logged.
    *
-   * @param names - The skills whose stats changed.
+   * @param name - The skill whose stats changed.
    */
-  private scheduleFlush(...names: string[]): void {
-    for (const name of names) {
-      this.changed.add(name);
-    }
+  private scheduleFlush(name: string): void {
+    this.changed.add(name);
     if (this.flushTimer) {
       return;
     }
@@ -123,9 +124,11 @@ export class UsageTracker {
     const names = [...this.changed];
     this.changed.clear();
     try {
-      await this.db.transaction((tx) =>
-        writeUsage(tx, new Map(names.map((name) => [name, this.usage.get(name) ?? null]))),
-      );
+      const stats = names.flatMap((name): [string, SkillUsage][] => {
+        const usage = this.usage.get(name);
+        return usage === undefined ? [] : [[name, usage]];
+      });
+      await this.db.transaction((tx) => writeUsage(tx, new Map(stats)));
     } catch (error) {
       for (const name of names) {
         this.changed.add(name);

@@ -21,6 +21,7 @@ function skill(overrides: Partial<Skill> & Pick<Skill, 'name'>): Skill {
     readOnly: false,
     path: `${overrides.name}.md`,
     updatedAt: '2026-01-01T00:00:00.000Z',
+    version: 1,
     files: [],
     tags: [],
     ...overrides,
@@ -100,8 +101,8 @@ describe('skill-server index tool', () => {
     expect(text).toBe(
       [
         'skills: 2',
-        'commit.messages (tool commit_messages; changed 2026-01-01): Write conventional commit messages.',
-        'pdf-forms (files: reference.md, scripts/fill.py; changed 2026-01-01): Fill and inspect PDF forms.',
+        'commit.messages (tool commit_messages; version 1; changed 2026-01-01): Write conventional commit messages.',
+        'pdf-forms (files: reference.md, scripts/fill.py; version 1; changed 2026-01-01): Fill and inspect PDF forms.',
       ].join('\n'),
     );
   });
@@ -111,7 +112,7 @@ describe('skill-server index tool', () => {
       skill({ name: 'solo', description: 'Line one.\n  Line two.', tags: ['a', 'b'] }),
     ]);
     expect(firstText(await tagged.callTool({ name: 'list_skills' }))).toBe(
-      'skills: 1\nsolo [#a #b] (changed 2026-01-01): Line one. Line two.',
+      'skills: 1\nsolo [#a #b] (version 1; changed 2026-01-01): Line one. Line two.',
     );
     const empty = await connect(() => []);
     expect(firstText(await empty.callTool({ name: 'list_skills' }))).toBe('No skills.');
@@ -262,7 +263,9 @@ describe('skill-server loader mode', () => {
   });
 
   it('leaves the per-skill tool name out of the catalogue, since load_skill takes the name', async () => {
-    expect(firstText(await client.callTool({ name: 'list_skills' }))).toContain('\ncommit.messages (changed ');
+    expect(firstText(await client.callTool({ name: 'list_skills' }))).toContain(
+      '\ncommit.messages (version 1; changed ',
+    );
   });
 
   it('loads any skill body by name through load_skill', async () => {
@@ -318,9 +321,9 @@ describe('skill-server metadata surfacing', () => {
   it('includes license and allowedTools in the list_skills catalogue', async () => {
     const client = await connect(() => META_SKILLS);
     const [, licensed, csvTools] = firstText(await client.callTool({ name: 'list_skills' })).split('\n');
-    expect(licensed).toContain('(allowed tools: Read, Bash; license Apache-2.0; changed ');
+    expect(licensed).toContain('(allowed tools: Read, Bash; license Apache-2.0; version 1; changed ');
     // Comma-separated strings are split and trimmed; skills without a license say nothing of one.
-    expect(csvTools).toContain('(allowed tools: Read, Write, Edit; changed ');
+    expect(csvTools).toContain('(allowed tools: Read, Write, Edit; version 1; changed ');
   });
 
   it('lists a repeated allowed tool once and drops a blank one', async () => {
@@ -328,7 +331,7 @@ describe('skill-server metadata surfacing', () => {
       skill({ name: 'odd', description: 'd', frontmatter: { 'allowed-tools': ['Read', 'Bash', 'Read', ' '] } }),
     ]);
     const [, odd] = firstText(await client.callTool({ name: 'list_skills' })).split('\n');
-    expect(odd).toContain('(allowed tools: Read, Bash; changed ');
+    expect(odd).toContain('(allowed tools: Read, Bash; version 1; changed ');
   });
 
   it('appends a metadata footer to the rendered skill body', async () => {

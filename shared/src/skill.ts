@@ -5,19 +5,32 @@ import { slugSchema } from './slug.ts';
 
 /**
  * Schemas describing a skill: a Markdown document (with optional YAML
- * frontmatter) that an agent can load over MCP. Skills live as hand-editable
- * files under DATA_DIR/skills — either a flat `<name>.md` or a Claude-style
+ * frontmatter) that an agent can load over MCP. Skills live in the database. They
+ * are imported and exported as files — either a flat `<name>.md` or a Claude-style
  * `<name>/SKILL.md` directory that may carry supporting files alongside it.
  */
 
 /**
- * On-disk layout of a skill:
- * - `file`: a single `skills/<name>.md`
- * - `dir`:  a `skills/<name>/SKILL.md` directory (can hold supporting files)
+ * Layout of a skill, as it is exported:
+ * - `file`: a single `<name>.md`
+ * - `dir`:  a `<name>/SKILL.md` directory (can hold supporting files)
  */
 export const skillFormatSchema = z.enum(['file', 'dir']);
-/** A skill's on-disk layout: `file` or `dir`. */
+/** A skill's layout: `file` or `dir`. */
 export type SkillFormat = z.infer<typeof skillFormatSchema>;
+
+/** What made a version of a skill. */
+export const SkillChange = {
+  Created: 'created',
+  Imported: 'imported',
+  Edited: 'edited',
+  Files: 'files',
+  Synced: 'synced',
+  Replaced: 'replaced',
+  Restored: 'restored',
+} as const;
+/** What made a version of a skill, one of {@link SkillChange}. */
+export type SkillChange = (typeof SkillChange)[keyof typeof SkillChange];
 
 /** A file or folder path relative to a skill's root, e.g. "scripts/run.py"; at most 255 characters. */
 export const skillRelPathSchema = z.string().min(1).max(LENGTH_LIMITS.skillRelPath);
@@ -58,7 +71,7 @@ export const skillFrontmatterSchema = z
     /**
      * Protects the skill (and, for a `dir` skill, its whole folder) from agents:
      * when set, every MCP authoring tool refuses to change, rename or delete it.
-     * Humans can still edit it in the web UI or on disk. Accepts a string as well
+     * Humans can still edit it in the web UI. Accepts a string as well
      * as a boolean so a hand-written `readonly: yes` is honoured rather than
      * failing validation — see {@link isReadOnlyFlag}.
      */
@@ -122,7 +135,7 @@ export const skillFileSchema = z.object({
   path: z.string(),
   /** Whether this entry is a regular file or a sub-directory. */
   type: z.enum(['file', 'dir']).default('file'),
-  /** Byte size on disk (0 for directories). */
+  /** Size in bytes (0 for directories). */
   size: z.number().int().nonnegative(),
 });
 /** One file or sub-directory in a `dir` skill's folder. */
@@ -143,9 +156,9 @@ export const skillSchema = z.object({
   global: z.boolean().default(true),
   /** Whether agents are barred from modifying the skill over MCP (frontmatter `readonly`, default false). */
   readOnly: z.boolean().default(false),
-  /** File path relative to the skills dir (`<name>.md` or `<name>/SKILL.md`). */
+  /** Where an export puts the document (`<name>.md` or `<name>/SKILL.md`). */
   path: z.string(),
-  /** Last-modified time of the skill's SKILL.md / `.md`, ISO 8601. */
+  /** When the skill or its settings last changed, ISO 8601. */
   updatedAt: z.string(),
   /** Supporting files for a `dir` skill (empty for `file` skills). */
   files: z.array(skillFileSchema).default([]),
@@ -153,6 +166,8 @@ export const skillSchema = z.object({
   tags: z.array(z.string()).default([]),
   /** The git folder the skill is linked to (frontmatter `source`); absent for an ordinary, locally edited skill. */
   source: skillSourceSchema.optional(),
+  /** Counts the saves of its content, from 1; an edit sends the one it was based on as `baseVersion`. */
+  version: z.number().int().positive(),
 });
 /** A loaded skill. */
 export type Skill = z.infer<typeof skillSchema>;

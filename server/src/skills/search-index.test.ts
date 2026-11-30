@@ -13,6 +13,7 @@ function skill(overrides: Partial<Skill> & Pick<Skill, 'name'>): Skill {
     readOnly: false,
     path: `${overrides.name}/SKILL.md`,
     updatedAt: '2026-01-01T00:00:00.000Z',
+    version: 1,
     files: [],
     tags: [],
     ...overrides,

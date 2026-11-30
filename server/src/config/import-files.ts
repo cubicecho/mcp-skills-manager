@@ -1,10 +1,11 @@
-// First start on an empty database: the settings, workspaces and usage an older version kept as files under DATA_DIR
-// move into the tables.
+// First start: what an older version kept as files under DATA_DIR moves into the tables. Settings, workspaces and usage
+// are read when the database is empty, and skills when none have been imported, which may be a version later.
 import { existsSync } from 'node:fs';
-import { readdir, rename } from 'node:fs/promises';
+import { mkdir, readdir, rename, rmdir } from 'node:fs/promises';
 import path from 'node:path';
 import {
   type SettingsFile,
+  SkillChange,
   type SkillUsage,
   settingsFileSchema,
   skillUsageSchema,
@@ -12,10 +13,21 @@ import {
   workspaceConfigSchema,
 } from '@mcp-skills/shared';
 import { z } from 'zod';
-import type { DB } from '../db/database.ts';
+import type { DB, Transaction } from '../db/database.ts';
 import { errorMessage } from '../errors.ts';
 import { parseJsonFile, readJsonFile } from './atomic-file.ts';
-import { insertSettings, readSettings, upsertWorkspace, writeUsage } from './records.ts';
+import {
+  claimSkillsImport,
+  deletePlaceholders,
+  hasImportedSkills,
+  insertSettings,
+  readSettings,
+  upsertWorkspace,
+  writeUsage,
+} from './records.ts';
+import { parseDocument } from './skill-content.ts';
+import { type FoundSkill, readSkillsFolder, type SkillsFolder } from './skill-dir.ts';
+import { insertSkill, putBlob } from './skill-records.ts';
 
 /** What an imported file is renamed to, so it is kept but never read again. */
 export const IMPORTED_SUFFIX = '.imported';
@@ -31,6 +43,7 @@ interface OldFiles {
   settings: string;
   workspacesDir: string;
   usage: string;
+  skillsDir: string;
 }
 
 /**
@@ -44,6 +57,7 @@ function oldFiles(dataDir: string): OldFiles {
     settings: path.join(dataDir, 'config', 'settings.json'),
     workspacesDir: path.join(dataDir, 'config', 'workspaces'),
     usage: path.join(dataDir, 'usage.json'),
+    skillsDir: path.join(dataDir, 'skills'),
   };
 }
 
@@ -150,50 +164,152 @@ async function warnOfIgnored(files: OldFiles): Promise<void> {
 }
 
 /**
- * Fills an empty database from the files an older version kept, in one transaction, then renames each to
- * `<file>.imported`. With no files, it gets the default settings.
+ * Warns of skills that are no longer read.
+ *
+ * @param skillsDir - The folder they would be in.
+ */
+async function warnOfIgnoredSkills(skillsDir: string): Promise<void> {
+  const entries = existsSync(skillsDir) ? await readdir(skillsDir) : [];
+  if (entries.length > 0) {
+    console.warn(
+      `[db] ignoring ${skillsDir}: skills are in the database. To load what is there: mcp-skills import ${skillsDir}`,
+    );
+  }
+}
+
+/**
+ * Stores the skills found, and removes the placeholders of those that were not.
+ *
+ * @param tx - The transaction.
+ * @param folder - What the folder of skills holds.
+ */
+async function importSkills(tx: Transaction, folder: SkillsFolder): Promise<void> {
+  for (const { bundle, changedAt } of folder.found) {
+    const entries = [];
+    for (const file of bundle.files) {
+      entries.push({ path: file.path, blob: await putBlob(tx, file.content) });
+    }
+    const { name: _declared, ...document } = parseDocument(bundle.document);
+    await insertSkill(tx, {
+      ...document,
+      name: bundle.name,
+      format: bundle.format,
+      entries: [...entries, ...bundle.folders.map((path) => ({ path, blob: null }))],
+      change: SkillChange.Imported,
+      savedAt: changedAt,
+    });
+  }
+  const dropped = await deletePlaceholders(
+    tx,
+    folder.found.map((found) => found.bundle.name),
+  );
+  if (dropped.length > 0) {
+    console.warn(`[db] dropped workspace memberships and usage of skills that are not there: ${dropped.join(', ')}`);
+  }
+}
+
+/**
+ * Moves the imported skills out of their folder, into one beside it, and removes the folder once nothing is left in it.
+ *
+ * @param skillsDir - The folder of skills.
+ * @param found - The skills that were imported.
+ */
+async function retireSkills(skillsDir: string, found: FoundSkill[]): Promise<void> {
+  if (found.length === 0) {
+    return;
+  }
+  const retired = `${skillsDir}${IMPORTED_SUFFIX}`;
+  try {
+    await mkdir(retired, { recursive: true });
+    for (const { entry } of found) {
+      await rename(path.join(skillsDir, entry), path.join(retired, entry));
+    }
+    const left = await readdir(skillsDir);
+    if (left.length === 0) {
+      await rmdir(skillsDir);
+    }
+  } catch (error) {
+    // A read-only mount, for one. The import stands; the next start says the folder is no longer read.
+    console.warn(`[db] imported ${skillsDir} but could not move its skills to ${retired}: ${errorMessage(error)}`);
+  }
+}
+
+/**
+ * Says what of the folder of skills was not imported, and stays where it is.
+ *
+ * @param skillsDir - The folder.
+ * @param folder - What it holds.
+ */
+function warnOfSkipped(skillsDir: string, folder: SkillsFolder): void {
+  for (const { entry, reason } of folder.skipped) {
+    console.error(`[db] not importing ${path.join(skillsDir, entry)}: ${reason}. It is left where it is`);
+  }
+  for (const { entry, omitted } of folder.found) {
+    for (const link of omitted) {
+      console.warn(`[db] imported ${path.join(skillsDir, entry)} without "${link}", a link or special file`);
+    }
+  }
+}
+
+/**
+ * Fills the database from the files an older version kept, in one transaction, then renames each to
+ * `<file>.imported`, and moves the skills to `skills.imported`. With no files, it gets the default settings.
  *
  * @param db - The migrated database.
  * @param dataDir - The data dir.
- * @returns Nothing. A database that has settings already is left alone, and files it would not read are warned of.
- * Throws, storing nothing, when settings.json is invalid.
+ * @returns Nothing. What the database has already is left alone, and files it would not read are warned of. Throws,
+ * storing nothing, when settings.json is invalid.
  */
 export async function importFiles(db: DB, dataDir: string): Promise<void> {
   const files = oldFiles(dataDir);
-  if ((await readSettings(db)) !== null) {
+  const hasSettings = (await readSettings(db)) !== null;
+  const hasSkills = await hasImportedSkills(db);
+  if (hasSettings) {
     await warnOfIgnored(files);
+  }
+  if (hasSkills) {
+    await warnOfIgnoredSkills(files.skillsDir);
     return;
   }
-  const settings = await readSettingsFile(files.settings);
-  const workspaces = await readWorkspaceFiles(files.workspacesDir);
-  const usage = await readUsageFile(files.usage);
+  const settings = hasSettings ? undefined : await readSettingsFile(files.settings);
+  const workspaces = hasSettings ? [] : await readWorkspaceFiles(files.workspacesDir);
+  const usage = hasSettings ? undefined : await readUsageFile(files.usage);
+  const skills = await readSkillsFolder(files.skillsDir);
 
   const isImported = await db.transaction(async (tx) => {
     // First, as it decides between two servers starting at once: the other one waits here, then finds the row.
-    const isFirst = await insertSettings(tx, settings?.value ?? settingsFileSchema.parse({}));
-    if (isFirst === false) {
+    const isFirst =
+      hasSettings === false && (await insertSettings(tx, settings?.value ?? settingsFileSchema.parse({})));
+    const isClaimed = await claimSkillsImport(tx);
+    if (isClaimed === false) {
       return false;
     }
-    for (const workspace of workspaces) {
-      await upsertWorkspace(tx, workspace.value);
+    await importSkills(tx, skills);
+    if (isFirst) {
+      for (const workspace of workspaces) {
+        await upsertWorkspace(tx, workspace.value);
+      }
+      await writeUsage(tx, usage?.value ?? new Map());
     }
-    await writeUsage(tx, usage?.value ?? new Map());
     return true;
   });
   if (isImported === false) {
     return;
   }
 
+  warnOfSkipped(files.skillsDir, skills);
   const imported = [settings, ...workspaces, usage].flatMap((found) => (found === undefined ? [] : [found.file]));
   for (const file of imported) {
     await retire(file);
   }
-  if (imported.length > 0) {
-    const parts = [
-      ...(settings === undefined ? [] : ['settings']),
-      `${workspaces.length} workspaces`,
-      `usage of ${usage?.value.size ?? 0} skills`,
-    ];
+  await retireSkills(files.skillsDir, skills.found);
+  const parts = [
+    ...(settings === undefined ? [] : ['settings']),
+    ...(hasSettings ? [] : [`${workspaces.length} workspaces`, `usage of ${usage?.value.size ?? 0} skills`]),
+    `${skills.found.length} skills`,
+  ];
+  const hasFound = imported.length > 0 || skills.found.length > 0;
+  if (hasFound) {
     // stderr: stdout is the MCP channel of a stdio process.
     console.error(`[db] imported ${parts.join(', ')} from ${dataDir}; the files are kept as *${IMPORTED_SUFFIX}`);
   }
