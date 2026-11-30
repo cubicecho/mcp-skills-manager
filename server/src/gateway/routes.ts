@@ -16,6 +16,11 @@ export interface McpRouterDeps {
   store: ConfigStore;
   /** Holds the stateful sessions; pass one to be able to close them on shutdown. */
   sessions?: McpSessionManager;
+  /**
+   * Serve every request through a live session, whatever `httpLiveUpdates` says. The local daemon sets it, so a
+   * stdio bridge gets the pushed updates an in-process stdio server would.
+   */
+  alwaysLive?: boolean;
 }
 
 /**
@@ -54,7 +59,7 @@ export function createMcpRouter(deps: McpRouterDeps): Router {
   const handle = async (req: Request, res: Response, workspaceSlug: string | undefined): Promise<void> => {
     const buildServer = (liveUpdates: boolean): Server =>
       createSkillServer(endpointDeps(store, { workspaceSlug, liveUpdates }));
-    if (store.isHttpLiveUpdates()) {
+    if (deps.alwaysLive === true || store.isHttpLiveUpdates()) {
       await sessions.handle(req, res, () => buildServer(true));
     } else {
       await handleStateless(req, res, () => buildServer(false));
