@@ -1,9 +1,8 @@
 #!/usr/bin/env node
-import path from 'node:path';
 import { defaultStateDir, runCli } from '@cubicecho/mcp-daemon';
-import { EnvVar } from './core/defaults.ts';
+import { resolveDataDir } from './data-dir.ts';
 import { errorMessage } from './errors.ts';
-import { startServer } from './serve.ts';
+import { type StartedServer, type StartServerOptions, startServer } from './serve.ts';
 import { SERVER_VERSION } from './version.ts';
 
 // The bin: `mcp-skills` with no command is a stdio MCP server, bridged to a local daemon that owns the data dir and
@@ -14,14 +13,46 @@ import { SERVER_VERSION } from './version.ts';
 const STATE_APP_NAME = 'mcp-skills-manager';
 
 /**
- * Reads the data dir from the flags.
+ * Starts the server on the data dir's own database.
+ *
+ * @param dataDir - The data dir, absolute.
+ * @param options - How to listen, and whether this is the local daemon.
+ * @returns The server, once it listens.
+ */
+async function startLocalServer(
+  dataDir: string,
+  options: Omit<StartServerOptions, 'database' | 'dataDir'>,
+): Promise<StartedServer> {
+  // Loaded here, not with the module: a stdio session only forwards to the daemon, and needs no database.
+  const { openLocalDatabase } = await import('./db/pglite.ts');
+  const database = await openLocalDatabase(dataDir);
+  try {
+    await database.ensureSchema();
+    return await startServer({ ...options, database, dataDir });
+  } catch (error) {
+    await database.close();
+    throw error;
+  }
+}
+
+/** The data dir, worked out once the flags are known. */
+let dataDir: string | undefined;
+
+/**
+ * Reads the data dir from the flags, warning once when the default has moved.
  *
  * @param values - The parsed flags.
- * @returns `--data-dir`, else `DATA_DIR`, else `./data`, made absolute.
+ * @returns The absolute path.
  */
 function dataDirOf(values: Record<string, unknown>): string {
-  const flag = values['data-dir'];
-  return path.resolve(typeof flag === 'string' ? flag : (process.env[EnvVar.DataDir] ?? './data'));
+  if (dataDir === undefined) {
+    const resolved = resolveDataDir(values['data-dir']);
+    dataDir = resolved.path;
+    if (resolved.warning !== undefined) {
+      console.error(resolved.warning);
+    }
+  }
+  return dataDir;
 }
 
 runCli({
@@ -35,8 +66,7 @@ runCli({
   endpoint: (values) =>
     typeof values.workspace === 'string' ? `/mcp/w/${encodeURIComponent(values.workspace)}` : '/mcp',
   serve: ({ mode, host, port, bridgeToken }, values) =>
-    startServer({
-      dataDir: dataDirOf(values),
+    startLocalServer(dataDirOf(values), {
       host,
       port,
       bridgeToken,

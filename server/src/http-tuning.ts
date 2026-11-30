@@ -21,7 +21,7 @@ const MAX_PORT = 65_535;
 /**
  * Picks the port to listen on: `PORT` when it names one, else the port in settings.
  *
- * @param settingsPort - The `port` from settings.json.
+ * @param settingsPort - The `port` from the settings.
  * @param [env] - Source of `PORT`; `0` asks the OS for any free port.
  * @returns `PORT` when it is a whole number from 0 to 65535, else `settingsPort` (unset, empty or not a port).
  */

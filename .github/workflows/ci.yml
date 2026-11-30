@@ -4,7 +4,8 @@ on:
   push:
     branches: [main]
   pull_request:
-    branches: [main]
+    # feat/graphql-db collects the move to the standard backend (#36).
+    branches: [main, feat/graphql-db]
 
 jobs:
   test:
@@ -20,3 +21,50 @@ jobs:
       - run: npm run check:types
       - run: npm test
       - run: npm run build
+
+  postgres:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        # The major version docker-compose.yml deploys.
+        image: postgres:18-alpine
+        env: { POSTGRES_USER: ci, POSTGRES_PASSWORD: ci, POSTGRES_DB: ci }
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U ci -d ci"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      DATABASE_URL: postgres://ci:ci@127.0.0.1:5432/ci
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+      - run: npm ci
+      - name: Migrations apply
+        run: npm run db:migrate
+      # drizzle-kit writes nothing when the models and migrations agree.
+      - name: Migrations match the models
+        run: |
+          npm run db:generate
+          if [ -n "$(git status --porcelain server/drizzle)" ]; then
+            git status --porcelain server/drizzle
+            echo "::error::The models changed without a migration. Run npm run db:generate and commit server/drizzle."
+            exit 1
+          fi
+
+  boot:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      # The server and the Postgres beside it. --wait blocks until both healthchecks pass.
+      - name: Start the stack
+        run: docker compose up -d --build --wait --wait-timeout 300
+        env:
+          MCP_SKILLS_TOKEN: ci
+      - name: The API answers
+        run: curl -fsS -H 'Authorization: Bearer ci' http://127.0.0.1:3000/api/status
+      - name: Logs
+        if: failure()
+        run: docker compose logs

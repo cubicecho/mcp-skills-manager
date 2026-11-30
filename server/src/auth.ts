@@ -13,7 +13,7 @@ export interface AuthConfig {
   token: string | null;
 }
 
-/** Bearer-auth state plus where its token comes from: the environment, settings.json, or nowhere. */
+/** Bearer-auth state plus where its token comes from: the environment, the settings, or nowhere. */
 export interface ResolvedAuth extends AuthConfig {
   /** Where `token` was read from; `none` when there is no token. */
   tokenSource: 'env' | 'settings' | 'none';
@@ -30,7 +30,7 @@ const TRUTHY_ENV = new Set(['1', 'true', 'yes', 'on']);
  *
  * @remarks
  * It is an escape hatch for a trusted local network, where no token is minted or passed. It overrides
- * `authEnabled` in settings.json.
+ * `authEnabled` in the settings.
  */
 export function authDisabledByEnv(env: NodeJS.ProcessEnv = process.env): boolean {
   const value = env[EnvVar.SecureLocalNet];
@@ -56,7 +56,7 @@ export function isAuthEffective(
  *
  * @param settings - Settings carrying `authEnabled` and the stored token.
  * @param [env] - Environment to read MCP_SKILLS_TOKEN and SECURE_LOCAL_NET from.
- * @returns Whether auth is enforced, and the token to match with its source: MCP_SKILLS_TOKEN beats settings.json.
+ * @returns Whether auth is enforced, and the token to match with its source: MCP_SKILLS_TOKEN beats the settings.
  *
  * @remarks
  * This is the one place that decides which token wins, so the middleware, the token generator and the

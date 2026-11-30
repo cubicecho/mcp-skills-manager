@@ -8,7 +8,7 @@ skill; **workspaces** are named subsets served at `/mcp/w/<slug>` (the analog of
 mcp-router's projects). The same content is also available over **stdio** for
 local clients (`mcp-skills`, optionally `--workspace <slug>`), bridged to a local daemon that owns the data dir
 (`@cubicecho/mcp-daemon`; `server/src/cli.ts`).
-Configuration lives in hand-editable flat files under `DATA_DIR`; a React web
+Settings, workspaces and usage live in a database (`server/src/db/`), skills in files under `DATA_DIR`; a React web
 UI provides a markdown editor and CRUD for skills and workspaces.
 
 Skills come in two on-disk shapes, both supported:
@@ -97,7 +97,7 @@ auth guard**, because the documents are public (they never carry the token; a
 card just says `Authorization` is required when auth is on). The mDNS
 announcement (`_mcp._tcp`) is opt-in: `settings.lanAdvertise`, default false.
 `createAdvertiser` (from `@cubicecho/mcp-discovery/mdns`) starts and stops it to match the setting on every store
-`change` event (a toggle in the UI writes settings.json, so it arrives there too),
+`change` event (a toggle in the UI writes the settings, so it arrives there too),
 and it closes first on shutdown so the goodbye goes out.
 
 Monorepo (npm workspaces): `shared/` (zod schemas + types — the contract),
@@ -110,7 +110,7 @@ All from the project root.
 ```bash
 # Dev
 npm run dev              # server (watch) + Vite dev server, concurrently
-npm run dev:server       # Express + MCP server only (port 3001, DATA_DIR=./data)
+npm run dev:server       # Express + MCP server only (port 3001, on ./data and the bin's local database)
 npm run dev:app          # Vite dev server only (port 3000, proxies /api + /mcp)
 
 # Quality — run before every commit
@@ -121,10 +121,15 @@ npm test                 # vitest run
 
 # Build / deploy
 npm run build            # shared typecheck → server tsc → app vite build
-npm run start            # node server/dist/index.js (serves app/dist over HTTP)
+npm run start            # node server/dist/index.js (serves app/dist over HTTP; needs DATABASE_URL)
 npm run stdio            # node server/dist/cli.js: stdio MCP, bridged to the local daemon (started if needed)
 npm run build:docker     # docker build -t mcp-skills-manager .
-docker compose up        # run the container; ./data mounted at /data
+docker compose up        # run the container and its Postgres; ./data mounted at /data
+
+# Database
+npm run db:generate      # a migration from the tables in server/src/db/tables; commit server/drizzle
+npm run db:migrate       # apply them to DATABASE_URL (the server also does on boot)
+npm run db:up / db:down  # a local Postgres (docker-compose.dev.yml)
 ```
 
 ## Tech Stack
@@ -133,10 +138,11 @@ docker compose up        # run the container; ./data mounted at /data
 | --- | --- |
 | **Biome** | Single formatter+linter on the org config: `useImportType`, `noUnusedImports`, `useBlockStatements`, `noMagicNumbers`, kebab-case filenames, and `no-negation.grit` (negate a logic check with `=== false`, not `!`). Vendored cubeui files are excluded |
 | **Express 5 + @modelcontextprotocol/sdk** | `StreamableHTTPServerTransport` (stateless) for `/mcp`; the CLI entry (`server/src/cli.ts`) bridges stdio to a local daemon's `/mcp` through `@cubicecho/mcp-daemon`. One `Server` per request/process exposing tools + resources |
-| **Flat-file config** | `DATA_DIR/config/{settings.json,workspaces/<slug>.json}` (JSON) + `DATA_DIR/skills/<name>.md` or `<name>/SKILL.md` (Markdown + YAML frontmatter); hand-editable, watched (chokidar, debounced) + `POST /api/reload`; atomic writes, mode 0600 |
+| **Drizzle `1.0.0-rc.5`** | Settings, workspaces and usage. Two entry points, never a fallback between them: `index.ts` (Docker) requires `DATABASE_URL`, Postgres 18+ (`db/postgres.ts`); `cli.ts` (the bin) opens PGlite in `DATA_DIR/pg` (`db/pglite.ts`), which no other module may import, and ignores `DATABASE_URL`, since an agent may run in a project that sets its own. PGlite is pinned: its Postgres major must equal compose's, as it holds users' data. Boot refuses a database with migrations it does not know |
+| **Skill files** | `DATA_DIR/skills/<name>.md` or `<name>/SKILL.md` (Markdown + YAML frontmatter); watched (chokidar, debounced) + `POST /api/reload`; atomic writes |
 | **Node ≥22.18 type stripping** | Server dev runs `.ts` directly (`node --watch`), no build step; `tsc` with `rewriteRelativeImportExtensions` emits `dist/` for prod — so **use `.ts` extensions in all relative imports** in `server/` and `shared/` |
 | **Vite + React 19 + shadcn/ui + TanStack Router/Query** | Same frontend stack as sibling repos — plain REST with shared zod DTOs; `react-markdown` + `remark-gfm` for the editor preview |
-| **Single bearer token auth** | `MCP_SKILLS_TOKEN` env or generated into settings.json; guards `/api/*` and `/mcp*`; `SECURE_LOCAL_NET=true` disables auth entirely (trusted-network escape hatch) |
+| **Single bearer token auth** | `MCP_SKILLS_TOKEN` env or generated into the settings row; guards `/api/*` and `/mcp*`; `SECURE_LOCAL_NET=true` disables auth entirely (trusted-network escape hatch) |
 
 ## Key Conventions
 
@@ -156,8 +162,11 @@ export type Skill = z.infer<typeof skillSchema>;
 const input = createSkillRequestSchema.parse(req.body); // throws → 400 via error middleware
 ```
 
-**Config writes are atomic:** write to a temp file in the same dir, `chmod
-0600`, then `rename`. Skill frontmatter parses leniently (`.passthrough()`) so
+**Database writes go through `ConfigStore`,** in the order they were made (`enqueue`), and it keeps the copy everyone
+reads. `config/records.ts` maps rows to the shared shapes; `config/import-files.ts` is the one-time import of an older
+version's files.
+
+**Skill writes are atomic:** write to a temp file in the same dir, then `rename`. Skill frontmatter parses leniently (`.passthrough()`) so
 hand-added keys survive round-trips.
 
 **Skill names are slugs:** `^[a-z0-9][a-z0-9._-]*$`, max 64. Names double as

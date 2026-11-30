@@ -1,40 +1,40 @@
-import { existsSync } from 'node:fs';
 import type { SkillUsage } from '@mcp-skills/shared';
-import { skillUsageSchema } from '@mcp-skills/shared';
-import { z } from 'zod';
 import { USAGE_FLUSH_MS } from '../core/defaults.ts';
+import type { DB } from '../db/database.ts';
 import { errorMessage } from '../errors.ts';
-import { readJsonFile, writeJsonAtomic } from './atomic-file.ts';
+import { readUsage, writeUsage } from './records.ts';
 
 /**
  * Holds per-skill load statistics.
  *
  * @remarks
- * They are authoritative in memory once loaded. Each change schedules a write to usage.json, which is
+ * They are authoritative in memory once loaded. Each change schedules a write to the database, which is
  * delayed so that changes close together share one write, and is best-effort.
  */
 export class UsageTracker {
   /** Stats keyed by skill name; a skill never loaded has no entry. */
   private usage = new Map<string, SkillUsage>();
+  /** The skills whose stats changed since the last write. */
+  private readonly changed = new Set<string>();
   /** The scheduled write; null when nothing is waiting to be written. */
   private flushTimer: NodeJS.Timeout | null = null;
   /** The write a fired timer started, settled once it has finished or failed. */
   private writing: Promise<void> = Promise.resolve();
-  /** Absolute path of usage.json. */
-  private readonly file: string;
+  /** The database. */
+  private readonly db: DB;
 
   /**
    * Sets where the stats are kept; nothing is read until `load`.
    *
-   * @param file - Absolute path of usage.json.
+   * @param db - The database.
    */
-  constructor(file: string) {
-    this.file = file;
+  constructor(db: DB) {
+    this.db = db;
   }
 
-  /** Replaces the in-memory stats with what usage.json holds; a missing or unreadable file counts as empty. */
+  /** Replaces the in-memory stats with what the database holds. */
   async load(): Promise<void> {
-    this.usage = await this.read();
+    this.usage = await readUsage(this.db);
   }
 
   /**
@@ -55,7 +55,7 @@ export class UsageTracker {
   record(name: string): void {
     const prev = this.usage.get(name);
     this.usage.set(name, { count: (prev?.count ?? 0) + 1, lastUsedAt: new Date().toISOString() });
-    this.scheduleFlush();
+    this.scheduleFlush(name);
   }
 
   /**
@@ -69,7 +69,7 @@ export class UsageTracker {
     if (stats) {
       this.usage.delete(from);
       this.usage.set(to, stats);
-      this.scheduleFlush();
+      this.scheduleFlush(from, to);
     }
   }
 
@@ -80,7 +80,7 @@ export class UsageTracker {
    */
   forget(name: string): void {
     if (this.usage.delete(name)) {
-      this.scheduleFlush();
+      this.scheduleFlush(name);
     }
   }
 
@@ -95,46 +95,42 @@ export class UsageTracker {
     }
   }
 
-  /** Schedules a write `USAGE_FLUSH_MS` from now, unless one is already waiting; a failed write is logged. */
-  private scheduleFlush(): void {
+  /**
+   * Schedules a write `USAGE_FLUSH_MS` from now, unless one is already waiting; a failed write is logged.
+   *
+   * @param names - The skills whose stats changed.
+   */
+  private scheduleFlush(...names: string[]): void {
+    for (const name of names) {
+      this.changed.add(name);
+    }
     if (this.flushTimer) {
       return;
     }
     this.flushTimer = setTimeout(() => {
       this.flushTimer = null;
-      this.writing = this.flush().catch((err: unknown) => {
-        console.error(`Persisting skill usage failed: ${errorMessage(err)}`);
-      });
+      // After the write before it, so an older count never lands on a newer one.
+      this.writing = this.writing
+        .then(() => this.flush())
+        .catch((err: unknown) => {
+          console.error(`Persisting skill usage failed: ${errorMessage(err)}`);
+        });
     }, USAGE_FLUSH_MS);
   }
 
-  /** Writes every skill's stats to usage.json. */
+  /** Writes the changed stats; those a failed write leaves owed go with the next one. */
   private async flush(): Promise<void> {
-    await writeJsonAtomic(this.file, Object.fromEntries(this.usage));
-  }
-
-  /**
-   * Reads usage.json.
-   *
-   * @returns The stats keyed by skill name, less any malformed entry; empty when the file is missing or unreadable.
-   */
-  private async read(): Promise<Map<string, SkillUsage>> {
-    if (!existsSync(this.file)) {
-      return new Map();
-    }
+    const names = [...this.changed];
+    this.changed.clear();
     try {
-      const parsed = z.record(z.string(), z.unknown()).parse(await readJsonFile(this.file));
-      const usage = new Map<string, SkillUsage>();
-      for (const [name, value] of Object.entries(parsed)) {
-        const result = skillUsageSchema.safeParse(value);
-        if (result.success) {
-          usage.set(name, result.data);
-        }
+      await this.db.transaction((tx) =>
+        writeUsage(tx, new Map(names.map((name) => [name, this.usage.get(name) ?? null]))),
+      );
+    } catch (error) {
+      for (const name of names) {
+        this.changed.add(name);
       }
-      return usage;
-    } catch (err) {
-      console.error(`Ignoring unreadable usage.json: ${errorMessage(err)}`);
-      return new Map();
+      throw error;
     }
   }
 }

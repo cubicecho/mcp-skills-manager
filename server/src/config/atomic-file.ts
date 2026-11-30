@@ -2,8 +2,6 @@ import { randomUUID } from 'node:crypto';
 import { chmod, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { errorMessage } from '../errors.ts';
 
-/** File mode for config files, which can hold the auth token: owner read/write only. */
-const PRIVATE_FILE_MODE = 0o600;
 /** File mode for skill content: world-readable. */
 const DEFAULT_FILE_MODE = 0o644;
 
@@ -39,16 +37,6 @@ export async function writeBufferAtomic(file: string, content: Buffer, mode = DE
  */
 export async function writeTextAtomic(file: string, content: string, mode = DEFAULT_FILE_MODE): Promise<void> {
   await writeBufferAtomic(file, Buffer.from(content, 'utf8'), mode);
-}
-
-/**
- * Writes a value atomically as pretty-printed JSON, readable and writable by the owner only.
- *
- * @param file - Absolute path of the file to write.
- * @param value - The value to serialize.
- */
-export async function writeJsonAtomic(file: string, value: unknown): Promise<void> {
-  await writeTextAtomic(file, `${JSON.stringify(value, null, 2)}\n`, PRIVATE_FILE_MODE);
 }
 
 /**

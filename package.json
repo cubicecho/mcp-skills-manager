@@ -36,7 +36,11 @@
     "check:types": "tsc --noEmit -p shared/tsconfig.json && tsc --noEmit -p server/tsconfig.json && tsc --noEmit -p app/tsconfig.json",
     "test": "vitest run",
     "test:watch": "vitest",
-    "clean": "rm -rf node_modules shared/dist server/dist app/dist"
+    "clean": "rm -rf node_modules shared/dist server/dist app/dist",
+    "db:generate": "npm run db:generate -w server",
+    "db:migrate": "npm run db:migrate -w server",
+    "db:up": "docker compose -f docker-compose.dev.yml up -d --wait",
+    "db:down": "docker compose -f docker-compose.dev.yml down"
   },
   "devDependencies": {
     "@biomejs/biome": "2.5.11",
@@ -44,5 +48,8 @@
     "concurrently": "^9.1.2",
     "typescript": "^7.0.2",
     "vitest": "^4.1.11"
+  },
+  "overrides": {
+    "drizzle-orm": "1.0.0-rc.5"
   }
 }

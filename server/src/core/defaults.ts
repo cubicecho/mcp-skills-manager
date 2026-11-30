@@ -24,6 +24,28 @@ export const GIT_MAX_BUFFER_BYTES = 16_777_216;
 /** How much of git's stderr is kept for an error's detail, in characters. */
 export const GIT_STDERR_TAIL_LENGTH = 600;
 
+/** Settings for reaching Postgres. */
+export interface DatabaseSettings {
+  /** How long boot waits for Postgres before giving up. `DB_CONNECT_TIMEOUT_MS` overrides it. */
+  connectTimeoutMs: number;
+  /** The wait before the first retry. */
+  firstRetryDelayMs: number;
+  /** The longest wait between two retries. */
+  maxRetryDelayMs: number;
+  /** How much the wait grows after each failed attempt. */
+  retryBackoffFactor: number;
+  /** The wait before looking again at a local database's lock that another process is clearing. */
+  lockRetryMs: number;
+}
+
+export const DATABASE_DEFAULTS: Readonly<DatabaseSettings> = Object.freeze({
+  connectTimeoutMs: 60_000,
+  firstRetryDelayMs: 500,
+  maxRetryDelayMs: 5000,
+  retryBackoffFactor: 2,
+  lockRetryMs: 50,
+});
+
 /** The environment variables the server reads. */
 export const EnvVar = {
   DataDir: 'DATA_DIR',
@@ -31,5 +53,8 @@ export const EnvVar = {
   Token: 'MCP_SKILLS_TOKEN',
   SecureLocalNet: 'SECURE_LOCAL_NET',
   KeepAliveTimeoutMs: 'HTTP_KEEP_ALIVE_TIMEOUT_MS',
+  DatabaseUrl: 'DATABASE_URL',
+  DbConnectTimeoutMs: 'DB_CONNECT_TIMEOUT_MS',
+  XdgDataHome: 'XDG_DATA_HOME',
   GitSshCommand: 'GIT_SSH_COMMAND',
 } as const;

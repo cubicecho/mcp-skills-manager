@@ -5,6 +5,7 @@ import { unzipSync } from 'fflate';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { SkillSourceFetcher } from '../sources/git-fetch.ts';
 import { useTempStore } from '../test/temp-store.ts';
+import { readUsage } from './records.ts';
 import { ConfigStore } from './store.ts';
 
 const skillMd = (name: string, description: string) =>
@@ -502,20 +503,64 @@ describe('ConfigStore workspace membership integrity', () => {
     expect(temp.store.getWorkspace('a')?.skills).toEqual(['other', 'after']);
   });
 
-  it('saves and deletes a workspace in the file it was loaded from, whatever that file is called', async () => {
-    const workspacesDir = path.join(temp.dir, 'config/workspaces');
-    await writeFile(path.join(workspacesDir, 'misnamed.json'), JSON.stringify({ slug: 'team', name: 'Team' }));
-    vi.spyOn(console, 'warn').mockImplementation(() => {});
+  it('keeps concurrent additions to a workspace, in memory and in the database', async () => {
+    const names = ['one', 'two', 'three'];
+    for (const name of names) {
+      await temp.store.createSkill({ name, description: 'd', body: 'b' });
+    }
+    await temp.store.saveWorkspace({ name: 'A', slug: 'a', enabled: true, skills: [] });
+    await Promise.all(names.map((name) => temp.store.addSkillToWorkspace('a', name)));
+    expect(temp.store.getWorkspace('a')?.skills).toEqual(names);
     await temp.store.reload();
+    expect(temp.store.getWorkspace('a')?.skills).toEqual(names);
+  });
 
-    await temp.store.saveWorkspace({ ...temp.store.requireWorkspace('team'), name: 'Renamed' });
-    expect(await readdir(workspacesDir)).not.toContain('team.json');
-    expect(JSON.parse(await readFile(path.join(workspacesDir, 'misnamed.json'), 'utf8')).name).toBe('Renamed');
+  it('keeps a change made while a reload is reading', async () => {
+    const reloading = temp.store.reload();
+    const saving = temp.store.saveWorkspace({ name: 'New', slug: 'new', enabled: true, skills: [] });
+    await Promise.all([reloading, saving]);
+    expect(temp.store.getWorkspace('new')?.name).toBe('New');
+  });
 
+  it('merges concurrent settings patches', async () => {
+    await Promise.all([
+      temp.store.updateSettings({ lanAdvertise: true }),
+      temp.store.updateSettings({ httpLiveUpdates: true }),
+    ]);
+    await temp.store.reload();
+    expect(temp.store.getSettings()).toMatchObject({ lanAdvertise: true, httpLiveUpdates: true });
+  });
+
+  it('puts a workspace back when the database refuses the change', async () => {
+    await temp.store.saveWorkspace({ name: 'A', slug: 'a', enabled: true, skills: [] });
+    const refuse = vi.spyOn(temp.db, 'transaction').mockRejectedValueOnce(new Error('refused'));
+    await expect(temp.store.saveWorkspace({ name: 'Changed', slug: 'a', enabled: true, skills: [] })).rejects.toThrow(
+      'refused',
+    );
+    expect(temp.store.getWorkspace('a')?.name).toBe('A');
+    refuse.mockRestore();
+  });
+
+  it('removes a deleted workspace for good', async () => {
+    await temp.store.saveWorkspace({ name: 'Team', slug: 'team', enabled: true, skills: [] });
     await temp.store.deleteWorkspace('team');
     await temp.store.reload();
     expect(temp.store.getWorkspace('team')).toBeUndefined();
-    vi.restoreAllMocks();
+  });
+
+  it('emits change after a workspace or the settings change, once watching', async () => {
+    const onChange = vi.fn();
+    temp.store.on('change', onChange);
+    await temp.store.updateSettings({ lanAdvertise: true });
+    await settle();
+    expect(onChange).not.toHaveBeenCalled();
+
+    temp.store.startWatching();
+    await settle();
+    await temp.store.updateSettings({ lanAdvertise: false });
+    await vi.waitFor(() => expect(onChange).toHaveBeenCalledTimes(1), { timeout: 3000 });
+    await temp.store.saveWorkspace({ name: 'Team', slug: 'team', enabled: true, skills: [] });
+    await vi.waitFor(() => expect(onChange).toHaveBeenCalledTimes(2), { timeout: 3000 });
   });
 
   it('refuses to delete a workspace that is not there, naming the ones that are', async () => {
@@ -554,7 +599,7 @@ describe('ConfigStore skill tags', () => {
     expect(temp.store.getSkill('tagged')?.tags).toEqual(['Backend', 'testing']);
 
     // A fresh store reading the same file sees the same tags.
-    const reopened = new ConfigStore(temp.dir);
+    const reopened = new ConfigStore({ db: temp.db, dataDir: temp.dir });
     await reopened.init();
     expect(reopened.getSkill('tagged')?.tags).toEqual(['Backend', 'testing']);
     await reopened.close();
@@ -605,9 +650,9 @@ describe('ConfigStore usage analytics', () => {
     expect(stats.count).toBe(2);
     expect(stats.lastUsedAt).not.toBeNull();
 
-    // close() flushes the pending usage.json write; a fresh store reads it back.
+    // close() flushes the pending write; a fresh store reads it back.
     await temp.store.close();
-    const reopened = new ConfigStore(temp.dir);
+    const reopened = new ConfigStore({ db: temp.db, dataDir: temp.dir });
     await reopened.init();
     expect(reopened.getUsage('used')).toEqual(stats);
     await reopened.close();
@@ -649,7 +694,7 @@ describe('ConfigStore usage analytics', () => {
     await settle();
 
     temp.store.recordSkillUse('watched');
-    await vi.waitFor(() => expect(existsSync(path.join(temp.dir, 'usage.json'))).toBe(true), { timeout: 2000 });
+    await vi.waitFor(async () => expect((await readUsage(temp.db)).get('watched')?.count).toBe(1), { timeout: 2000 });
     await settle();
     expect(onChange).not.toHaveBeenCalled();
   });

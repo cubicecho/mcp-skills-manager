@@ -1,4 +1,4 @@
-import { mkdtemp, readFile, rm, stat } from 'node:fs/promises';
+import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import type express from 'express';
@@ -6,9 +6,12 @@ import request from 'supertest';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { buildApp } from './app.ts';
 import { createAuthMiddleware, resolveAuth } from './auth.ts';
+import { readSettings } from './config/records.ts';
 import { ConfigStore } from './config/store.ts';
+import { useTestDb } from './test/test-db.ts';
 
 describe('bearer auth', () => {
+  const database = useTestDb();
   let dir: string;
   let store: ConfigStore;
 
@@ -17,18 +20,17 @@ describe('bearer auth', () => {
    * @returns The app, ready for supertest.
    */
   async function startApp(): Promise<express.Express> {
-    store = new ConfigStore(dir);
+    store = new ConfigStore({ db: database.db, dataDir: dir });
     await store.init();
     return buildApp({ store, port: 4321, appDistDir: path.join(dir, 'no-app') });
   }
 
   /**
-   * Reads the token persisted in settings.json.
+   * Reads the stored token.
    * @returns The token, or null when none is stored.
    */
   async function storedToken(): Promise<string | null> {
-    const raw = await readFile(path.join(dir, 'config/settings.json'), 'utf8');
-    return (JSON.parse(raw) as { authToken: string | null }).authToken;
+    return (await readSettings(database.db))?.authToken ?? null;
   }
 
   beforeEach(async () => {
@@ -68,7 +70,7 @@ describe('bearer auth', () => {
     expect(await storedToken()).toBeNull();
   });
 
-  it('takes the token from MCP_SKILLS_TOKEN over the one in settings.json', async () => {
+  it('takes the token from MCP_SKILLS_TOKEN over the stored one', async () => {
     await startApp();
     const fromSettings = store.getSettings().authToken ?? '';
     await store.close();
@@ -117,12 +119,6 @@ describe('bearer auth', () => {
     await store.close();
     await startApp();
     expect(store.getSettings().authToken).toBe(first);
-  });
-
-  it('writes settings.json readable by its owner only', async () => {
-    await startApp();
-    const { mode } = await stat(path.join(dir, 'config/settings.json'));
-    expect(mode & 0o777).toBe(0o600);
   });
 
   it('refuses every request when auth is on and there is no token to match', async () => {

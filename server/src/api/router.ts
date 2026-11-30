@@ -133,7 +133,7 @@ export function createApiRouter(deps: ApiDeps): Router {
       uptimeSeconds: Math.floor((Date.now() - startedAt) / MS_PER_SECOND),
       skillCount: store.getSkills().length,
       workspaceCount: store.getWorkspaces().length,
-      // Report the *effective* auth state: SECURE_LOCAL_NET overrides settings.json,
+      // Report the *effective* auth state: SECURE_LOCAL_NET overrides the settings,
       // matching the auth middleware in app.ts.
       authEnabled: isAuthEffective(store.getSettings()),
       port,

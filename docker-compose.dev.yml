@@ -1,0 +1,15 @@
+# Postgres alone, to run the deployed entry point (`npm start`) or migrations against: `npm run db:up`.
+# `npm run dev` needs none of it: it runs on the bin's local database.
+name: mcp-skills-manager-dev
+services:
+  postgres:
+    image: postgres:18-alpine
+    restart: unless-stopped
+    environment: { POSTGRES_USER: mcp_skills, POSTGRES_PASSWORD: mcp_skills, POSTGRES_DB: mcp_skills }
+    ports:
+      # Loopback by default. Set DEV_BIND=0.0.0.0 when the Docker daemon is remote (`docker context ls`).
+      - '${DEV_BIND:-127.0.0.1}:${POSTGRES_PORT:-5437}:5432'
+    volumes: [mcp_skills_dev_pgdata:/var/lib/postgresql]
+    healthcheck: { test: ['CMD-SHELL', 'pg_isready -U mcp_skills -d mcp_skills'], interval: 5s, timeout: 5s, retries: 10 }
+volumes:
+  mcp_skills_dev_pgdata:

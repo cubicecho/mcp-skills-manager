@@ -1,5 +1,5 @@
 import { execFile } from 'node:child_process';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { promisify } from 'node:util';
@@ -8,7 +8,6 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
 import { ResourceListChangedNotificationSchema } from '@modelcontextprotocol/sdk/types.js';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { ConfigStore } from './config/store.ts';
 
 // The bin as an MCP client config runs it: no command is stdio, bridged to a daemon the first session starts.
 
@@ -78,10 +77,10 @@ describe('the mcp-skills bin', { timeout: PROCESS_TEST_TIMEOUT_MS }, () => {
       second.setNotificationHandler(ResourceListChangedNotificationSchema, () => resolve());
     });
     // A hand edit to the data dir, as another tool would make it: the daemon's watcher picks it up.
-    const editor = new ConfigStore(dataDir);
-    await editor.init();
-    await editor.createSkill({ name: 'added-later', description: 'd', body: 'b' });
-    await editor.close();
+    await writeFile(
+      path.join(dataDir, 'skills', 'added-later.md'),
+      '---\nname: added-later\ndescription: d\n---\n\nb\n',
+    );
     await expect(
       Promise.race([
         changed,
