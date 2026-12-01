@@ -1,8 +1,7 @@
 import { badInput, ErrorCode, graphqlLogger, REQUEST_ID, useOperationLimits } from '@cubicecho/server-kit/graphql';
 import { HttpStatus } from '@mcp-skills/shared';
 import express, { type ErrorRequestHandler, type Request, type RequestHandler, Router } from 'express';
-import { GraphQLError } from 'graphql';
-import { createYoga, maskError } from 'graphql-yoga';
+import { createYoga } from 'graphql-yoga';
 import { ConflictingCredentialsError, readCaller } from '../auth/caller.ts';
 import { toFetchHeaders } from '../auth/middleware.ts';
 import { GRAPHQL_DEFAULTS } from '../core/defaults.ts';
@@ -53,21 +52,6 @@ const refuseBody: ErrorRequestHandler = (error, _req, res, next) => {
   res.status(status).json({ errors: [refusal] });
 };
 
-/**
- * Masks an unexpected error, logging its cause with the stack, which the kit's logger is not given.
- *
- * @param error - What a resolver threw.
- * @param message - What the client reads instead.
- * @returns The masked error, or a coded one as it is.
- */
-function maskAndLog(error: unknown, message: string): Error {
-  const masked = maskError(error, message, false);
-  if (masked !== error) {
-    console.error('[graphql]', loggableError(error instanceof GraphQLError ? (error.originalError ?? error) : error));
-  }
-  return masked;
-}
-
 /** The client address of a request that has none. */
 const UNKNOWN_IP = 'unknown';
 
@@ -99,8 +83,9 @@ export function createGraphQLRouter(server: ServerContext): Router {
     // Yoga's default answers any origin.
     cors: false,
     multipart: false,
-    maskedErrors: { isDev: false, maskError: maskAndLog },
-    // Masked errors are logged with their real cause. Variables never are.
+    // A development server must not answer the cause either.
+    maskedErrors: { isDev: false },
+    // Masked errors are logged with their real cause. Variables and a query's values never are.
     logging: graphqlLogger,
     requestId: REQUEST_ID,
     // biome-ignore lint/correctness/useHookAtTopLevel: an Envelop plugin, not a React hook

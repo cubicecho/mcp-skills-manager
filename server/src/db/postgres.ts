@@ -1,9 +1,9 @@
+import { requiresSsl } from '@cubicecho/server-kit/db';
 import { drizzle } from 'drizzle-orm/node-postgres';
 import { migrate } from 'drizzle-orm/node-postgres/migrator';
 import pg from 'pg';
 import { type Database, MIGRATIONS_FOLDER, requireKnownMigrations } from './database.ts';
 import { relations } from './relations.ts';
-import { requiresSsl } from './ssl.ts';
 
 /** The advisory lock held while migrating: an arbitrary number no other lock in the database uses. */
 const MIGRATION_LOCK = 4_203_601;

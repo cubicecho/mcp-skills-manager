@@ -1,4 +1,7 @@
+import { inspect } from 'node:util';
 import { ErrorCode, OPERATION_LIMIT_DEFAULTS } from '@cubicecho/server-kit/graphql';
+import { sql } from 'drizzle-orm';
+import { DrizzleQueryError } from 'drizzle-orm/errors';
 import { isObjectType, printSchema } from 'graphql';
 import request from 'supertest';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -389,6 +392,48 @@ describe('the GraphQL API', () => {
     expect(output).toContain('the disk is on fire');
     expect(output).not.toContain('a secret body');
     vi.restoreAllMocks();
+  });
+
+  it.each([
+    ['a generated read', '{ skills(where: { name: { eq: "a-secret" } }) { id } }', 'skills'],
+    ['a write', 'mutation { createSkill(input: { name: "x", description: "a-secret", body: "b" }) { id } }', 'skills'],
+    ["the caller's session", '{ me { id } }', 'sessions'],
+    ["better-auth's own write", 'mutation { createApiKey(name: "a-secret") { key } }', 'apikeys'],
+  ])('logs a query that failed in %s once, with where it was and none of its values', async (_case, query, table) => {
+    await temp.db.execute(sql.raw(`alter table ${table} rename to ${table}_gone`));
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      expect(await refused(query)).toMatchObject({ extensions: { code: 'INTERNAL_SERVER_ERROR' } });
+    } finally {
+      await temp.db.execute(sql.raw(`alter table ${table}_gone rename to ${table}`));
+    }
+    const lines = logged.mock.calls.map((line) => line.map((part) => inspect(part, { depth: null })).join(' '));
+    logged.mockRestore();
+    const masked = lines.filter((line) => line.includes('[graphql]'));
+    expect(masked).toHaveLength(1);
+    expect(masked[0]).toMatch(/query failed.*does not exist[\s\S]*\n\s+at /i);
+    for (const value of ['a-secret', authorization.replace('Bearer ', '')]) {
+      expect(lines.join('\n')).not.toContain(value);
+    }
+  });
+
+  it('logs no value of a failed query that another error was caused by', async () => {
+    const failed = new DrizzleQueryError(
+      'insert into sessions values ($1)',
+      ['a-secret\n    at a-secret'],
+      new Error('it is full'),
+    );
+    const wrapped = new Error(`Could not save: ${failed.message}`, { cause: failed });
+    vi.spyOn(temp.store, 'createSkill').mockRejectedValue(wrapped);
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
+    await refused('mutation { createSkill(input: { name: "x" }) { id } }');
+    const output = inspect(logged.mock.calls, { depth: null });
+    const { length } = logged.mock.calls;
+    vi.restoreAllMocks();
+    expect(length).toBe(1);
+    expect(output).toContain('it is full');
+    expect(output).toContain('graphql.test.ts');
+    expect(output).not.toContain('a-secret');
   });
 
   it('refuses bad input with a code', async () => {

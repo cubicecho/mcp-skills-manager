@@ -1,6 +1,7 @@
 import type { ApiError, ApiErrorCode } from '@mcp-skills/shared';
 import { DrizzleQueryError } from 'drizzle-orm/errors';
 import type { Response } from 'express';
+import { GraphQLError } from 'graphql';
 
 /** An error carrying an HTTP status code; rendered by the API error middleware as { error, detail? }. */
 export class HttpError extends Error {
@@ -66,7 +67,11 @@ function failedQuery(err: unknown): DrizzleQueryError | undefined {
   if (err instanceof DrizzleQueryError) {
     return err;
   }
-  return err instanceof Error ? failedQuery(err.cause) : undefined;
+  if (err instanceof Error === false) {
+    return undefined;
+  }
+  // A generated read's failure arrives as a GraphQL error that repeats its message.
+  return failedQuery(err instanceof GraphQLError ? err.originalError : err.cause);
 }
 
 /**
@@ -84,18 +89,23 @@ export function loggableError(err: unknown): unknown {
   const code = query.cause !== undefined && 'code' in query.cause ? ` (${String(query.cause.code)})` : '';
   const failure = `A database query failed${code}: ${errorMessage(query.cause)}`;
   const safe = new Error(err === query ? failure : `${withoutValues(err.message)}: ${failure}`);
-  safe.stack = [`Error: ${safe.message}`, ...stackFrames(err)].join('\n');
+  // better-auth hides the stack of what it wraps one in.
+  const frames = [err, query].map(stackFrames).find(({ length }) => length > 0) ?? [];
+  safe.stack = [`Error: ${safe.message}`, ...frames].join('\n');
   return safe;
 }
 
 /**
- * Reads where an error was thrown, without its message, which the stack repeats.
+ * Reads where an error was thrown, without its message, which the stack repeats and in which a value can have a line
+ * that looks like a place.
  *
  * @param err - The error.
- * @returns The stack's lines that name a place.
+ * @returns The stack's lines that name a place; none when the message has changed since.
  */
-function stackFrames(err: Error): string[] {
-  return (err.stack ?? '').split('\n').filter((line) => /^\s+at /.test(line));
+function stackFrames({ message, stack = '' }: Error): string[] {
+  const start = stack.lastIndexOf(message);
+  const lines = start === -1 ? [] : stack.slice(start + message.length).split('\n');
+  return lines.filter((line) => /^\s+at /.test(line));
 }
 
 /**

@@ -1,4 +1,5 @@
 import path from 'node:path';
+import { isPrivateHost } from '@cubicecho/server-kit/db';
 import { Access } from './auth/access.ts';
 import {
   appUrl,
@@ -12,7 +13,6 @@ import { DATABASE_DEFAULTS, EnvVar } from './core/defaults.ts';
 import { errorMessage, loggableError } from './core/errors.ts';
 import { connectTimeoutMs, databaseUrl } from './db/database-url.ts';
 import { openPostgres } from './db/postgres.ts';
-import { isPrivateHost } from './db/ssl.ts';
 import { requirePostgres } from './db/version.ts';
 import { waitForDatabase } from './db/wait.ts';
 import { type SignInOptions, startServer } from './http/serve.ts';

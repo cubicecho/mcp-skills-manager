@@ -1,4 +1,5 @@
 import { setTimeout as sleep } from 'node:timers/promises';
+import { errorCode } from '@cubicecho/server-kit/db';
 import { sql } from 'drizzle-orm';
 import { DATABASE_DEFAULTS, type DatabaseSettings } from '../core/defaults.ts';
 
@@ -15,28 +16,15 @@ const RETRYABLE_CODES: readonly string[] = [
   '57P03',
 ];
 
-/** What node-postgres says, with no code, when a Postgres that is still starting hangs up during the handshake. */
+/**
+ * What node-postgres says, with no code, when a Postgres that is still starting hangs up during the handshake. The
+ * kit's `waitForDatabase` gives up on it, which is why this one is here.
+ */
 const HUNG_UP = 'Connection terminated unexpectedly';
 
 /** The least a database has to do for boot to ask whether it is up. */
 export interface Queryable {
   execute: (query: ReturnType<typeof sql>) => Promise<unknown>;
-}
-
-/**
- * The driver or errno code of `error`, or of whatever caused it. Drizzle wraps the driver's error.
- *
- * @param error - Whatever was thrown.
- * @returns The code, or undefined when there is none.
- */
-export function errorCode(error: unknown): string | undefined {
-  if (typeof error !== 'object' || error === null) {
-    return undefined;
-  }
-  if ('code' in error && typeof error.code === 'string') {
-    return error.code;
-  }
-  return 'cause' in error ? errorCode(error.cause) : undefined;
 }
 
 /**
