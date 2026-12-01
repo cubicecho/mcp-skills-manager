@@ -16,7 +16,7 @@ import { useTempStore } from '../test/temp-store.ts';
 import { Access } from './access.ts';
 import { claimFirstAdmin } from './admin.ts';
 import type { AuthOptions } from './better-auth.ts';
-import { LOCAL_ADMIN_EMAIL } from './local-admin.ts';
+import { forgetLocalAdmin, LOCAL_ADMIN_EMAIL } from './local-admin.ts';
 
 /** A GraphQL answer, shaped by the query each test sends. */
 // biome-ignore lint/suspicious/noExplicitAny: each test reads the fields its own query asked for
@@ -316,6 +316,28 @@ describe('signing in', () => {
       expect((await send('{ skills { id } }')).errors[0].extensions.code).toBe(ErrorCode.Unauthenticated);
     },
   );
+
+  it('makes the first person the admin though the network signed in a local one', async () => {
+    start(Access.TrustedNetwork);
+    await send('mutation { signInLocally { token } }');
+    const roles = [];
+    for (const person of [await signInPerson(auth), await signInPerson(auth)]) {
+      roles.push((await send('{ me { role } }', {}, person.token)).data.me.role);
+    }
+    expect(roles).toEqual(['ADMIN', 'USER']);
+  });
+
+  it('ends the local admin once the network is no longer trusted, and keeps people and keys', async () => {
+    start(Access.TrustedNetwork);
+    const local = (await send('mutation { signInLocally { token } }')).data.signInLocally;
+    const person = await signInPerson(auth);
+    const made = await send('mutation { createApiKey(name: "an agent") { key } }', {}, local.token);
+    await forgetLocalAdmin(temp.db);
+    start(Access.Guarded);
+    expect((await send('{ me { role } }', {}, local.token)).errors[0].extensions.code).toBe(ErrorCode.Unauthenticated);
+    expect((await send('{ me { role } }', {}, person.token)).data.me.role).toBe('ADMIN');
+    expect((await send('{ skills { id } }', {}, made.data.createApiKey.key)).errors).toBeUndefined();
+  });
 
   it('signs nobody in by where they are on a server that is not trusted', async () => {
     const refused = await send('mutation { signInLocally { token } }');

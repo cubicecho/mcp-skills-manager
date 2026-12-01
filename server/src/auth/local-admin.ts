@@ -46,3 +46,13 @@ export async function signInLocalAdmin(db: DB, auth: Auth): Promise<IssuedSessio
   const session = await internalAdapter.createSession(user.id);
   return { token: session.token, userId: user.id };
 }
+
+/**
+ * Deletes the local admin with its sessions, for a server that no longer signs people in by where they are: whoever was
+ * on its network would stay an admin otherwise. The API keys made there stay, as agents go on using them.
+ *
+ * @param db - The database.
+ */
+export async function forgetLocalAdmin(db: DB): Promise<void> {
+  await db.delete(users).where(eq(users.email, LOCAL_ADMIN_EMAIL));
+}

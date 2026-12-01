@@ -5,6 +5,7 @@ import { Access } from './auth/access.ts';
 import { hasUsers } from './auth/admin.ts';
 import { type AuthOptions, createAuth } from './auth/better-auth.ts';
 import { CredentialWatch } from './auth/credential-watch.ts';
+import { forgetLocalAdmin } from './auth/local-admin.ts';
 import { ConfigStore } from './config/store.ts';
 import { EnvVar } from './core/defaults.ts';
 import type { Database } from './db/database.ts';
@@ -84,6 +85,9 @@ export async function startServer(options: StartServerOptions): Promise<StartedS
   const watch = new CredentialWatch(database.db);
   const appUrl = options.signIn.appUrl(port);
   const isPairable = access !== Access.Loopback;
+  if (access === Access.Guarded) {
+    await forgetLocalAdmin(database.db);
+  }
   const auth = createAuth(database.db, { secret, appUrl, pinned, isPairable, startedAt });
   // Now, so a provider that cannot be stored stops the boot and not the first sign-in.
   const { providers } = await auth.api.listOidcProviders({ headers: new Headers() });

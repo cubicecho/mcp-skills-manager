@@ -1,6 +1,14 @@
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { Access } from './auth/access.ts';
-import { signInLines } from './serve.ts';
+import { openLocalDatabase } from './db/pglite.ts';
+import { signInLines, startServer } from './serve.ts';
+import { bearer, TEST_APP_URL, TEST_SECRET } from './test/sign-in.ts';
+
+/** It starts two servers on a database of their own. */
+const SERVER_TEST_TIMEOUT_MS = 60_000;
 
 const STATE = { access: Access.Guarded, appUrl: 'https://skills.example.com', providers: 1, isClaimed: true };
 
@@ -22,5 +30,39 @@ describe('what the boot log says about signing in', () => {
   it('says where nobody is asked', () => {
     expect(signInLines({ ...STATE, access: Access.TrustedNetwork }, {}).join('\n')).toContain('Private networks only');
     expect(signInLines({ ...STATE, access: Access.Loopback }, {}).join('\n')).toContain('only this computer');
+  });
+});
+
+describe('a server whose network is no longer trusted', { timeout: SERVER_TEST_TIMEOUT_MS }, () => {
+  /** Starts a server, asks it something, and stops it. */
+  async function askServer(dataDir: string, access: Access, query: string, token?: string) {
+    const database = await openLocalDatabase(dataDir);
+    await database.ensureSchema();
+    const signIn = { access, secret: TEST_SECRET, appUrl: () => TEST_APP_URL };
+    const server = await startServer({ database, dataDir, host: '127.0.0.1', port: 0, signIn, log: () => {} });
+    try {
+      const response = await fetch(`http://127.0.0.1:${server.port}/graphql`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: bearer(token) } : {}) },
+        body: JSON.stringify({ query }),
+      });
+      return await response.json();
+    } finally {
+      await server.close();
+    }
+  }
+
+  it('ends the sessions it gave to whoever was on it', async () => {
+    const dataDir = await mkdtemp(path.join(tmpdir(), 'mcp-skills-serve-'));
+    try {
+      const signedIn = await askServer(dataDir, Access.TrustedNetwork, 'mutation { signInLocally { token } }');
+      const { token } = signedIn.data.signInLocally;
+      const trusted = await askServer(dataDir, Access.TrustedNetwork, '{ me { role } }', token);
+      expect(trusted.data.me.role).toBe('ADMIN');
+      const guarded = await askServer(dataDir, Access.Guarded, '{ me { role } }', token);
+      expect(guarded.errors[0].extensions.code).toBe('UNAUTHENTICATED');
+    } finally {
+      await rm(dataDir, { recursive: true, force: true });
+    }
   });
 });

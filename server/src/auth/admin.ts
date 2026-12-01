@@ -4,12 +4,14 @@ import { MS_PER_MINUTE } from '../core/consts.ts';
 import { SIGN_IN_DEFAULTS } from '../core/defaults.ts';
 import type { DB } from '../db/database.ts';
 import { Role, users } from '../db/tables/users.ts';
+import { LOCAL_ADMIN_EMAIL } from './local-admin.ts';
 
 /** The advisory lock held while the first admin is made: an arbitrary number no other lock in the database uses. */
 const ADMIN_LOCK = 4_203_602;
 
 /**
- * Makes an account the admin when there is none.
+ * Makes an account the admin when no person is. The local admin is no person: whoever signs in first through a provider
+ * is the admin even where the network was trusted before.
  *
  * @param db - The database.
  * @param userId - The account just created.
@@ -20,7 +22,11 @@ const ADMIN_LOCK = 4_203_602;
 export async function claimFirstAdmin(db: DB, userId: string): Promise<void> {
   await db.transaction(async (tx) => {
     await tx.execute(sql`select pg_advisory_xact_lock(${ADMIN_LOCK})`);
-    const admins = await tx.select({ id: users.id }).from(users).where(eq(users.role, Role.Admin)).limit(1);
+    const admins = await tx
+      .select({ id: users.id })
+      .from(users)
+      .where(and(eq(users.role, Role.Admin), ne(users.email, LOCAL_ADMIN_EMAIL)))
+      .limit(1);
     if (admins.length === 0) {
       await tx
         .update(users)

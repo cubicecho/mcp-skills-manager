@@ -405,7 +405,9 @@ kept. A key reads and changes skills and workspaces over `/mcp`, `/graphql` and 
 sessions or sign-in. Revoking one cuts off whatever uses it at once, open streams included.
 
 On a **trusted network**, `SECURE_LOCAL_NET=true` signs whoever opens the web UI in as a local admin and leaves `/mcp`
-open. `/api` and `/graphql` still take a key or a session.
+open. `/api` and `/graphql` still take a key or a session. The first person to sign in through a provider is the admin
+there too. Turning it off deletes the local admin and ends its sessions at the next start. API keys made there stay: revoke
+the ones you do not know.
 
 Requests from pages of other sites are refused, as are ones that reach a trusted server under a name it does not know:
 set `APP_URL` to the address you open it at. Cookies are never read.
