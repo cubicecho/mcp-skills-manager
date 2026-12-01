@@ -25,8 +25,8 @@ describe('discovery documents', () => {
   });
 
   it('lists /mcp and every enabled workspace, each with a card on the address the client used', async () => {
-    await temp.store.saveWorkspace({ name: 'Backend', slug: 'backend', enabled: true, skills: [] });
-    await temp.store.saveWorkspace({ name: 'Off', slug: 'off', enabled: false, skills: [] });
+    await temp.store.createWorkspace({ name: 'Backend', slug: 'backend', enabled: true, skills: [] });
+    await temp.store.createWorkspace({ name: 'Off', slug: 'off', enabled: false, skills: [] });
 
     const catalog = parseAiCatalog((await request(app()).get('/.well-known/ai-catalog.json')).body, 'test');
     const cardUrls = catalog.entries.map((entry) => entry.url ?? '');
@@ -51,7 +51,7 @@ describe('discovery documents', () => {
   });
 
   it('does not serve a card for a disabled workspace', async () => {
-    await temp.store.saveWorkspace({ name: 'Off', slug: 'off', enabled: false, skills: [] });
+    await temp.store.createWorkspace({ name: 'Off', slug: 'off', enabled: false, skills: [] });
     expect((await request(app()).get('/mcp/w/off/server-card')).status).toBe(401);
   });
 

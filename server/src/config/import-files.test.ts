@@ -76,8 +76,10 @@ describe('the first start on an old data dir', () => {
       lanAdvertise: false,
     });
     expect(store.getWorkspaces()).toEqual([
-      { name: 'Misnamed', slug: 'misnamed', enabled: false, skills: [] },
+      { id: expect.any(String), version: 1, name: 'Misnamed', slug: 'misnamed', enabled: false, skills: [] },
       {
+        id: expect.any(String),
+        version: 1,
         name: 'Team',
         slug: 'team',
         enabled: true,

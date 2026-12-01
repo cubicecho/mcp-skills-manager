@@ -256,7 +256,7 @@ describe('MCP authoring tools', () => {
   });
 
   it("serves a workspace only its own skills: another workspace's skill is not listed, loadable or readable", async () => {
-    await temp.store.saveWorkspace({ name: 'Other', slug: 'other', enabled: true, skills: [] });
+    await temp.store.createWorkspace({ name: 'Other', slug: 'other', enabled: true, skills: [] });
     const other = await connect(temp.store, 'other');
     await other.callTool({ name: 'create_skill', arguments: { name: 'theirs', body: 'private' } });
 
@@ -268,7 +268,7 @@ describe('MCP authoring tools', () => {
   });
 
   it('refuses, from a workspace endpoint, every authoring tool aimed at a skill the workspace does not serve', async () => {
-    await temp.store.saveWorkspace({ name: 'Other', slug: 'other', enabled: true, skills: [] });
+    await temp.store.createWorkspace({ name: 'Other', slug: 'other', enabled: true, skills: [] });
     const other = await connect(temp.store, 'other');
     await other.callTool({ name: 'create_skill', arguments: { name: 'theirs', body: 'private passage' } });
     await other.callTool({

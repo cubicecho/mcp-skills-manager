@@ -1,16 +1,30 @@
 // What the store keeps in the database: settings, workspaces and usage, in the shapes the rest of the server reads.
-import type { SettingsFile, SkillUsage, WorkspaceConfig } from '@mcp-skills/shared';
-import { asc, eq, isNull, notInArray } from 'drizzle-orm';
+import type { SettingsFile, SkillUsage, Workspace, WorkspaceConfig } from '@mcp-skills/shared';
+import { asc, eq, inArray, isNull, notInArray } from 'drizzle-orm';
 import type { DB, Transaction } from '../db/database.ts';
 import { settings } from '../db/tables/settings.ts';
 import { skillUsage } from '../db/tables/skill-usage.ts';
 import { skills as skillRows } from '../db/tables/skills.ts';
 import { workspaceSkills } from '../db/tables/workspace-skills.ts';
-import { workspaces } from '../db/tables/workspaces.ts';
+import { type WorkspaceRow, workspaces } from '../db/tables/workspaces.ts';
 import { skillIds } from './skill-records.ts';
 
 /** The largest count a usage row holds: Postgres's integer. */
 const MAX_COUNT = 2_147_483_647;
+
+/** A workspace row locked for a change, with its members in order. */
+export interface LockedWorkspace {
+  row: WorkspaceRow;
+  skillIds: string[];
+}
+
+/** What a workspace is stored with. */
+export interface WorkspaceContent extends Pick<WorkspaceRow, 'name' | 'slug' | 'enabled'> {
+  description?: string | null;
+  skillToolMode?: WorkspaceRow['skillToolMode'];
+  /** Its members in order, each once. */
+  skillIds: readonly string[];
+}
 
 /** Runs queries: the database, or a transaction in it. */
 type Queries = Pick<DB, 'select' | 'insert' | 'update' | 'delete'>;
@@ -115,15 +129,45 @@ export async function claimAuthToken(db: Queries, generated: string): Promise<st
  * @param db - The database.
  * @returns The workspaces.
  */
-export async function readWorkspaces(db: Queries): Promise<WorkspaceConfig[]> {
-  const rows = await db.select().from(workspaces);
+export function readWorkspaces(db: Queries): Promise<Workspace[]> {
+  return readRows(db);
+}
+
+/**
+ * Reads one workspace.
+ *
+ * @param db - The database.
+ * @param id - Its id.
+ * @returns The workspace. Throws when it is gone.
+ */
+export async function readWorkspace(db: Queries, id: string): Promise<Workspace> {
+  const [workspace] = await readRows(db, id);
+  if (workspace === undefined) {
+    throw new Error(`[db] Workspace ${id} is not there`);
+  }
+  return workspace;
+}
+
+/**
+ * Reads every workspace, or one, each with its skills in order.
+ *
+ * @param db - The database.
+ * @param [id] - The one's id.
+ * @returns The workspaces.
+ */
+async function readRows(db: Queries, id?: string): Promise<Workspace[]> {
+  const rows = await db
+    .select()
+    .from(workspaces)
+    .where(id === undefined ? undefined : eq(workspaces.id, id));
   const members = await db
     .select({ workspaceId: workspaceSkills.workspaceId, name: skillRows.name })
     .from(workspaceSkills)
     .innerJoin(skillRows, eq(skillRows.id, workspaceSkills.skillId))
+    .where(id === undefined ? undefined : eq(workspaceSkills.workspaceId, id))
     .orderBy(asc(workspaceSkills.position));
-  return rows.map((row) =>
-    storedWorkspace({
+  return rows.map((row) => ({
+    ...storedWorkspace({
       name: row.name,
       slug: row.slug,
       enabled: row.enabled,
@@ -131,11 +175,99 @@ export async function readWorkspaces(db: Queries): Promise<WorkspaceConfig[]> {
       skillToolMode: row.skillToolMode ?? undefined,
       skills: members.filter((member) => member.workspaceId === row.id).map((member) => member.name),
     }),
-  );
+    id: row.id,
+    version: row.version,
+  }));
 }
 
 /**
- * Creates or replaces a workspace by slug, with exactly the skills it names; a name no skill has is dropped.
+ * Locks a workspace's row for a change.
+ *
+ * @param tx - The transaction, which holds the lock.
+ * @param id - The workspace's id.
+ * @returns The workspace as it is, or null when it is gone.
+ */
+export async function lockWorkspace(tx: Transaction, id: string): Promise<LockedWorkspace | null> {
+  const [row] = await tx.select().from(workspaces).where(eq(workspaces.id, id)).for('update');
+  if (row === undefined) {
+    return null;
+  }
+  const members = await tx
+    .select({ skillId: workspaceSkills.skillId })
+    .from(workspaceSkills)
+    .where(eq(workspaceSkills.workspaceId, id))
+    .orderBy(asc(workspaceSkills.position));
+  return { row, skillIds: members.map((member) => member.skillId) };
+}
+
+/**
+ * Creates a workspace.
+ *
+ * @param tx - The transaction.
+ * @param content - What it holds. A member that is no skill is left out.
+ * @returns Its id, or null when its slug is taken.
+ */
+export async function insertWorkspace(
+  tx: Transaction,
+  { skillIds: members, ...values }: WorkspaceContent,
+): Promise<string | null> {
+  const [made] = await tx
+    .insert(workspaces)
+    .values(values)
+    .onConflictDoNothing({ target: workspaces.slug })
+    .returning({ id: workspaces.id });
+  if (made === undefined) {
+    return null;
+  }
+  await setMembers(tx, made.id, members);
+  return made.id;
+}
+
+/**
+ * Replaces what a locked workspace holds, as its next version.
+ *
+ * @param tx - The transaction.
+ * @param locked - The workspace.
+ * @param content - What it is to hold. A member that is no skill is left out.
+ */
+export async function saveWorkspace(
+  tx: Transaction,
+  { row }: LockedWorkspace,
+  { skillIds: members, ...values }: WorkspaceContent,
+): Promise<void> {
+  await tx
+    .update(workspaces)
+    .set({ ...values, version: row.version + 1 })
+    .where(eq(workspaces.id, row.id));
+  await setMembers(tx, row.id, members);
+}
+
+/**
+ * Replaces a workspace's members.
+ *
+ * @param tx - The transaction.
+ * @param workspaceId - The workspace.
+ * @param members - The skills' ids in order; one that is no skill is left out.
+ */
+async function setMembers(tx: Transaction, workspaceId: string, members: readonly string[]): Promise<void> {
+  await tx.delete(workspaceSkills).where(eq(workspaceSkills.workspaceId, workspaceId));
+  // Held until the commit, so none is deleted between this and the insert.
+  const live = await tx
+    .select({ id: skillRows.id })
+    .from(skillRows)
+    .where(inArray(skillRows.id, [...members]))
+    .for('key share');
+  const liveIds = new Set(live.map(({ id }) => id));
+  const rows = members
+    .filter((skillId) => liveIds.has(skillId))
+    .map((skillId, position) => ({ workspaceId, skillId, position }));
+  if (rows.length > 0) {
+    await tx.insert(workspaceSkills).values(rows);
+  }
+}
+
+/**
+ * Creates or replaces a workspace an import brings, by slug, with exactly the skills it names; a name no skill has is dropped.
  *
  * @param tx - The transaction.
  * @param config - A validated workspace.
@@ -151,25 +283,12 @@ export async function upsertWorkspace(tx: Transaction, config: WorkspaceConfig):
   if (stored === undefined) {
     throw new Error(`Saving workspace "${slug}" returned no row`);
   }
-  await tx.delete(workspaceSkills).where(eq(workspaceSkills.workspaceId, stored.id));
   const ids = await skillIds(tx, skills);
-  const members = skills.flatMap((skillName) => ids.get(skillName) ?? []);
-  if (members.length > 0) {
-    await tx
-      .insert(workspaceSkills)
-      .values(members.map((skillId, position) => ({ workspaceId: stored.id, skillId, position })));
-  }
-}
-
-/**
- * Moves a workspace to another slug, which must be free.
- *
- * @param db - The database.
- * @param from - The slug it has.
- * @param to - The slug it is to have.
- */
-export async function moveWorkspace(db: Queries, from: string, to: string): Promise<void> {
-  await db.update(workspaces).set({ slug: to }).where(eq(workspaces.slug, from));
+  await setMembers(
+    tx,
+    stored.id,
+    skills.flatMap((skillName) => ids.get(skillName) ?? []),
+  );
 }
 
 /**
@@ -185,13 +304,25 @@ export async function workspaceSlug(db: Queries, id: string): Promise<string | n
 }
 
 /**
+ * Finds the workspace that has a slug.
+ *
+ * @param db - The database.
+ * @param slug - The slug.
+ * @returns Its id, or null when none has it.
+ */
+export async function workspaceWithSlug(db: Queries, slug: string): Promise<string | null> {
+  const [row] = await db.select({ id: workspaces.id }).from(workspaces).where(eq(workspaces.slug, slug));
+  return row?.id ?? null;
+}
+
+/**
  * Deletes a workspace and its memberships.
  *
  * @param db - The database.
- * @param slug - The workspace's slug.
+ * @param id - The workspace's id.
  */
-export async function deleteWorkspace(db: Queries, slug: string): Promise<void> {
-  await db.delete(workspaces).where(eq(workspaces.slug, slug));
+export async function deleteWorkspace(db: Queries, id: string): Promise<void> {
+  await db.delete(workspaces).where(eq(workspaces.id, id));
 }
 
 /**

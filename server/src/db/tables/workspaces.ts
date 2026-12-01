@@ -1,6 +1,6 @@
 import type { SkillToolMode } from '@mcp-skills/shared';
 import { sql } from 'drizzle-orm';
-import { boolean, check, pgTable, text, timestamp, uniqueIndex, uuid } from 'drizzle-orm/pg-core';
+import { boolean, check, integer, pgTable, text, timestamp, uniqueIndex, uuid } from 'drizzle-orm/pg-core';
 
 /** A named group of skills, served at /mcp/w/<slug>. */
 export const workspaces = pgTable(
@@ -16,6 +16,8 @@ export const workspaces = pgTable(
     description: text('description'),
     /** Overrides `settings.skillToolMode`. Null inherits it. */
     skillToolMode: text('skill_tool_mode').$type<SkillToolMode>(),
+    /** Counts its changes, its members' included, from 1. An edit carries the one it was based on. */
+    version: integer('version').notNull().default(1),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp('updated_at', { withTimezone: true })
       .notNull()

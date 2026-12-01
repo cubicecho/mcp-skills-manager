@@ -327,10 +327,10 @@ describe('ConfigStore skillToolMode resolution', () => {
 
   it('inherits the global mode for a workspace with no override, and overrides when set', async () => {
     await temp.store.updateSettings({ skillToolMode: 'loader' });
-    const inheriting = await temp.store.saveWorkspace({ name: 'A', slug: 'a', enabled: true, skills: [] });
+    const inheriting = await temp.store.createWorkspace({ name: 'A', slug: 'a', enabled: true, skills: [] });
     expect(temp.store.getSkillToolModeForWorkspace(inheriting)).toBe('loader'); // inherits global
 
-    const pinned = await temp.store.saveWorkspace({
+    const pinned = await temp.store.createWorkspace({
       name: 'B',
       slug: 'b',
       enabled: true,
@@ -360,8 +360,8 @@ describe('ConfigStore workspace membership integrity', () => {
   it('drops a deleted skill from every workspace that referenced it', async () => {
     await temp.store.createSkill({ name: 'keep', description: 'k', body: '# keep' });
     await temp.store.createSkill({ name: 'gone', description: 'g', body: '# gone' });
-    await temp.store.saveWorkspace({ name: 'A', slug: 'a', enabled: true, skills: ['keep', 'gone'] });
-    await temp.store.saveWorkspace({ name: 'B', slug: 'b', enabled: true, skills: ['gone'] });
+    await temp.store.createWorkspace({ name: 'A', slug: 'a', enabled: true, skills: ['keep', 'gone'] });
+    await temp.store.createWorkspace({ name: 'B', slug: 'b', enabled: true, skills: ['gone'] });
 
     await temp.store.deleteSkill('gone');
 
@@ -372,7 +372,7 @@ describe('ConfigStore workspace membership integrity', () => {
   it('retargets workspace references to the new name when a skill is renamed', async () => {
     await temp.store.createSkill({ name: 'before', description: 'b', body: '# before' });
     await temp.store.createSkill({ name: 'other', description: 'o', body: '# other' });
-    await temp.store.saveWorkspace({ name: 'A', slug: 'a', enabled: true, skills: ['other', 'before'] });
+    await temp.store.createWorkspace({ name: 'A', slug: 'a', enabled: true, skills: ['other', 'before'] });
 
     await temp.store.renameSkill('before', 'after');
 
@@ -384,7 +384,7 @@ describe('ConfigStore workspace membership integrity', () => {
     for (const name of names) {
       await temp.store.createSkill({ name, description: 'd', body: 'b' });
     }
-    await temp.store.saveWorkspace({ name: 'A', slug: 'a', enabled: true, skills: [] });
+    await temp.store.createWorkspace({ name: 'A', slug: 'a', enabled: true, skills: [] });
     await Promise.all(names.map((name) => temp.store.addSkillToWorkspace('a', name)));
     expect(temp.store.getWorkspace('a')?.skills).toEqual(names);
     await temp.store.reload();
@@ -393,7 +393,7 @@ describe('ConfigStore workspace membership integrity', () => {
 
   it('keeps a change made while a reload is reading', async () => {
     const reloading = temp.store.reload();
-    const saving = temp.store.saveWorkspace({ name: 'New', slug: 'new', enabled: true, skills: [] });
+    const saving = temp.store.createWorkspace({ name: 'New', slug: 'new', enabled: true, skills: [] });
     await Promise.all([reloading, saving]);
     expect(temp.store.getWorkspace('new')?.name).toBe('New');
   });
@@ -407,18 +407,16 @@ describe('ConfigStore workspace membership integrity', () => {
     expect(temp.store.getSettings()).toMatchObject({ lanAdvertise: true, httpLiveUpdates: true });
   });
 
-  it('puts a workspace back when the database refuses the change', async () => {
-    await temp.store.saveWorkspace({ name: 'A', slug: 'a', enabled: true, skills: [] });
+  it('leaves a workspace as it was when the database refuses the change', async () => {
+    await temp.store.createWorkspace({ name: 'A', slug: 'a', enabled: true, skills: [] });
     const refuse = vi.spyOn(temp.db, 'transaction').mockRejectedValueOnce(new Error('refused'));
-    await expect(temp.store.saveWorkspace({ name: 'Changed', slug: 'a', enabled: true, skills: [] })).rejects.toThrow(
-      'refused',
-    );
+    await expect(temp.store.updateWorkspace('a', { name: 'Changed' })).rejects.toThrow('refused');
     expect(temp.store.getWorkspace('a')?.name).toBe('A');
     refuse.mockRestore();
   });
 
   it('removes a deleted workspace for good', async () => {
-    await temp.store.saveWorkspace({ name: 'Team', slug: 'team', enabled: true, skills: [] });
+    await temp.store.createWorkspace({ name: 'Team', slug: 'team', enabled: true, skills: [] });
     await temp.store.deleteWorkspace('team');
     await temp.store.reload();
     expect(temp.store.getWorkspace('team')).toBeUndefined();
@@ -435,7 +433,7 @@ describe('ConfigStore workspace membership integrity', () => {
     await settle();
     await temp.store.updateSettings({ lanAdvertise: false });
     await vi.waitFor(() => expect(onChange).toHaveBeenCalledTimes(1), { timeout: 3000 });
-    await temp.store.saveWorkspace({ name: 'Team', slug: 'team', enabled: true, skills: [] });
+    await temp.store.createWorkspace({ name: 'Team', slug: 'team', enabled: true, skills: [] });
     await vi.waitFor(() => expect(onChange).toHaveBeenCalledTimes(2), { timeout: 3000 });
   });
 
@@ -449,7 +447,7 @@ describe('ConfigStore workspace membership integrity', () => {
 
   it('silently prunes members that no longer exist when a workspace is saved', async () => {
     await temp.store.createSkill({ name: 'real', description: 'r', body: '# real' });
-    const saved = await temp.store.saveWorkspace({
+    const saved = await temp.store.createWorkspace({
       name: 'A',
       slug: 'a',
       enabled: true,
@@ -950,7 +948,7 @@ describe('a workspace saved while a member is being renamed', () => {
   it('keeps the member, in memory and in the database', async () => {
     await temp.store.createSkill({ name: 'before', description: 'd', body: 'b' });
     const renaming = temp.store.renameSkill('before', 'after');
-    const saving = temp.store.saveWorkspace({ name: 'Team', slug: 'team', enabled: true, skills: ['before'] });
+    const saving = temp.store.createWorkspace({ name: 'Team', slug: 'team', enabled: true, skills: ['before'] });
     await renaming;
     expect((await saving).skills).toEqual(['after']);
     expect(temp.store.getWorkspace('team')?.skills).toEqual(['after']);
@@ -961,10 +959,70 @@ describe('a workspace saved while a member is being renamed', () => {
   it('drops a member that is being deleted', async () => {
     await temp.store.createSkill({ name: 'going', description: 'd', body: 'b' });
     const deleting = temp.store.deleteSkill('going');
-    await temp.store.saveWorkspace({ name: 'Team', slug: 'team', enabled: true, skills: ['going'] });
+    await temp.store.createWorkspace({ name: 'Team', slug: 'team', enabled: true, skills: ['going'] });
     await deleting;
     expect(temp.store.getWorkspace('team')?.skills).toEqual([]);
     await temp.store.reload();
     expect(temp.store.getWorkspace('team')?.skills).toEqual([]);
+  });
+});
+
+describe('a workspace edited by two', () => {
+  const temp = useTempStore();
+  const STALE = { status: 409, code: 'stale_edit' };
+
+  beforeEach(async () => {
+    for (const name of ['one', 'two']) {
+      await temp.store.createSkill({ name, description: 'd', body: 'b' });
+    }
+    await temp.store.createWorkspace({ name: 'Team', slug: 'team', enabled: true, skills: ['one'] });
+  });
+
+  it('refuses a change based on a version since changed, and one that gives no version overwrites', async () => {
+    const { id, version } = temp.store.requireWorkspace('team');
+    await temp.store.updateWorkspace({ id }, { description: 'first' }, version);
+    await expect(temp.store.updateWorkspace({ id }, { description: 'second' }, version)).rejects.toMatchObject(STALE);
+    await expect(temp.store.updateWorkspace({ id }, { skills: ['two'] }, version)).rejects.toMatchObject(STALE);
+    await expect(temp.store.deleteWorkspace({ id }, version)).rejects.toMatchObject(STALE);
+    expect(temp.store.requireWorkspace('team')).toMatchObject({ description: 'first', skills: ['one'], version: 2 });
+    await temp.store.updateWorkspace({ id }, { description: 'third' });
+    await temp.store.deleteWorkspace({ id }, version + 2);
+    expect(temp.store.getWorkspace('team')).toBeUndefined();
+  });
+
+  it('counts a change of the members, and no save that changes nothing', async () => {
+    const { version } = await temp.store.updateWorkspace('team', { skills: ['one'], name: 'Team' }, 1);
+    expect(version).toBe(1);
+    expect(await temp.store.addSkillToWorkspace('team', 'two')).toMatchObject({ version: 2, skills: ['one', 'two'] });
+    await expect(temp.store.updateWorkspace('team', { skills: ['one'] }, 1)).rejects.toMatchObject(STALE);
+  });
+
+  it('refuses a change another server made stale', async () => {
+    const other = new ConfigStore({ db: temp.db, dataDir: temp.dir });
+    await other.init();
+    await other.updateWorkspace('team', { name: 'Their team', slug: 'their-team' }, 1);
+    await expect(temp.store.updateWorkspace('team', { name: 'Mine' }, 1)).rejects.toMatchObject(STALE);
+    // An append has no version to be stale, and follows the workspace to its new name.
+    expect(await temp.store.addSkillToWorkspace('team', 'two')).toMatchObject({
+      slug: 'their-team',
+      skills: ['one', 'two'],
+    });
+    await other.deleteWorkspace('their-team');
+    await expect(temp.store.updateWorkspace('their-team', { name: 'Mine' })).rejects.toMatchObject({ status: 404 });
+    await other.close();
+  });
+
+  it('keeps no later skill of a deleted one’s name', async () => {
+    const { id } = temp.store.requireSkill('two');
+    await temp.store.deleteSkill('two');
+    await temp.store.createSkill({ name: 'two', description: 'another', body: 'b' });
+    expect((await temp.store.updateWorkspace('team', { skills: [{ id }] })).skills).toEqual([]);
+  });
+
+  it('refuses a slug another workspace has', async () => {
+    const taken = { name: 'Other', slug: 'other', enabled: true, skills: [] };
+    await temp.store.createWorkspace(taken);
+    await expect(temp.store.updateWorkspace('team', { slug: 'other' })).rejects.toMatchObject({ status: 409 });
+    await expect(temp.store.createWorkspace(taken)).rejects.toMatchObject({ status: 409 });
   });
 });

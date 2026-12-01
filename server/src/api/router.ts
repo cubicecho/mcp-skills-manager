@@ -4,14 +4,14 @@ import type {
   SkillDetail,
   SkillSummary,
   SyncSkillResponse,
-  WorkspaceConfig,
+  Workspace,
   WorkspaceStatus,
 } from '@mcp-skills/shared';
 import { HttpStatus, MS_PER_SECOND } from '@mcp-skills/shared';
 import { type Request, Router } from 'express';
 import { z } from 'zod';
 import { isAuthEffective } from '../auth.ts';
-import type { ConfigStore, SkillRef } from '../config/store.ts';
+import type { ConfigStore, SkillRef, WorkspaceRef } from '../config/store.ts';
 import { HttpError } from '../errors.ts';
 import { SERVER_VERSION } from '../version.ts';
 import { createActions, versionSchema } from './actions.ts';
@@ -115,6 +115,17 @@ function requirePathQuery(req: Request): string {
 function skillRef(req: Request): SkillRef {
   const { skillId } = req.query;
   return skillId === undefined ? String(req.params.name) : { id: z.uuid().parse(skillId) };
+}
+
+/**
+ * Says which workspace a request under `/workspaces/:slug` means.
+ *
+ * @param req - The request.
+ * @returns Its `workspaceId` query parameter when given, so a later workspace of the same slug is not meant, else its slug.
+ */
+function workspaceRef(req: Request): WorkspaceRef {
+  const { workspaceId } = req.query;
+  return workspaceId === undefined ? String(req.params.slug) : { id: z.uuid().parse(workspaceId) };
 }
 
 /**
@@ -246,7 +257,7 @@ export function createApiRouter(deps: ApiDeps): Router {
     res.json(toDetail(store, skill));
   });
 
-  const toWorkspaceStatus = (workspace: WorkspaceConfig): WorkspaceStatus => ({
+  const toWorkspaceStatus = (workspace: Workspace): WorkspaceStatus => ({
     ...workspace,
     path: workspacePath(workspace.slug),
     resolvedCount: store.getSkillsForWorkspace(workspace).length,
@@ -265,12 +276,11 @@ export function createApiRouter(deps: ApiDeps): Router {
   });
 
   router.patch('/workspaces/:slug', async (req, res) => {
-    const existing = store.requireWorkspace(req.params.slug);
-    res.json(toWorkspaceStatus(await actions.updateWorkspace(existing, req.body)));
+    res.json(toWorkspaceStatus(await actions.updateWorkspace(workspaceRef(req), req.body)));
   });
 
   router.delete('/workspaces/:slug', async (req, res) => {
-    await store.deleteWorkspace(req.params.slug);
+    await actions.deleteWorkspace(workspaceRef(req), req.query.baseVersion);
     res.status(HttpStatus.NoContent).end();
   });
 

@@ -550,6 +550,8 @@ describe('management REST API', () => {
           skills: ['getting-started'],
           path: '/mcp/w/examples',
           resolvedCount: 1,
+          id: expect.any(String),
+          version: 1,
         },
       ]);
     });

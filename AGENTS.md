@@ -26,7 +26,9 @@ content-addressed in `file_blobs`. Each content save (`ConfigStore.changeContent
 version before it in `skill_versions` (`SKILL_VERSION_DEFAULTS`); the name, `global`, `readonly` and the link make no
 version. An edit with a `baseVersion` is refused (`requireFresh`, 409 `stale_edit`) when the field or path it changes
 differs from that version's. A write that must make a file (`mustBeNew`) is refused in the same transaction when the
-path holds something (409 `path_exists`). A migration may leave placeholder skills (named, empty) that only the first import meets.
+path holds something (409 `path_exists`). A workspace counts its
+changes too (`workspaces.version`): an edit or delete with a `baseVersion` that is not the present one is refused
+(`lockFresh`), and an append (`addSkillToWorkspace`) takes none. A migration may leave placeholder skills (named, empty) that only the first import meets.
 
 **Export and import** (`server/src/transfer/`) go through a `SkillVault`: the store itself, or a running server's
 transfer routes (`/local/skills` with the bridge token for the bin, `/api/transfer` with the API token for

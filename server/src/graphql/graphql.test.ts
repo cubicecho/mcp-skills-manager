@@ -279,6 +279,15 @@ describe('the GraphQL API', () => {
       skills: [{ skill: { name: 'getting-started' } }, { skill: { name: 'review' } }],
     });
     expect(temp.store.getWorkspace('my-team')).toBeUndefined();
+    const edit =
+      'mutation($id: UUID!, $input: UpdateWorkspaceInput!) { updateWorkspace(id: $id, input: $input) { version } }';
+    const stale = await refused(edit, { id, input: { skillIds: [skillId], baseVersion: 1 } });
+    expect(stale.extensions).toMatchObject({ code: ErrorCode.Conflict, reason: 'stale_edit' });
+    const both = await refused(edit, { id, input: { skillIds: [skillId], skills: ['review'] } });
+    expect(both.extensions.code).toBe(ErrorCode.BadUserInput);
+    expect((await ask(edit, { id, input: { skillIds: [skillId], baseVersion: 3 } })).updateWorkspace.version).toBe(4);
+    const remove = 'mutation($id: UUID!, $baseVersion: Int) { deleteWorkspace(id: $id, baseVersion: $baseVersion) }';
+    expect((await refused(remove, { id, baseVersion: 3 })).extensions.reason).toBe('stale_edit');
     expect(await ask('mutation($id: UUID!) { deleteWorkspace(id: $id) }', { id })).toEqual({ deleteWorkspace: id });
     expect((await refused('mutation($id: UUID!) { deleteWorkspace(id: $id) }', { id })).extensions.code).toBe(
       ErrorCode.NotFound,

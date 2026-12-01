@@ -11,7 +11,7 @@ import {
 } from './skill.ts';
 import { gitSourceSchema } from './skill-source.ts';
 import { slugSchema } from './slug.ts';
-import { workspaceConfigSchema, workspaceNameSchema } from './workspace.ts';
+import { workspaceNameSchema, workspaceSchema } from './workspace.ts';
 
 /**
  * DTOs for the management REST API (/api/*).
@@ -204,14 +204,14 @@ export const syncSkillResponseSchema = z.object({
 /** What POST /api/skills/:name/sync returns. */
 export type SyncSkillResponse = z.infer<typeof syncSkillResponseSchema>;
 
-/** A workspace as returned by /api/workspaces: its stored config plus the derived endpoint path. */
-export const workspaceStatusSchema = workspaceConfigSchema.extend({
+/** A workspace as returned by /api/workspaces, with the derived endpoint path. */
+export const workspaceStatusSchema = workspaceSchema.extend({
   /** Endpoint path of the workspace's filtered aggregate, e.g. "/mcp/w/backend". */
   path: z.string(),
   /** Number of member skills that currently exist. */
   resolvedCount: z.number().int().nonnegative(),
 });
-/** A workspace config with its endpoint path and resolved skill count. */
+/** A workspace with its endpoint path and resolved skill count. */
 export type WorkspaceStatus = z.infer<typeof workspaceStatusSchema>;
 
 /** Body of POST /api/workspaces. */
@@ -222,6 +222,8 @@ export const createWorkspaceRequestSchema = z.object({
   enabled: z.boolean().optional(),
   description: z.string().optional(),
   skills: z.array(slugSchema).optional(),
+  /** The members by id, instead of `skills`. A skill deleted since is left out. */
+  skillIds: z.array(z.uuid()).optional(),
   /** Override the global skill-tool mode for this workspace's endpoint (omit to inherit). */
   skillToolMode: skillToolModeSchema.optional(),
 });
@@ -235,6 +237,10 @@ export const updateWorkspaceRequestSchema = z.object({
   description: z.string().optional(),
   /** Full replacement of the member list when provided. */
   skills: z.array(slugSchema).optional(),
+  /** The same by id, instead of `skills`: a later skill of the same name is not meant. One deleted since is left out. */
+  skillIds: z.array(z.uuid()).optional(),
+  /** The version the edit was based on. It is refused when the workspace has changed since. */
+  baseVersion: z.number().int().positive().optional(),
   /** Set to override the global skill-tool mode, or `null` to clear the override and inherit. */
   skillToolMode: skillToolModeSchema.nullable().optional(),
 });
