@@ -374,17 +374,7 @@ export function buildAuthoringTools(deps: AuthoringDeps): AuthoringTool[] {
     return count;
   };
 
-  /**
-   * Turns one row of the table into a served tool.
-   *
-   * @typeParam T - The tool's parsed arguments.
-   * @param spec - The row.
-   * @returns The tool, as the skill server dispatches it.
-   *
-   * @remarks
-   * A call's arguments are parsed, then the skill it addresses is checked for this endpoint's reach, and for
-   * being writable when the tool changes it, before the row runs.
-   */
+  /** Checks a skill against this endpoint's reach, and against being changed or synced when that is what a tool does. */
   const clear: Record<SkillAccess, (name: string) => void> = {
     read: requireServed,
     write: requireWritable,
@@ -411,11 +401,25 @@ export function buildAuthoringTools(deps: AuthoringDeps): AuthoringTool[] {
     return found === undefined ? name : { id: found.id };
   };
 
+  /**
+   * Turns a row for a tool that addresses no existing skill into a served tool.
+   *
+   * @typeParam T - The tool's parsed arguments.
+   * @param spec - The row.
+   * @returns The tool, as the skill server dispatches it.
+   */
   const tool = <T>(spec: ToolSpec<T>): AuthoringTool => ({
     definition: spec.definition,
     run: async (args) => spec.run(parseArgs(spec.args, args)),
   });
 
+  /**
+   * Turns a row for a tool that addresses an existing skill into a served tool, which also takes the skill's id.
+   *
+   * @typeParam T - The tool's parsed arguments.
+   * @param spec - The row.
+   * @returns The tool. The skill is cleared, and held to the id when one is given, before the row runs.
+   */
   const skillTool = <T>(spec: SkillToolSpec<T>): AuthoringTool => {
     const { definition, target } = spec;
     const { inputSchema } = definition;
