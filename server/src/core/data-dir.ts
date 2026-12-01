@@ -48,6 +48,7 @@ export function resolveDataDir(
     path: dataDir,
     warning:
       `mcp-skills: the default data dir is now ${dataDir}, and ${old} is not read. ` +
-      `To keep using it, pass --data-dir ${old} (or set DATA_DIR), or move its contents to the new one.`,
+      `To keep using it, pass --data-dir ${old} (or set DATA_DIR). ` +
+      `To bring only its skills over: mcp-skills import ${path.join(old, 'skills')}`,
   };
 }

@@ -154,6 +154,24 @@ describe('the first start on an old data dir', () => {
     );
   });
 
+  it('leaves a mark that stops an older version, which is never read or warned of', async () => {
+    await start();
+    const settingsFile = at('config', 'settings.json');
+    const mark = await readFile(settingsFile, 'utf8');
+    // What 4.x does with it, and says.
+    expect(() => JSON.parse(mark)).toThrow('"upgraded to 5.x" is not valid JSON');
+    await store.close();
+    vi.mocked(console.warn).mockClear();
+    await start();
+    expect(console.warn).not.toHaveBeenCalledWith(expect.stringContaining(settingsFile));
+    expect(await readFile(settingsFile, 'utf8')).toBe(mark);
+    // As with a new database beside the old data dir.
+    await store.close();
+    await database.db.delete(settings);
+    await start();
+    expect(await readSettings(database.db)).not.toBeNull();
+  });
+
   it('stores nothing and keeps every file when settings.json is invalid', async () => {
     await writeFile(at('config/settings.json'), '{ "port": "nope" }');
     await expect(start()).rejects.toThrow('settings.json failed validation');
@@ -198,7 +216,7 @@ describe('the first start on an old data dir', () => {
     await mkdir(dataDir);
     await start();
     expect(store.getWorkspaces().map((workspace) => workspace.slug)).toEqual(['examples']);
-    expect(existsSync(at('config'))).toBe(false);
+    expect(await readdir(dataDir, { recursive: true })).toEqual(['config', 'config/settings.json']);
   });
 
   it('moves the skills in, with their files and settings, and keeps the folder beside as skills.imported', async () => {

@@ -234,7 +234,7 @@ const input = createSkillRequestSchema.parse(request); // throws → BAD_USER_IN
 
 **Database writes go through `ConfigStore`,** in the order they were made (`enqueue`), and it keeps the copy everyone
 reads. `config/records.ts` and `config/skill-records.ts` map rows to the shared shapes; `config/import-files.ts` is the one-time import of an older
-version's files.
+version's files, and leaves a mark in `settings.json`'s place that stops a 4.x server.
 
 **Frontmatter parses leniently** (`.passthrough()`), so unknown keys survive round-trips.
 
