@@ -101,7 +101,7 @@ export function createSchema(db: DB): GraphQLSchema {
   for (const [typeName, resolvers] of Object.entries(derivedFields)) {
     resolveFields(schema, typeName, resolvers, typeName === 'SkillVersion' ? QUERY_COST : undefined);
   }
-  resolveFields(schema, 'SyncSkillResult', { skill: syncedSkill as (typeof queries)[string] });
+  resolveFields(schema, 'SyncSkillResult', { skill: syncedSkill });
   const { stateChanged } = fieldsOf(schema, 'Subscription');
   if (stateChanged === undefined) {
     throw new Error('The schema has no field Subscription.stateChanged.');
