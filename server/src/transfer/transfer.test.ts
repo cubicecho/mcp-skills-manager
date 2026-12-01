@@ -3,7 +3,7 @@ import type { Server } from 'node:http';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { createApp } from '../app.ts';
+import { createApp } from '../http/app.ts';
 import { makeKey, signInDeps } from '../test/sign-in.ts';
 import { useTempStore } from '../test/temp-store.ts';
 import { versionOf } from '../test/versions.ts';

@@ -1,8 +1,8 @@
 import { sql } from 'drizzle-orm';
-import { HEALTH_TIMEOUT_MS } from './core/defaults.ts';
-import type { DB } from './db/database.ts';
-import { loggableError } from './errors.ts';
-import { SERVER_VERSION } from './version.ts';
+import { HEALTH_TIMEOUT_MS } from '../core/defaults.ts';
+import { loggableError } from '../core/errors.ts';
+import { SERVER_VERSION } from '../core/version.ts';
+import type { DB } from '../db/database.ts';
 
 /** What /healthz answers. */
 export interface Health {

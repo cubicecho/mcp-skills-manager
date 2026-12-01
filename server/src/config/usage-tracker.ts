@@ -1,7 +1,7 @@
 import type { SkillUsage } from '@mcp-skills/shared';
 import { USAGE_FLUSH_MS } from '../core/defaults.ts';
+import { errorMessage } from '../core/errors.ts';
 import type { DB } from '../db/database.ts';
-import { errorMessage } from '../errors.ts';
 import { readUsage, writeUsage } from './records.ts';
 
 /**

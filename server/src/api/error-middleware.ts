@@ -2,7 +2,7 @@ import type { ApiError } from '@mcp-skills/shared';
 import { HttpStatus } from '@mcp-skills/shared';
 import type { NextFunction, Request, Response } from 'express';
 import { ZodError, z } from 'zod';
-import { HttpError, loggableError } from '../errors.ts';
+import { HttpError, loggableError } from '../core/errors.ts';
 
 /** What body-parser failed at, by the type it gives its error. */
 const BODY_FAILURES: Readonly<Record<string, string>> = Object.freeze({

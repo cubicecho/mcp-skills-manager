@@ -2,7 +2,7 @@
 import { isIP } from 'node:net';
 import { HttpStatus } from '@mcp-skills/shared';
 import type { Request, RequestHandler } from 'express';
-import { sendError } from '../errors.ts';
+import { sendError } from '../core/errors.ts';
 
 /** Who gets in without a credential. */
 export const Access = {

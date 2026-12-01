@@ -2,10 +2,10 @@
 // `docker compose exec mcp-skills-manager node server/dist/skills.js export <dir>`.
 import { withCommandKey } from './auth/keys.ts';
 import { readSettings } from './config/records.ts';
+import { errorMessage, loggableError } from './core/errors.ts';
 import { databaseUrl } from './db/database-url.ts';
 import { openPostgres } from './db/postgres.ts';
-import { errorMessage, loggableError } from './errors.ts';
-import { resolvePort } from './http-tuning.ts';
+import { resolvePort } from './http/http-tuning.ts';
 import { isTransferCommand, parseTransfer, runTransfer } from './transfer/commands.ts';
 import { API_TRANSFER_PATH } from './transfer/router.ts';
 import { httpVault } from './transfer/vault.ts';

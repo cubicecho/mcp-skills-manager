@@ -21,7 +21,7 @@ import {
 } from '@mcp-skills/shared';
 import { z } from 'zod';
 import type { ConfigStore, SkillRef, WorkspaceRef } from '../config/store.ts';
-import { HttpError } from '../errors.ts';
+import { HttpError } from '../core/errors.ts';
 import { applyReplacements, type Replacement } from '../skills/replacements.ts';
 import { resolveSkillName } from '../skills/skill-name.ts';
 

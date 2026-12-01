@@ -4,13 +4,13 @@ import { defaultStateDir, type McpCliApp, readState, runCli, statePaths } from '
 import { Access, isLoopback } from './auth/access.ts';
 import { localSecret } from './auth/local-secret.ts';
 import { appUrl, isSecureLocalNet, oidcProvider, trustProxy } from './core/config.ts';
-import { resolveDataDir } from './data-dir.ts';
-import { errorMessage, loggableError } from './errors.ts';
-import { type SignInOptions, type StartedServer, type StartServerOptions, startServer } from './serve.ts';
+import { resolveDataDir } from './core/data-dir.ts';
+import { errorMessage, loggableError } from './core/errors.ts';
+import { SERVER_VERSION } from './core/version.ts';
+import { type SignInOptions, type StartedServer, type StartServerOptions, startServer } from './http/serve.ts';
 import { isTransferCommand, parseTransfer, runTransfer, type TransferCommand } from './transfer/commands.ts';
 import { LOCAL_TRANSFER_PATH } from './transfer/router.ts';
 import { httpVault, isReachable, storeVault } from './transfer/vault.ts';
-import { SERVER_VERSION } from './version.ts';
 
 // The bin: `mcp-skills` with no command is a stdio MCP server, bridged to a local daemon that owns the data dir and
 // is started on first use. `serve` runs the HTTP server in the foreground; `daemon start|stop|status` manage the

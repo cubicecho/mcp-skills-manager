@@ -5,25 +5,25 @@ import { createRateLimiter, type RateLimiter } from '@cubicecho/server-kit/auth'
 import { mountAuthRedirects } from '@cubicecho/server-kit/http';
 import { HttpStatus } from '@mcp-skills/shared';
 import express, { type RequestHandler } from 'express';
-import { createActions } from './api/actions.ts';
-import { errorMiddleware } from './api/error-middleware.ts';
-import { createFileRoutes, FILE_ROUTES_PATH } from './api/file-routes.ts';
-import { Access, createOriginGuard } from './auth/access.ts';
-import type { Auth } from './auth/better-auth.ts';
-import { acceptBridge, requireBridge } from './auth/bridge.ts';
-import { readAgent, readCaller } from './auth/caller.ts';
-import { CredentialWatch } from './auth/credential-watch.ts';
-import { createGuard } from './auth/middleware.ts';
-import type { ConfigStore } from './config/store.ts';
-import { BODY_LIMIT, REDIRECT_DEFAULTS, SIGN_IN_DEFAULTS } from './core/defaults.ts';
-import type { DB } from './db/database.ts';
-import { discoveryEndpoints } from './discovery/endpoints.ts';
-import { errorMessage, loggableError, sendError, withoutValues } from './errors.ts';
-import { createMcpRouter } from './gateway/routes.ts';
-import type { McpSessionManager } from './gateway/session-manager.ts';
-import { createGraphQLRouter, GRAPHQL_PATH } from './graphql/handler.ts';
+import { createActions } from '../api/actions.ts';
+import { errorMiddleware } from '../api/error-middleware.ts';
+import { createFileRoutes, FILE_ROUTES_PATH } from '../api/file-routes.ts';
+import { Access, createOriginGuard } from '../auth/access.ts';
+import type { Auth } from '../auth/better-auth.ts';
+import { acceptBridge, requireBridge } from '../auth/bridge.ts';
+import { readAgent, readCaller } from '../auth/caller.ts';
+import { CredentialWatch } from '../auth/credential-watch.ts';
+import { createGuard } from '../auth/middleware.ts';
+import type { ConfigStore } from '../config/store.ts';
+import { BODY_LIMIT, REDIRECT_DEFAULTS, SIGN_IN_DEFAULTS } from '../core/defaults.ts';
+import { errorMessage, loggableError, sendError, withoutValues } from '../core/errors.ts';
+import type { DB } from '../db/database.ts';
+import { discoveryEndpoints } from '../discovery/endpoints.ts';
+import { createMcpRouter } from '../gateway/routes.ts';
+import type { McpSessionManager } from '../gateway/session-manager.ts';
+import { createGraphQLRouter, GRAPHQL_PATH } from '../graphql/handler.ts';
+import { API_TRANSFER_PATH, createTransferRouter, LOCAL_TRANSFER_PATH } from '../transfer/router.ts';
 import { checkHealth } from './health.ts';
-import { API_TRANSFER_PATH, createTransferRouter, LOCAL_TRANSFER_PATH } from './transfer/router.ts';
 
 /** Where /healthz is. */
 const HEALTH_PATH = '/healthz';
@@ -215,7 +215,7 @@ export function createApp(deps: AppDeps): express.Express {
   });
 
   // Production: serve the built web UI with an SPA fallback.
-  const appDist = deps.appDistDir ?? path.resolve(import.meta.dirname, '../../app/dist');
+  const appDist = deps.appDistDir ?? path.resolve(import.meta.dirname, '../../../app/dist');
   if (existsSync(appDist)) {
     app.use(express.static(appDist));
     app.use((req, res, next) => {

@@ -5,7 +5,7 @@ import { mkdir, readdir, readFile, stat } from 'node:fs/promises';
 import path from 'node:path';
 import type { SkillFormat } from '@mcp-skills/shared';
 import { slugSchema } from '@mcp-skills/shared';
-import { errorMessage } from '../errors.ts';
+import { errorMessage } from '../core/errors.ts';
 import { byName } from '../skills/skill-name.ts';
 import { writeBufferAtomic } from './atomic-file.ts';
 import { parseDocument, requireStorable } from './skill-content.ts';

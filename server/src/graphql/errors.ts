@@ -2,7 +2,7 @@ import { ErrorCode, parseOrThrow } from '@cubicecho/server-kit/graphql';
 import { HttpStatus } from '@mcp-skills/shared';
 import { GraphQLError } from 'graphql';
 import { ZodError, z } from 'zod';
-import { HttpError, loggableError } from '../errors.ts';
+import { HttpError, loggableError } from '../core/errors.ts';
 
 /** The code each HTTP status becomes. A failed git fetch is one the caller fixes, by naming another source. */
 const CODES: Readonly<Record<number, ErrorCode>> = Object.freeze({

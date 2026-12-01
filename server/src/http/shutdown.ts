@@ -1,4 +1,4 @@
-import { errorMessage } from './errors.ts';
+import { errorMessage } from '../core/errors.ts';
 
 /** One thing to close on the way out, named for the log. */
 export interface ShutdownStep {

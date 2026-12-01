@@ -6,7 +6,7 @@ import { promisify } from 'node:util';
 import type { GitSource } from '@mcp-skills/shared';
 import { HttpStatus, MAX_SKILL_FILES, MS_PER_SECOND } from '@mcp-skills/shared';
 import { EnvVar, GIT_MAX_BUFFER_BYTES, GIT_STDERR_TAIL_LENGTH, GIT_TIMEOUT_MS } from '../core/defaults.ts';
-import { HttpError } from '../errors.ts';
+import { HttpError } from '../core/errors.ts';
 
 const execFileAsync = promisify(execFile);
 

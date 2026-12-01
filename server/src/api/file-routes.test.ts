@@ -1,7 +1,7 @@
 import { unzipSync } from 'fflate';
 import request from 'supertest';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { createApp } from '../app.ts';
+import { createApp } from '../http/app.ts';
 import { bearer, makeKey, signInDeps } from '../test/sign-in.ts';
 import { useTempStore } from '../test/temp-store.ts';
 

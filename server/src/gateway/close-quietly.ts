@@ -1,4 +1,4 @@
-import { errorMessage } from '../errors.ts';
+import { errorMessage } from '../core/errors.ts';
 
 /**
  * Closes something during teardown, logging a failure instead of throwing it.

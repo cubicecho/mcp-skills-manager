@@ -6,10 +6,10 @@ import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/
 import { eq } from 'drizzle-orm';
 import request from 'supertest';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { createApp } from '../app.ts';
 import { apikeys } from '../db/tables/apikeys.ts';
 import { sessions } from '../db/tables/sessions.ts';
 import { McpSessionManager } from '../gateway/session-manager.ts';
+import { createApp } from '../http/app.ts';
 import { bearer, makeKey, signInDeps, signInPerson, TEST_APP_URL, type TestPerson } from '../test/sign-in.ts';
 import { useTempStore } from '../test/temp-store.ts';
 import { Access } from './access.ts';

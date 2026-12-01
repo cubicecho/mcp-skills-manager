@@ -3,7 +3,7 @@ import { existsSync } from 'node:fs';
 import path from 'node:path';
 import { parseArgs } from 'node:util';
 import { readSkillsFolder, writeBundle } from '../config/skill-dir.ts';
-import { errorMessage } from '../errors.ts';
+import { errorMessage } from '../core/errors.ts';
 import type { SkillVault } from './vault.ts';
 
 /** The commands, as typed after the bin's name. */

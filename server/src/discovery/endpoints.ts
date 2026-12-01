@@ -7,7 +7,7 @@ import {
   type KeyValueInput,
 } from '@cubicecho/mcp-discovery';
 import type { ConfigStore } from '../config/store.ts';
-import { SERVER_VERSION } from '../version.ts';
+import { SERVER_VERSION } from '../core/version.ts';
 
 /** The reverse-DNS namespace every card's name starts with; the host's slug is appended to it. */
 const CARD_NAMESPACE = 'io.github.cubicecho.mcp-skills';

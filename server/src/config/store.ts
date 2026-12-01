@@ -21,8 +21,8 @@ import {
 } from '@mcp-skills/shared';
 import { type Zippable, zipSync } from 'fflate';
 import { CHANGE_DEBOUNCE_MS } from '../core/defaults.ts';
+import { HttpError } from '../core/errors.ts';
 import type { DB, Transaction } from '../db/database.ts';
-import { HttpError } from '../errors.ts';
 import { serializeMarkdown } from '../skills/markdown.ts';
 import { byName } from '../skills/skill-name.ts';
 import { fetchGitFolder, type SkillSourceFetcher } from '../sources/git-fetch.ts';

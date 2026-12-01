@@ -2,11 +2,11 @@ import { mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import request from 'supertest';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { SERVER_VERSION } from '../core/version.ts';
+import { signInDeps } from '../test/sign-in.ts';
+import { useTempStore } from '../test/temp-store.ts';
 import { createApp } from './app.ts';
 import { checkHealth } from './health.ts';
-import { signInDeps } from './test/sign-in.ts';
-import { useTempStore } from './test/temp-store.ts';
-import { SERVER_VERSION } from './version.ts';
 
 describe('the HTTP app', () => {
   const temp = useTempStore();

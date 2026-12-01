@@ -1,5 +1,5 @@
 import type { Server } from 'node:http';
-import { DEFAULT_KEEP_ALIVE_TIMEOUT_MS, EnvVar } from './core/defaults.ts';
+import { DEFAULT_KEEP_ALIVE_TIMEOUT_MS, EnvVar } from '../core/defaults.ts';
 
 /**
  * Keeps idle client connections open longer than Node's 5 s, so a tool call after a pause reuses one.

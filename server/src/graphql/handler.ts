@@ -6,7 +6,7 @@ import { createYoga, maskError } from 'graphql-yoga';
 import { ConflictingCredentialsError, readCaller } from '../auth/caller.ts';
 import { toFetchHeaders } from '../auth/middleware.ts';
 import { GRAPHQL_DEFAULTS } from '../core/defaults.ts';
-import { loggableError } from '../errors.ts';
+import { loggableError } from '../core/errors.ts';
 import { createSchema } from './build-schema.ts';
 import type { Context, ServerContext } from './context.ts';
 

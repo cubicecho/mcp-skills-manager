@@ -1,6 +1,6 @@
 import { HttpStatus } from '@mcp-skills/shared';
 import type { Request, RequestHandler } from 'express';
-import { sendError } from '../errors.ts';
+import { sendError } from '../core/errors.ts';
 import type { Auth } from './better-auth.ts';
 import { API_KEY_HEADER, ConflictingCredentialsError, type Identity } from './caller.ts';
 

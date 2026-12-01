@@ -1,10 +1,10 @@
 // Ends what a credential has left open, when it is revoked or expires.
 import { and, gt, inArray, isNull, or } from 'drizzle-orm';
 import { CREDENTIAL_WATCH_DEFAULTS, type CredentialWatchSettings } from '../core/defaults.ts';
+import { loggableError } from '../core/errors.ts';
 import type { DB } from '../db/database.ts';
 import { apikeys } from '../db/tables/apikeys.ts';
 import { sessions } from '../db/tables/sessions.ts';
-import { loggableError } from '../errors.ts';
 import { Caller, type Credential } from './caller.ts';
 
 /** Something open that ends with its credential. */

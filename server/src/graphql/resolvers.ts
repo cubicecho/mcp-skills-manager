@@ -5,10 +5,10 @@ import { GraphQLError, type GraphQLFieldResolver, type GraphQLResolveInfo } from
 import { workspaceSlug } from '../config/records.ts';
 import { readSkill, readVersionEntries } from '../config/skill-records.ts';
 import { listEntries } from '../config/skill-tree.ts';
+import { SERVER_VERSION } from '../core/version.ts';
 import { settings } from '../db/tables/settings.ts';
 import { workspacePath } from '../discovery/endpoints.ts';
 import type { Replacement } from '../skills/replacements.ts';
-import { SERVER_VERSION } from '../version.ts';
 import { watchChanges } from './changes.ts';
 import type { Context } from './context.ts';
 import { asGraphQLError, requireId } from './errors.ts';

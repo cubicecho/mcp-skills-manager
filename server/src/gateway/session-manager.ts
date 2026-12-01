@@ -6,7 +6,7 @@ import { isInitializeRequest } from '@modelcontextprotocol/sdk/types.js';
 import type { Request, Response } from 'express';
 import type { CredentialWatch } from '../auth/credential-watch.ts';
 import { identityOf } from '../auth/middleware.ts';
-import { sendError } from '../errors.ts';
+import { sendError } from '../core/errors.ts';
 import { closeQuietly } from './close-quietly.ts';
 
 /** One live stateful session: its skill server and the transport that carries it. */

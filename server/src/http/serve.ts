@@ -1,15 +1,15 @@
 import { hostname } from 'node:os';
 import { createAdvertiser } from '@cubicecho/mcp-discovery/mdns';
+import { Access } from '../auth/access.ts';
+import { hasUsers } from '../auth/admin.ts';
+import { type AuthOptions, createAuth } from '../auth/better-auth.ts';
+import { CredentialWatch } from '../auth/credential-watch.ts';
+import { forgetLocalAdmin } from '../auth/local-admin.ts';
+import { ConfigStore } from '../config/store.ts';
+import { EnvVar } from '../core/defaults.ts';
+import type { Database } from '../db/database.ts';
+import { McpSessionManager } from '../gateway/session-manager.ts';
 import { createApp } from './app.ts';
-import { Access } from './auth/access.ts';
-import { hasUsers } from './auth/admin.ts';
-import { type AuthOptions, createAuth } from './auth/better-auth.ts';
-import { CredentialWatch } from './auth/credential-watch.ts';
-import { forgetLocalAdmin } from './auth/local-admin.ts';
-import { ConfigStore } from './config/store.ts';
-import { EnvVar } from './core/defaults.ts';
-import type { Database } from './db/database.ts';
-import { McpSessionManager } from './gateway/session-manager.ts';
 import { resolvePort, tuneKeepAlive } from './http-tuning.ts';
 
 /** How people and agents get in. */

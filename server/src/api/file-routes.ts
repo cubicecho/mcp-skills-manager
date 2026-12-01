@@ -5,7 +5,7 @@ import express, { type Request, Router } from 'express';
 import { z } from 'zod';
 import type { ConfigStore } from '../config/store.ts';
 import { BODY_LIMIT } from '../core/defaults.ts';
-import { HttpError } from '../errors.ts';
+import { HttpError } from '../core/errors.ts';
 import type { Actions } from './actions.ts';
 
 /** Where the routes are. */

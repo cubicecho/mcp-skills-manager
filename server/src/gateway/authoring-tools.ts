@@ -3,7 +3,7 @@ import { fileEncodingSchema, skillFormatSchema, skillRelPathSchema, slugSchema }
 import type { ToolAnnotations } from '@modelcontextprotocol/sdk/types.js';
 import { z } from 'zod';
 import type { ConfigStore, SkillRef } from '../config/store.ts';
-import { errorDetailMessage, HttpError } from '../errors.ts';
+import { errorDetailMessage, HttpError } from '../core/errors.ts';
 import { applyReplacements, type Replacement } from '../skills/replacements.ts';
 import { resolveSkillName } from '../skills/skill-name.ts';
 import { bundledFiles, skillToolName, skillToolNames } from '../skills/skill-view.ts';

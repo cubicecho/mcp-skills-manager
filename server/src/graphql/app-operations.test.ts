@@ -5,7 +5,7 @@ import { PAGE_DEFAULTS } from '@mcp-skills/shared';
 import { parse, print, separateOperations, validate } from 'graphql';
 import request from 'supertest';
 import { beforeEach, describe, expect, it } from 'vitest';
-import { createApp } from '../app.ts';
+import { createApp } from '../http/app.ts';
 import { bearer, signInDeps, signInPerson } from '../test/sign-in.ts';
 import { useTempStore } from '../test/temp-store.ts';
 import { createSchema } from './build-schema.ts';

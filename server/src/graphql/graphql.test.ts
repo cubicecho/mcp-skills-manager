@@ -2,11 +2,11 @@ import { ErrorCode, OPERATION_LIMIT_DEFAULTS } from '@cubicecho/server-kit/graph
 import { isObjectType, printSchema } from 'graphql';
 import request from 'supertest';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { createApp } from '../app.ts';
+import { SERVER_VERSION } from '../core/version.ts';
+import { createApp } from '../http/app.ts';
 import type { SkillSourceFetcher } from '../sources/git-fetch.ts';
 import { bearer, signInDeps, signInPerson } from '../test/sign-in.ts';
 import { useTempStore } from '../test/temp-store.ts';
-import { SERVER_VERSION } from '../version.ts';
 import { createSchema } from './build-schema.ts';
 import { watchChanges } from './changes.ts';
 
