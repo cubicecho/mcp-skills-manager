@@ -11,7 +11,7 @@ import type { DB } from '../db/database.ts';
 export interface ServerContext {
   db: DB;
   store: ConfigStore;
-  /** What whoever runs the server may do, with the checks the REST API makes. */
+  /** What whoever runs the server may do, checked as the routes for files check it. */
   actions: Actions;
   auth: Auth;
   /** Who gets in without a credential. */

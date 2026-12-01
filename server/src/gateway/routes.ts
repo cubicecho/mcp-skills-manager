@@ -6,7 +6,7 @@ import { Router } from 'express';
 import type { CredentialWatch } from '../auth/credential-watch.ts';
 import { identityOf } from '../auth/middleware.ts';
 import type { ConfigStore } from '../config/store.ts';
-import { sendError } from '../errors.ts';
+import { sendError } from '../core/errors.ts';
 import { closeQuietly } from './close-quietly.ts';
 import { endpointDeps } from './endpoint.ts';
 import { McpSessionManager } from './session-manager.ts';

@@ -3,7 +3,7 @@
 import { createHash, timingSafeEqual } from 'node:crypto';
 import { HttpStatus } from '@mcp-skills/shared';
 import type { RequestHandler } from 'express';
-import { sendError } from '../errors.ts';
+import { sendError } from '../core/errors.ts';
 
 /** The credential in an `Authorization` header. */
 const BEARER = /^Bearer\s+(.+)$/i;

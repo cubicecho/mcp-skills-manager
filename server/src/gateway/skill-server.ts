@@ -15,10 +15,10 @@ import {
   UnsubscribeRequestSchema,
 } from '@modelcontextprotocol/sdk/types.js';
 import { z } from 'zod';
-import { errorMessage } from '../errors.ts';
+import { errorMessage } from '../core/errors.ts';
+import { SERVER_VERSION } from '../core/version.ts';
 import { SkillSearchIndex } from '../skills/search-index.ts';
 import { bundledFiles, skillToolNames } from '../skills/skill-view.ts';
-import { SERVER_VERSION } from '../version.ts';
 import type { AuthoringDeps, AuthoringTool } from './authoring-tools.ts';
 import { buildAuthoringTools, issueSummary } from './authoring-tools.ts';
 import {

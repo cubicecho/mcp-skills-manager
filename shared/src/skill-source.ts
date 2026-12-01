@@ -47,7 +47,7 @@ function isRepoRelative(folder: string): boolean {
   return hasBackslash === false && climbsOut === false;
 }
 
-/** Where to fetch a skill from: a repo, plus an optional ref and folder. Body of PUT /api/skills/:name/source. */
+/** Where to fetch a skill from: a repo, plus an optional ref and folder. */
 export const gitSourceSchema = z.object({
   /** Clone URL: `https://…`, `ssh://…` or `user@host:path`. */
   repo: z

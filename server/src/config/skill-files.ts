@@ -2,7 +2,7 @@ import type { Dirent } from 'node:fs';
 import { readdir } from 'node:fs/promises';
 import path from 'node:path';
 import { HttpStatus } from '@mcp-skills/shared';
-import { HttpError } from '../errors.ts';
+import { HttpError } from '../core/errors.ts';
 
 /**
  * Normalizes an OS-native path (which may use `\` on Windows) to POSIX separators.

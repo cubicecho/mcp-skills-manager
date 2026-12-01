@@ -6,10 +6,10 @@ import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/
 import { eq } from 'drizzle-orm';
 import request from 'supertest';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { createApp } from '../app.ts';
 import { apikeys } from '../db/tables/apikeys.ts';
 import { sessions } from '../db/tables/sessions.ts';
 import { McpSessionManager } from '../gateway/session-manager.ts';
+import { createApp } from '../http/app.ts';
 import { bearer, makeKey, signInDeps, signInPerson, TEST_APP_URL, type TestPerson } from '../test/sign-in.ts';
 import { useTempStore } from '../test/temp-store.ts';
 import { Access } from './access.ts';
@@ -28,11 +28,17 @@ const MCP_ACCEPT = 'application/json, text/event-stream';
 /** How often the watch of these tests looks at the database. */
 const WATCH_INTERVAL_MS = 40;
 
+/** An id no skill has. */
+const NO_ID = '01980000-0000-7000-8000-000000000000';
+/** A route a person and a key may reach. */
+const A_ROUTE = '/api/transfer';
+
 /** Every door, and how it is knocked on. */
 const DOORS = [
-  ['/api', () => ({ method: 'get', url: '/api/status' })],
   ['an upload', () => ({ method: 'post', url: '/api/skills/import' })],
-  ['an export', () => ({ method: 'get', url: '/api/skills/getting-started/export' })],
+  ['a file', () => ({ method: 'get', url: `/api/skills/${NO_ID}/files/content?path=a.md` })],
+  ['an export', () => ({ method: 'get', url: `/api/skills/${NO_ID}/export` })],
+  ['a route for files that is not there', () => ({ method: 'get', url: '/api/skills' })],
   ['a transfer', () => ({ method: 'get', url: '/api/transfer' })],
   ['/mcp', () => ({ method: 'post', url: '/mcp' })],
   ['a workspace', () => ({ method: 'post', url: '/mcp/w/examples' })],
@@ -174,14 +180,14 @@ describe('the doors', () => {
     });
   });
 
-  it('opens /api to a session until it ends', async () => {
+  it('opens the routes for files to a session until it ends', async () => {
     const asPerson = { Authorization: bearer(person.token) };
-    expect((await request(app).get('/api/status').set(asPerson)).status).toBe(200);
+    expect((await request(app).get(A_ROUTE).set(asPerson)).status).toBe(200);
     await temp.db
       .update(sessions)
       .set({ expiresAt: new Date(Date.now() - 1) })
       .where(eq(sessions.id, person.sessionId));
-    expect((await request(app).get('/api/status').set(asPerson)).status).toBe(401);
+    expect((await request(app).get(A_ROUTE).set(asPerson)).status).toBe(401);
     expect((await send('{ skills { id } }', bearer(person.token))).code).toBe(ErrorCode.Unauthenticated);
   });
 
@@ -195,7 +201,7 @@ describe('the doors', () => {
     expect((await request(app).get('/local/skills').set(asBridge)).status).toBe(200);
     expect((await request(app).get('/local/skills')).status).toBe(401);
     expect((await request(app).get('/local/token').set(asBridge)).status).toBe(404);
-    expect((await request(app).get('/api/status').set(asBridge)).status).toBe(401);
+    expect((await request(app).get(A_ROUTE).set(asBridge)).status).toBe(401);
     expect((await send('{ skills { id } }', bearer(BRIDGE))).code).toBe(ErrorCode.Unauthenticated);
   });
 
@@ -231,10 +237,9 @@ describe('the doors', () => {
     for (const query of refused) {
       expect([query, (await send(query, asKey)).code]).toEqual([query, ErrorCode.Forbidden]);
     }
-    const patched = await request(app).patch('/api/settings').set('x-api-key', key.key).send({ lanAdvertise: true });
-    expect(patched.status).toBe(403);
-    const asPerson = request(app).patch('/api/settings').set('Authorization', bearer(person.token));
-    expect((await asPerson.send({ lanAdvertise: true })).status).toBe(200);
+    const change = 'mutation { updateSettings(input: { lanAdvertise: true }) { lanAdvertise } }';
+    const changed = await send(change, bearer(person.token));
+    expect(changed.body.data.updateSettings).toEqual({ lanAdvertise: true });
   });
 
   it('keeps one person from another’s sessions', async () => {
@@ -344,7 +349,7 @@ describe('the doors', () => {
       ['http://nas.local:3000', 'nas.local:3000'],
     ] as const) {
       const answer = await request(app)
-        .get('/api/status')
+        .get(A_ROUTE)
         .set({ Host: host, Origin: origin, Authorization: bearer(person.token) });
       expect([origin, answer.status]).toEqual([origin, 200]);
     }
@@ -365,7 +370,7 @@ describe('the doors', () => {
     'localhost.',
   ])('answers nobody who reaches a local server as "%s"', async (host) => {
     start(Access.Loopback);
-    for (const url of ['/', '/healthz', '/api/status', '/mcp']) {
+    for (const url of ['/', '/healthz', A_ROUTE, '/mcp']) {
       expect([url, (await request(app).get(url).set('Host', host)).status]).toEqual([url, 403]);
     }
     const signIn = await request(app)

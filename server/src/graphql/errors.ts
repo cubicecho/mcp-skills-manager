@@ -2,7 +2,7 @@ import { ErrorCode, parseOrThrow } from '@cubicecho/server-kit/graphql';
 import { HttpStatus } from '@mcp-skills/shared';
 import { GraphQLError } from 'graphql';
 import { ZodError, z } from 'zod';
-import { HttpError, loggableError } from '../errors.ts';
+import { HttpError, loggableError } from '../core/errors.ts';
 
 /** The code each HTTP status becomes. A failed git fetch is one the caller fixes, by naming another source. */
 const CODES: Readonly<Record<number, ErrorCode>> = Object.freeze({
@@ -17,7 +17,7 @@ const CODES: Readonly<Record<number, ErrorCode>> = Object.freeze({
  * Turns what the shared code throws into a coded error, leaving anything unexpected for Yoga to mask.
  *
  * @param error - What was thrown.
- * @returns A coded error, whose `reason` is the REST API's `code` (`stale_edit`), or `error` itself.
+ * @returns A coded error, whose `reason` is the `code` the routes for files answer (`stale_edit`), or `error` itself.
  */
 export function asGraphQLError(error: unknown): unknown {
   if (error instanceof ZodError) {

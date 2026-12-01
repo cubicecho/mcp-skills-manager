@@ -7,7 +7,7 @@ import { HttpStatus, slugify, slugSchema } from '@mcp-skills/shared';
 import { type ParsedDocument, parseDocument } from '../config/skill-content.ts';
 import { readSkillFiles, type SkillBundle } from '../config/skill-dir.ts';
 import { SKILL_FILE } from '../config/skill-layout.ts';
-import { HttpError } from '../errors.ts';
+import { HttpError } from '../core/errors.ts';
 import type { SkillSourceFetcher } from './git-fetch.ts';
 
 /** A skill fetched from git. */

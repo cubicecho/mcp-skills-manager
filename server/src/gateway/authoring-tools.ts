@@ -3,7 +3,7 @@ import { fileEncodingSchema, skillFormatSchema, skillRelPathSchema, slugSchema }
 import type { ToolAnnotations } from '@modelcontextprotocol/sdk/types.js';
 import { z } from 'zod';
 import type { ConfigStore, SkillRef } from '../config/store.ts';
-import { errorDetailMessage, HttpError } from '../errors.ts';
+import { errorDetailMessage, HttpError } from '../core/errors.ts';
 import { applyReplacements, type Replacement } from '../skills/replacements.ts';
 import { resolveSkillName } from '../skills/skill-name.ts';
 import { bundledFiles, skillToolName, skillToolNames } from '../skills/skill-view.ts';
@@ -14,8 +14,8 @@ import { versionNote } from './skill-render.ts';
  * MCP tools that let an agent author and maintain skills over the endpoint it reads them from.
  *
  * @remarks
- * Every tool delegates to the ConfigStore mutators, so validation and versions are shared with the REST
- * layer. A workspace endpoint scopes a new skill to its workspace by default and reaches only the skills it
+ * Every tool delegates to the ConfigStore mutators, so validation and versions are shared with the
+ * operator's actions. A workspace endpoint scopes a new skill to its workspace by default and reaches only the skills it
  * serves, while the root endpoint reaches them all. A read-only or git-linked skill is refused by every tool
  * that would change it, and no tool here can lift either. The one exception is sync_skill, which pulls a linked
  * skill's newest copy from the source a human linked it to; it cannot change that source or the content.

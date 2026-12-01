@@ -2,11 +2,11 @@ import { mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import request from 'supertest';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { SERVER_VERSION } from '../core/version.ts';
+import { signInDeps } from '../test/sign-in.ts';
+import { useTempStore } from '../test/temp-store.ts';
 import { createApp } from './app.ts';
 import { checkHealth } from './health.ts';
-import { signInDeps } from './test/sign-in.ts';
-import { useTempStore } from './test/temp-store.ts';
-import { SERVER_VERSION } from './version.ts';
 
 describe('the HTTP app', () => {
   const temp = useTempStore();
@@ -27,7 +27,7 @@ describe('the HTTP app', () => {
   });
 
   it('lets no page frame it', async () => {
-    for (const url of ['/', '/api/status', '/healthz']) {
+    for (const url of ['/', '/api/nothing', '/healthz']) {
       expect((await request(app).get(url)).headers['content-security-policy']).toBe("frame-ancestors 'none'");
     }
   });
@@ -43,12 +43,16 @@ describe('the HTTP app', () => {
     '/local/skills',
     '/.well-known/oauth-protected-resource',
     '/healthz/x',
+    '/api',
     '/api/nothing',
+    '/API/nothing',
+    '/api/skills/getting-started',
     '/mcp/x/y',
   ])('never answers %s with the web UI', async (url) => {
     const answer = await request(app).get(url);
     expect(answer.text).not.toContain('the web UI');
     expect(answer.status).toBeGreaterThanOrEqual(400);
+    expect(answer.headers['content-type']).toContain('application/json');
   });
 
   it('says it is healthy to anyone, and not when the database does not answer', async () => {

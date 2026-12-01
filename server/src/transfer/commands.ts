@@ -3,7 +3,7 @@ import { existsSync } from 'node:fs';
 import path from 'node:path';
 import { parseArgs } from 'node:util';
 import { readSkillsFolder, writeBundle } from '../config/skill-dir.ts';
-import { errorMessage } from '../errors.ts';
+import { errorMessage } from '../core/errors.ts';
 import type { SkillVault } from './vault.ts';
 
 /** The commands, as typed after the bin's name. */
@@ -63,8 +63,8 @@ export function parseTransfer(command: TransferCommand, args: string[]): Transfe
  */
 async function exportSkills(vault: SkillVault, request: TransferRequest, log: (line: string) => void): Promise<number> {
   const counts = { written: 0, unchanged: 0, differs: 0 };
-  for (const name of await vault.names()) {
-    const result = await writeBundle(request.dir, await vault.read(name), request.isReplacing);
+  for (const { id, name } of await vault.list()) {
+    const result = await writeBundle(request.dir, await vault.read(id), request.isReplacing);
     counts[result] += 1;
     if (result === 'differs') {
       const advice = request.isReplacing

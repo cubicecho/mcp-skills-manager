@@ -4,13 +4,13 @@ import { defaultStateDir, type McpCliApp, readState, runCli, statePaths } from '
 import { Access, isLoopback } from './auth/access.ts';
 import { localSecret } from './auth/local-secret.ts';
 import { appUrl, isSecureLocalNet, oidcProvider, trustProxy } from './core/config.ts';
-import { resolveDataDir } from './data-dir.ts';
-import { errorMessage, loggableError } from './errors.ts';
-import { type SignInOptions, type StartedServer, type StartServerOptions, startServer } from './serve.ts';
+import { resolveDataDir } from './core/data-dir.ts';
+import { errorMessage, loggableError } from './core/errors.ts';
+import { SERVER_VERSION } from './core/version.ts';
+import { type SignInOptions, type StartedServer, type StartServerOptions, startServer } from './http/serve.ts';
 import { isTransferCommand, parseTransfer, runTransfer, type TransferCommand } from './transfer/commands.ts';
 import { LOCAL_TRANSFER_PATH } from './transfer/router.ts';
 import { httpVault, isReachable, storeVault } from './transfer/vault.ts';
-import { SERVER_VERSION } from './version.ts';
 
 // The bin: `mcp-skills` with no command is a stdio MCP server, bridged to a local daemon that owns the data dir and
 // is started on first use. `serve` runs the HTTP server in the foreground; `daemon start|stop|status` manage the
@@ -86,6 +86,32 @@ function dataDirOf(values: Record<string, unknown>): string {
   return dataDir;
 }
 
+/** How it is used: mcp-daemon's own text knows neither this bin's commands nor its flags. */
+const USAGE = `Usage: mcp-skills [command] [options]
+
+Commands:
+  (none)             An MCP server on stdin/stdout, bridged to the local daemon, which it starts if needed
+  serve              Run the HTTP server and web UI in the foreground
+  daemon start       Start them in the background, on this computer and a free port
+  daemon status      Say whether the daemon runs, and where
+  daemon stop        Stop it
+  export <dir>       Write every skill to a folder, as SKILL.md folders and .md files
+  import <dir>       Load such a folder
+
+Options:
+  -d, --data-dir <dir>    Where the skills are kept (DATA_DIR, else ~/.local/share/mcp-skills-manager)
+  -w, --workspace <slug>  Serve one workspace's skills on stdin/stdout, not all of them
+  --url <url>             Bridge to the MCP endpoint of a server elsewhere, not to the local daemon
+  --key <key>             The API key to send to it
+  --host <address>        Where serve listens (127.0.0.1); elsewhere people sign in, and agents send API keys
+  --port <port>           The port serve listens on (PORT, else 3000)
+  --replace               With export or import, overwrite what differs
+  -h, --help              Show this`;
+
+/** The command and the flags that ask for {@link USAGE}. */
+const HELP_COMMAND = 'help';
+const HELP_FLAGS: readonly string[] = Object.freeze(['-h', '--help']);
+
 /** This bin's own flags. */
 const OPTIONS = {
   'data-dir': { type: 'string', short: 'd' },
@@ -140,6 +166,11 @@ async function transferSkills(command: TransferCommand, args: string[]): Promise
  */
 async function main(): Promise<number> {
   const [command, ...args] = process.argv.slice(2);
+  const isHelpWanted = command === HELP_COMMAND || process.argv.some((word) => HELP_FLAGS.includes(word));
+  if (isHelpWanted) {
+    console.error(USAGE);
+    return 0;
+  }
   if (isTransferCommand(command)) {
     return transferSkills(command, args);
   }

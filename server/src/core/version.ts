@@ -7,12 +7,12 @@ import { readFileSync } from 'node:fs';
  *
  * @remarks
  * semantic-release bumps that file (via `@semantic-release/npm`) at release time, and the Dockerfile
- * copies it into the runtime image. The path is two levels up from this module in both dev
- * (`server/src/version.ts`) and prod (`server/dist/version.js`), so it resolves to the root in both.
+ * copies it into the runtime image. The path is three levels up from this module in both dev
+ * (`server/src/core/version.ts`) and prod (`server/dist/core/version.js`), so it resolves to the root in both.
  */
 function readVersion(): string {
   try {
-    const pkgUrl = new URL('../../package.json', import.meta.url);
+    const pkgUrl = new URL('../../../package.json', import.meta.url);
     const pkg = JSON.parse(readFileSync(pkgUrl, 'utf8')) as { version?: unknown };
     return typeof pkg.version === 'string' ? pkg.version : '0.0.0';
   } catch {

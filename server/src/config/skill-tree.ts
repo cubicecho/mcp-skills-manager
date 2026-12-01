@@ -2,7 +2,7 @@
 // any other is implied by the files under it.
 import type { SkillFile } from '@mcp-skills/shared';
 import { HttpStatus } from '@mcp-skills/shared';
-import { HttpError } from '../errors.ts';
+import { HttpError } from '../core/errors.ts';
 import { ORDER_LOCALE } from '../skills/skill-name.ts';
 
 /** The bytes of a file, as stored. */

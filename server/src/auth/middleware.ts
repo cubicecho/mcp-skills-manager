@@ -1,8 +1,8 @@
 import { HttpStatus } from '@mcp-skills/shared';
-import type { Request, RequestHandler, Response } from 'express';
-import { sendError } from '../errors.ts';
+import type { Request, RequestHandler } from 'express';
+import { sendError } from '../core/errors.ts';
 import type { Auth } from './better-auth.ts';
-import { API_KEY_HEADER, Caller, ConflictingCredentialsError, type Identity } from './caller.ts';
+import { API_KEY_HEADER, ConflictingCredentialsError, type Identity } from './caller.ts';
 
 /** The header that says how a refused request is to authenticate. */
 export const CHALLENGE_HEADER = 'WWW-Authenticate';
@@ -92,22 +92,6 @@ export function createGuard({ auth, read, refusal, isOpen = false }: GuardOption
     next();
   };
 }
-
-/**
- * Refuses anyone but a signed-in person, behind a guard.
- *
- * @param req - The request.
- * @param res - The response.
- * @param next - Passes a person on.
- */
-export const requirePerson: RequestHandler = (req: Request, res: Response, next) => {
-  const isPerson = identityOf(req)?.credential.kind === Caller.Person;
-  if (isPerson) {
-    next();
-    return;
-  }
-  sendError(res, HttpStatus.Forbidden, PEOPLE_ONLY);
-};
 
 /** What an API key reaching for something only a person may do is told. */
 export const PEOPLE_ONLY = 'Only someone signed in to the web app can do this. An API key cannot.';

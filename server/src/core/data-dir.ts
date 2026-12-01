@@ -1,7 +1,7 @@
 import { existsSync } from 'node:fs';
 import { homedir } from 'node:os';
 import path from 'node:path';
-import { EnvVar } from './core/defaults.ts';
+import { EnvVar } from './defaults.ts';
 
 /** The folder the bin keeps its data in, under the user's data home. */
 const APP_FOLDER = 'mcp-skills-manager';

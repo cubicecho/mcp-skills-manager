@@ -1,12 +1,13 @@
 import { ErrorCode } from '@cubicecho/server-kit/graphql';
-import type { Skill, SkillFile } from '@mcp-skills/shared';
+import { MS_PER_SECOND, type Skill, type SkillFile } from '@mcp-skills/shared';
 import { resolveSelection, singularizeMapper } from '@vantreeseba/drizzle-graphql';
 import { GraphQLError, type GraphQLFieldResolver, type GraphQLResolveInfo } from 'graphql';
-import { statusOf, workspacePath } from '../api/router.ts';
 import { workspaceSlug } from '../config/records.ts';
 import { readSkill, readVersionEntries } from '../config/skill-records.ts';
 import { listEntries } from '../config/skill-tree.ts';
+import { SERVER_VERSION } from '../core/version.ts';
 import { settings } from '../db/tables/settings.ts';
+import { workspacePath } from '../discovery/endpoints.ts';
 import type { Replacement } from '../skills/replacements.ts';
 import { watchChanges } from './changes.ts';
 import type { Context } from './context.ts';
@@ -143,6 +144,25 @@ function toEntries(files: readonly SkillFile[]) {
   }));
 }
 
+/**
+ * Says how the server stands.
+ *
+ * @param ctx - The context.
+ * @param ctx.store - The store, for the counts.
+ * @param ctx.port - The port it listens on.
+ * @param ctx.startedAt - When it started, in ms since the epoch.
+ * @returns The status.
+ */
+function statusOf({ store, port, startedAt }: Context) {
+  return {
+    version: SERVER_VERSION,
+    uptimeSeconds: Math.floor((Date.now() - startedAt) / MS_PER_SECOND),
+    skillCount: store.getSkills().length,
+    workspaceCount: store.getWorkspaces().length,
+    port,
+  };
+}
+
 /** An argument that names a path, based on a version. */
 interface PathArgs {
   id: string;
@@ -166,7 +186,7 @@ export const derivedFields: Readonly<Record<string, Record<string, Resolver>>> =
 
 /** The hand-written queries. */
 export const queries: Readonly<Record<string, Resolver>> = {
-  serverStatus: field(({ ctx }) => statusOf(ctx.store, ctx.port, ctx.startedAt)),
+  serverStatus: field(({ ctx }) => statusOf(ctx)),
   skillFileContent: field<{ skillId: string; path: string }>(({ args, ctx }) =>
     ctx.store.readSupportingFile(skillRef({ id: args.skillId }), args.path),
   ),
@@ -264,7 +284,7 @@ export const mutations: Readonly<Record<string, Resolver>> = {
   }),
   reload: field(async ({ ctx }) => {
     await ctx.store.reload();
-    return statusOf(ctx.store, ctx.port, ctx.startedAt);
+    return statusOf(ctx);
   }),
 };
 

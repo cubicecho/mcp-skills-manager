@@ -405,7 +405,7 @@ export function useWriteSkillFile(id: string) {
 export function useUploadSkillFiles() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: async ({ skill, files }: { skill: api.UploadedSkill; files: SkillFileContent[] }) => {
+    mutationFn: async ({ skill, files }: { skill: api.SkillBase; files: SkillFileContent[] }) => {
       let base = skill;
       for (const file of files) {
         const saved = await api.uploadSkillFile(base, file);

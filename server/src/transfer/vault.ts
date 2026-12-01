@@ -13,17 +13,17 @@ export const bundleSchema = z.object({
   folders: z.array(z.string()),
 });
 
-const namesSchema = z.array(z.string());
+const listSchema = z.array(z.object({ id: z.uuid(), name: slugSchema }));
 const loadResultSchema = z.object({ result: z.enum(['added', 'replaced', 'unchanged', 'differs']) });
 const errorSchema = z.object({ error: z.string() });
 
 /** Skills to export, or to import into. */
 export interface SkillVault {
-  /** Names every skill. */
-  names: () => Promise<string[]>;
+  /** Lists every skill. */
+  list: () => Promise<{ id: string; name: string }[]>;
   /** Reads one as files. */
-  read: (name: string) => Promise<SkillBundle>;
-  /** Loads one, replacing one that differs only when told to. */
+  read: (id: string) => Promise<SkillBundle>;
+  /** Loads one by the name it has in the bundle, replacing one that differs only when told to. */
   load: (bundle: SkillBundle, isReplacing: boolean) => Promise<LoadResult>;
 }
 
@@ -56,8 +56,8 @@ export function unpackBundle(value: unknown): SkillBundle {
  */
 export function storeVault(store: ConfigStore): SkillVault {
   return {
-    names: async () => store.getSkills().map((skill) => skill.name),
-    read: (name) => store.readBundle(name),
+    list: async () => store.getSkills().map(({ id, name }) => ({ id, name })),
+    read: (id) => store.readBundle({ id }),
     load: (bundle, isReplacing) => store.loadBundle(bundle, isReplacing),
   };
 }
@@ -90,11 +90,11 @@ export function httpVault(url: string, token: string | null): SkillVault {
     return schema.parse(body);
   };
   return {
-    names: () => call('/', namesSchema),
-    read: async (name) => unpackBundle(await call(`/${encodeURIComponent(name)}`, bundleSchema)),
+    list: () => call('/', listSchema),
+    read: async (id) => unpackBundle(await call(`/${id}`, bundleSchema)),
     load: async (bundle, isReplacing) => {
-      const path = `/${encodeURIComponent(bundle.name)}?replace=${isReplacing}`;
-      const init = { method: 'PUT', body: JSON.stringify(packBundle(bundle)) };
+      const path = `/?replace=${isReplacing}`;
+      const init = { method: 'POST', body: JSON.stringify(packBundle(bundle)) };
       return (await call(path, loadResultSchema, init)).result;
     },
   };
@@ -108,7 +108,7 @@ export function httpVault(url: string, token: string | null): SkillVault {
  */
 export async function isReachable(vault: SkillVault): Promise<boolean> {
   try {
-    await vault.names();
+    await vault.list();
     return true;
   } catch (error) {
     if (error instanceof ServerUnreachableError) {

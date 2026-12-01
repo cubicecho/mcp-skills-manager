@@ -6,6 +6,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { fileBlobs } from '../db/tables/file-blobs.ts';
 import type { SkillSourceFetcher } from '../sources/git-fetch.ts';
 import { useTempStore } from '../test/temp-store.ts';
+import { versionOf, versionsOf } from '../test/versions.ts';
 import { readUsage } from './records.ts';
 import { lockSkill, saveContent } from './skill-records.ts';
 import { ConfigStore } from './store.ts';
@@ -322,7 +323,7 @@ describe('ConfigStore skillToolMode resolution', () => {
     expect(temp.store.getSkillToolMode()).toBe('per-skill');
     await temp.store.updateSettings({ skillToolMode: 'loader' });
     expect(temp.store.getSkillToolMode()).toBe('loader');
-    expect(temp.store.getSettingsView().skillToolMode).toBe('loader');
+    expect(temp.store.getSettings().skillToolMode).toBe('loader');
   });
 
   it('inherits the global mode for a workspace with no override, and overrides when set', async () => {
@@ -338,17 +339,6 @@ describe('ConfigStore skillToolMode resolution', () => {
       skillToolMode: 'per-skill',
     });
     expect(temp.store.getSkillToolModeForWorkspace(pinned)).toBe('per-skill'); // override wins over global
-  });
-
-  it('shows the settings that can be changed', async () => {
-    const view = temp.store.getSettingsView();
-    expect(Object.keys(view).sort()).toEqual([
-      'authoringEnabled',
-      'disabledAuthoringTools',
-      'httpLiveUpdates',
-      'lanAdvertise',
-      'skillToolMode',
-    ]);
   });
 });
 
@@ -569,7 +559,7 @@ describe('ConfigStore read-only skills', () => {
     expect((await temp.store.updateSkill('guarded', { readOnly: true })).readOnly).toBe(true);
     expect((await temp.store.readBundle('guarded')).document).toContain('readonly: true');
 
-    // The store itself stays unrestricted: a human edit (REST/UI) goes through and keeps the flag.
+    // The store itself stays unrestricted: a human edit goes through and keeps the flag.
     expect((await temp.store.updateSkill('guarded', { body: 'edited' })).readOnly).toBe(true);
     expect((await temp.store.renameSkill('guarded', 'guarded-2')).readOnly).toBe(true);
 
@@ -740,12 +730,13 @@ describe('ConfigStore versions', () => {
     await temp.store.updateSkill('doc', { body: 'two' });
     await temp.store.writeSupportingFile('doc', 'notes.md', Buffer.from('n1'));
     expect(temp.store.getSkill('doc')?.version).toBe(3);
-    expect((await temp.store.getVersions('doc')).map(({ version, change }) => [version, change])).toEqual([
-      [2, 'edited'],
-      [1, 'created'],
+    expect(await versionsOf(temp, 'doc')).toEqual([
+      { version: 2, change: 'edited' },
+      { version: 1, change: 'created' },
     ]);
-    expect(await temp.store.getVersion('doc', 1)).toMatchObject({ body: '\none\n', description: 'first', files: [] });
-    await expect(temp.store.getVersion('doc', 9)).rejects.toMatchObject({ status: 404 });
+    expect(await versionOf(temp, 'doc', 1)).toMatchObject({ body: '\none\n', description: 'first', entries: [] });
+    expect(await versionOf(temp, 'doc', 9)).toBeUndefined();
+    await expect(temp.store.restoreVersion('doc', 9)).rejects.toMatchObject({ status: 404 });
   });
 
   it('makes no version when nothing changes, or only a setting or the name does', async () => {
@@ -753,7 +744,7 @@ describe('ConfigStore versions', () => {
     await temp.store.updateSkill('doc', { global: false, readOnly: true });
     const renamed = await temp.store.updateSkill('doc', { name: 'doc-2' });
     expect(renamed).toMatchObject({ version: 1, global: false, readOnly: true });
-    expect(await temp.store.getVersions('doc-2')).toEqual([]);
+    expect(await versionsOf(temp, 'doc-2')).toEqual([]);
   });
 
   it('restores content and files as a new version, leaving the settings and the name', async () => {
@@ -766,7 +757,7 @@ describe('ConfigStore versions', () => {
     expect(restored).toMatchObject({ version: 5, description: 'first', body: '\none\n', tags: ['a'], readOnly: true });
     const file = await temp.store.readSupportingFile('doc-2', 'bin');
     expect(Buffer.from(file.content, 'base64')).toEqual(Buffer.from([0, 255, 1]));
-    expect((await temp.store.getVersions('doc-2'))[0]).toMatchObject({ version: 4, change: 'edited' });
+    expect((await versionsOf(temp, 'doc-2'))[0]).toMatchObject({ version: 4, change: 'edited' });
   });
 
   it('refuses an edit of a field changed since its base version, changing nothing', async () => {
@@ -818,7 +809,7 @@ describe('ConfigStore versions', () => {
         }
       });
     }
-    expect((await temp.store.getVersions('doc')).map(({ version }) => version)).toEqual([5, 4]);
+    expect((await versionsOf(temp, 'doc')).map(({ version }) => version)).toEqual([5, 4]);
     expect(await db.select().from(fileBlobs)).toEqual([]);
   });
 
@@ -831,7 +822,7 @@ describe('ConfigStore versions', () => {
     expect(isExecutable('run.sh')).toBe(true);
     await temp.store.moveSupportingPath('doc', 'run.sh', 'bin/run.sh');
     expect(isExecutable('bin/run.sh')).toBe(true);
-    expect((await temp.store.getVersion('doc', 2)).files).toMatchObject([{ path: 'run.sh', executable: true }]);
+    expect((await versionOf(temp, 'doc', 2))?.entries).toMatchObject([{ path: 'run.sh', executable: true }]);
 
     const { version } = await temp.store.writeSupportingFile('doc', 'bin/run.sh', Buffer.from('3'), {
       executable: false,

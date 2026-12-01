@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { chmod, readFile, rename, rm, writeFile } from 'node:fs/promises';
-import { errorMessage } from '../errors.ts';
+import { errorMessage } from '../core/errors.ts';
 
 /** File mode for skill content: world-readable. */
 const DEFAULT_FILE_MODE = 0o644;

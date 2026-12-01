@@ -1,4 +1,4 @@
-import { loggableError, withoutValues } from '../errors.ts';
+import { loggableError, withoutValues } from '../core/errors.ts';
 
 /** A level better-auth logs at. */
 type Level = 'debug' | 'info' | 'warn' | 'error';

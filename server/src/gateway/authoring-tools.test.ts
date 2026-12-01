@@ -308,7 +308,7 @@ describe('MCP authoring tools', () => {
       name: 'write_skill_file',
       arguments: { skill: 'locked', path: 'reference/notes.md', content: 'notes' },
     });
-    // A human marks it read-only (the REST/UI path).
+    // A human marks it read-only (the web UI's path).
     await temp.store.updateSkill('locked', { readOnly: true });
 
     const attempts = mutatingAttempts('locked', 'original', 'reference/notes.md');

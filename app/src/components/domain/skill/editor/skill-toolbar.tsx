@@ -102,7 +102,7 @@ export function SkillToolbar({
         {...TOOLBAR_BUTTON}
         label="Export .zip"
         filename={`${skill.name}.zip`}
-        source={() => exportSkill(skill.name)}
+        source={() => exportSkill(skill.id)}
         onError={toast.apiError}
       />
       <HistoryButton skill={skill} />

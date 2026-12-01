@@ -87,9 +87,9 @@ describe('the API client', () => {
     expect(variablesOf(0)).toEqual({ id: ID, input: { body: 'new', baseVersion: 7 } });
 
     fetchMock.mockImplementation(async () => answer({ id: ID, name: 'demo', version: 8 }));
-    await uploadSkillFile({ id: ID, name: 'demo', version: 7 }, { path: 'a.md', content: '', encoding: 'utf8' });
+    await uploadSkillFile({ id: ID, version: 7 }, { path: 'a.md', content: '', encoding: 'utf8' });
     const [path, init] = fetchMock.mock.calls[1] ?? [];
-    expect(path).toBe(`/api/skills/demo/files?skillId=${ID}`);
+    expect(path).toBe(`/api/skills/${ID}/files`);
     expect(JSON.parse(init.body)).toMatchObject({ baseVersion: 7 });
   });
 

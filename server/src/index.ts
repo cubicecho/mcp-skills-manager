@@ -9,14 +9,14 @@ import {
   trustProxy,
 } from './core/config.ts';
 import { DATABASE_DEFAULTS, EnvVar } from './core/defaults.ts';
+import { errorMessage, loggableError } from './core/errors.ts';
 import { connectTimeoutMs, databaseUrl } from './db/database-url.ts';
 import { openPostgres } from './db/postgres.ts';
 import { isPrivateHost } from './db/ssl.ts';
 import { requirePostgres } from './db/version.ts';
 import { waitForDatabase } from './db/wait.ts';
-import { errorMessage, loggableError } from './errors.ts';
-import { type SignInOptions, startServer } from './serve.ts';
-import { closeOnSignal } from './shutdown.ts';
+import { type SignInOptions, startServer } from './http/serve.ts';
+import { closeOnSignal } from './http/shutdown.ts';
 
 /** The NODE_ENV of a production run. */
 const PRODUCTION = 'production';

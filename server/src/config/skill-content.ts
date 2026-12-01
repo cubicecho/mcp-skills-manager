@@ -1,7 +1,7 @@
 // A skill's document (SKILL.md, or the flat `.md`) as the columns a skill row holds, and back.
 import type { SkillFormat, SkillFrontmatter, SkillSource } from '@mcp-skills/shared';
 import { HttpStatus, isReadOnlyFlag, normalizeTags, skillSourceSchema, slugSchema } from '@mcp-skills/shared';
-import { HttpError } from '../errors.ts';
+import { HttpError } from '../core/errors.ts';
 import { localFlags, parseMarkdown, serializeMarkdown } from '../skills/markdown.ts';
 import type { TreeEntry } from './skill-tree.ts';
 

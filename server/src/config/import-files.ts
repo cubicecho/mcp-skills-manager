@@ -13,8 +13,8 @@ import {
   workspaceConfigSchema,
 } from '@mcp-skills/shared';
 import { z } from 'zod';
+import { errorMessage } from '../core/errors.ts';
 import type { DB, Transaction } from '../db/database.ts';
-import { errorMessage } from '../errors.ts';
 import { parseJsonFile, readJsonFile } from './atomic-file.ts';
 import {
   claimSkillsImport,

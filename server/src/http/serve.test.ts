@@ -2,10 +2,10 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { Access } from './auth/access.ts';
-import { openLocalDatabase } from './db/pglite.ts';
+import { Access } from '../auth/access.ts';
+import { openLocalDatabase } from '../db/pglite.ts';
+import { bearer, TEST_APP_URL, TEST_SECRET } from '../test/sign-in.ts';
 import { signInLines, startServer } from './serve.ts';
-import { bearer, TEST_APP_URL, TEST_SECRET } from './test/sign-in.ts';
 
 /** It starts two servers on a database of their own. */
 const SERVER_TEST_TIMEOUT_MS = 60_000;
