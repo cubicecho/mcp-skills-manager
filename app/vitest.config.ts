@@ -12,10 +12,13 @@ export default defineConfig({
     },
   },
   test: {
+    name: 'app',
     environment: 'jsdom',
+    pool: 'threads',
     // Needed for @testing-library/react's automatic cleanup between tests.
     globals: true,
     setupFiles: ['./src/test-setup.ts'],
     include: ['src/**/*.test.{ts,tsx}'],
+    sequence: { groupOrder: 0 },
   },
 });
