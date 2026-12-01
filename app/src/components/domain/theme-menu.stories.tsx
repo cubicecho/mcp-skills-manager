@@ -11,7 +11,8 @@ export const ChoosesATheme: Story = {
     const body = within(canvasElement.ownerDocument.body);
     await userEvent.click(await body.findByRole('button', { name: 'Theme' }));
     await userEvent.click(await body.findByRole('menuitemradio', { name: 'Dark' }));
-    await userEvent.click(body.getByRole('button', { name: 'Theme' }));
+    // The closing menu hides the rest from assistive technology for a moment.
+    await userEvent.click(await body.findByRole('button', { name: 'Theme' }));
     await expect(await body.findByRole('menuitemradio', { name: 'Dark' })).toHaveAttribute('aria-checked', 'true');
     // Every story shares the page, and with it the choice.
     await userEvent.click(body.getByRole('menuitemradio', { name: 'System' }));
