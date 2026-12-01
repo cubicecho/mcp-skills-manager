@@ -104,7 +104,7 @@ to the operator. Repo URLs are https/SSH only with no embedded credentials — t
 is written into an exported SKILL.md and served to agents.
 
 The server is **discoverable**: `server/src/discovery/endpoints.ts` builds an MCP
-Server Card for `/mcp` and each enabled workspace, and `app.ts` serves them with
+Server Card for `/mcp` and each enabled workspace, and `http/app.ts` serves them with
 the AI Catalog at `/.well-known/ai-catalog.json` through
 `@cubicecho/mcp-discovery`'s `discoveryMiddleware`. It is mounted **ahead of the
 guards**, because the documents are public (they never carry a credential; a
@@ -116,6 +116,25 @@ and it closes first on shutdown so the goodbye goes out.
 
 Monorepo (npm workspaces): `shared/` (zod schemas + types — the contract),
 `server/` (Express 5 + graphql-yoga + MCP TS SDK), `app/` (React + Vite + shadcn/ui).
+
+`server/src/` holds only the entry points at its root: `index.ts` (the deployed server), `cli.ts` (the `mcp-skills` bin) and
+`skills.ts` (the deployed server's export and import), each a path people run. Everything else is in a folder, with its
+tests beside it:
+
+| Folder | Holds |
+| --- | --- |
+| `core/` | what every other folder reads: environment, defaults, consts, errors, version, the bin's data dir |
+| `http/` | the Express app (`createApp`), starting the server, `/healthz`, timeouts, graceful shutdown |
+| `auth/` | sign-in, sessions, API keys, the guards, the local daemon's bridge |
+| `db/` | tables, migrations, the two ways to open a database |
+| `config/` | `ConfigStore`, and skills as rows, as a tree and as files |
+| `api/` | the operator's actions, the routes for files, the error middleware |
+| `graphql/` | the schema, its permissions and resolvers |
+| `gateway/` | the MCP endpoints, their sessions, tools, prompts and resources |
+| `skills/` | pure functions on skills: names, Markdown, search, passage edits |
+| `sources/` | skills fetched from git |
+| `transfer/` | the export and import commands |
+| `discovery/` | the Server Cards and the AI Catalog |
 
 ## Commands
 
