@@ -1,7 +1,7 @@
 /**
  * Works out the origin an MCP client should connect to.
  *
- * @param [serverPort] - The port the server listens on, as GET /api/status reports it.
+ * @param [serverPort] - The port the server listens on, as the server reports it.
  * @returns The page's origin, or in a dev build the page's hostname on `serverPort` when the two ports differ.
  *
  * @remarks

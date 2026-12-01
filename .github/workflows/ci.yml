@@ -4,8 +4,8 @@ on:
   push:
     branches: [main]
   pull_request:
-    # feat/graphql-db collects the move to the standard backend (#36), and a change may wait on another.
-    branches: [main, feat/graphql-db, feat/workspace-checks]
+    # feat/graphql-db collects the move to the standard backend (#36) until it is released.
+    branches: [main, feat/graphql-db]
 
 jobs:
   test:
@@ -90,30 +90,34 @@ jobs:
           initialize='{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"ci","version":"1"}}}'
           mcp() { status -X POST -H 'Content-Type: application/json' -H 'Accept: application/json, text/event-stream' -d "$initialize" "$@" http://127.0.0.1:3000/mcp; }
           ask() { curl -sS "$@" -H 'Content-Type: application/json' -d '{"query":"{ skills { name } }"}' http://127.0.0.1:3000/graphql; }
-          test "$(status http://127.0.0.1:3000/api/status)" = 401
-          test "$(status -H 'Authorization: Bearer ci-old-token' http://127.0.0.1:3000/api/status)" = 401
+          test "$(status http://127.0.0.1:3000/api/transfer)" = 401
+          test "$(status -H 'Authorization: Bearer ci-old-token' http://127.0.0.1:3000/api/transfer)" = 401
           test "$(mcp)" = 401
           test "$(mcp -H 'Authorization: Bearer ci-old-token')" = 401
           ask | jq -e '.errors[0].extensions.code == "UNAUTHENTICATED"'
           test "$(mcp -H "Authorization: Bearer $API_KEY")" = 200
-          test "$(status -H "x-api-key: $API_KEY" http://127.0.0.1:3000/api/status)" = 200
+          test "$(status -H "x-api-key: $API_KEY" http://127.0.0.1:3000/api/transfer)" = 200
           ask -H "Authorization: Bearer $API_KEY" | jq -e '.data.skills[0].name == "getting-started"'
           # The session was given for being on a network that is no longer trusted.
           ask -H "Authorization: Bearer $SESSION" | jq -e '.errors[0].extensions.code == "UNAUTHENTICATED"'
-          test "$(status -H "Authorization: Bearer $API_KEY" -H 'Origin: https://evil.example' http://127.0.0.1:3000/api/status)" = 403
+          test "$(status -H "Authorization: Bearer $API_KEY" -H 'Origin: https://evil.example' http://127.0.0.1:3000/api/transfer)" = 403
+          # The REST API is gone: a JSON 404, to anyone.
+          test "$(status http://127.0.0.1:3000/api/status)" = 404
+          curl -sS http://127.0.0.1:3000/api/settings | jq -e '.error'
           docker compose logs --no-color >> boot.log
       - name: A changed setting survives a restart, and a key cannot change one
         run: |
-          patch() { curl -sS -o /dev/null -w '%{http_code}' -X PATCH "$@" -H 'Content-Type: application/json' -d '{"skillToolMode":"loader"}' http://127.0.0.1:3000/api/settings; }
+          ask() { curl -sS "${@:2}" -H 'Content-Type: application/json' -d "$(jq -n --arg query "$1" '{$query}')" http://127.0.0.1:3000/graphql; }
+          change='mutation { updateSettings(input: { skillToolMode: "loader" }) { skillToolMode } }'
           echo "FIRST_SESSION=$SESSION" >> "$GITHUB_ENV"
           docker compose up -d --wait --wait-timeout 120
-          SESSION="$(curl -sS -H 'Content-Type: application/json' -d '{"query":"mutation { signInLocally { token } }"}' http://127.0.0.1:3000/graphql | jq -er '.data.signInLocally.token')"
+          SESSION="$(ask 'mutation { signInLocally { token } }' | jq -er '.data.signInLocally.token')"
           echo "::add-mask::$SESSION"; echo "SESSION=$SESSION" >> "$GITHUB_ENV"
-          test "$(patch -H "Authorization: Bearer $API_KEY")" = 403
-          test "$(patch -H "Authorization: Bearer $SESSION")" = 200
+          ask "$change" -H "Authorization: Bearer $API_KEY" | jq -e '.errors[0].extensions.code == "FORBIDDEN"'
+          ask "$change" -H "Authorization: Bearer $SESSION" | jq -e '.data.updateSettings.skillToolMode == "loader"'
           docker compose restart mcp-skills-manager
           docker compose up -d --wait --wait-timeout 120
-          curl -fsS -H "Authorization: Bearer $API_KEY" http://127.0.0.1:3000/api/settings | jq -e '.skillToolMode == "loader"'
+          ask '{ settings { skillToolMode } }' -H "Authorization: Bearer $API_KEY" | jq -e '.data.settings[0].skillToolMode == "loader"'
       - name: Skills are exported and imported through the running server
         run: |
           skills() { docker compose exec -T mcp-skills-manager node server/dist/skills.js "$@"; }
@@ -121,6 +125,16 @@ jobs:
           docker compose exec -T mcp-skills-manager test -f /data/export/getting-started.md
           skills import /data/export 2>&1 | tee import.log
           grep -q '1 unchanged, 0 not imported' import.log
+      - name: A skill and its files go up and down over HTTP
+        run: |
+          api() { curl -fsS -H "Authorization: Bearer $API_KEY" -H 'Content-Type: application/json' "$@"; }
+          base=http://127.0.0.1:3000/api/skills
+          head -c 4096 /dev/urandom > sent.bin
+          upload="$(jq -n --arg content "$(base64 -w0 sent.bin)" '{name:"ci",format:"dir",files:[{path:"SKILL.md",content:"# CI"},{path:"a/b.bin",$content,encoding:"base64",executable:true}]}')"
+          id="$(api -d "$upload" "$base/import" | jq -er '.id')"
+          api "$base/$id/files/content?path=a/b.bin" | jq -er '.content' | base64 -d | cmp - sent.bin
+          api -o ci.zip "$base/$id/export" && unzip -p ci.zip ci/a/b.bin | cmp - sent.bin
+          api -X PUT -d '{"path":"c.md","content":"c","baseVersion":1}' "$base/$id/files" | jq -e '.version == 2'
       - name: A revoked key is refused at once
         run: |
           ask() { curl -sS -H "Authorization: Bearer $SESSION" -H 'Content-Type: application/json' -d "$(jq -n --arg query "$1" '{$query}')" http://127.0.0.1:3000/graphql; }
@@ -128,7 +142,7 @@ jobs:
           ask '{ apiKeys { id } }' | jq -e '.data.apiKeys | length == 1'
           id="$(ask '{ apiKeys { id } }' | jq -er '.data.apiKeys[0].id')"
           ask "mutation { revokeApiKey(id: \"$id\") }" | jq -e '.data.revokeApiKey'
-          test "$(curl -s -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $API_KEY" http://127.0.0.1:3000/api/status)" = 401
+          test "$(curl -s -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $API_KEY" http://127.0.0.1:3000/api/transfer)" = 401
       - name: No secret is logged, and the ignored token is said to be
         run: |
           docker compose logs --no-color >> boot.log

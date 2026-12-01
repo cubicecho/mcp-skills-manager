@@ -6,6 +6,7 @@ import { createApp } from '../app.ts';
 import type { SkillSourceFetcher } from '../sources/git-fetch.ts';
 import { bearer, signInDeps, signInPerson } from '../test/sign-in.ts';
 import { useTempStore } from '../test/temp-store.ts';
+import { SERVER_VERSION } from '../version.ts';
 import { createSchema } from './build-schema.ts';
 import { watchChanges } from './changes.ts';
 
@@ -184,12 +185,6 @@ describe('the GraphQL API', () => {
     await newSkill({ name: 'review', description: 'another', body: 'another' });
     const edit = 'mutation($id: UUID!) { updateSkill(id: $id, input: { body: "lost", baseVersion: 1 }) { id } }';
     expect((await refused(edit, { id })).extensions.code).toBe(ErrorCode.NotFound);
-    // The same over REST, for a client that names the id.
-    const path = `/api/skills/review?skillId=${id}`;
-    const asPerson = { Authorization: authorization };
-    const patch = request(app).patch(path).set(asPerson);
-    expect((await patch.send({ body: 'lost', baseVersion: 1 })).status).toBe(404);
-    expect((await request(app).delete(path).set(asPerson)).status).toBe(404);
     expect(temp.store.requireSkill('review').body).toContain('another');
   });
 
@@ -307,6 +302,36 @@ describe('the GraphQL API', () => {
     expect((await refused('mutation($id: UUID!) { deleteWorkspace(id: $id) }', { id })).extensions.code).toBe(
       ErrorCode.NotFound,
     );
+  });
+
+  it('says how the server stands, and reads the database again when asked', async () => {
+    const FIELDS = '{ version uptimeSeconds skillCount workspaceCount port }';
+    const status = {
+      version: SERVER_VERSION,
+      uptimeSeconds: expect.any(Number),
+      skillCount: 1,
+      workspaceCount: 1,
+      port: 4321,
+    };
+    expect(await ask(`{ serverStatus ${FIELDS} }`)).toEqual({ serverStatus: status });
+    expect(await ask(`mutation { reload ${FIELDS} }`)).toEqual({ reload: status });
+  });
+
+  it('shows the settings that can be changed, and no secret among them', async () => {
+    const setting = createSchema(temp.db).getType('Setting');
+    const fields = isObjectType(setting) ? Object.keys(setting.getFields()) : [];
+    expect(fields).toEqual(
+      expect.arrayContaining([
+        'authoringEnabled',
+        'disabledAuthoringTools',
+        'skillToolMode',
+        'httpLiveUpdates',
+        'lanAdvertise',
+      ]),
+    );
+    expect(fields.filter((name) => /auth(?!oring)|token|secret/i.test(name))).toEqual([]);
+    const strict = await refused('mutation { updateSettings(input: { authEnabled: false }) { id } }');
+    expect(strict.extensions.code).toBe('GRAPHQL_VALIDATION_FAILED');
   });
 
   it('changes settings', async () => {

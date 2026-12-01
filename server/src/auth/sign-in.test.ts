@@ -179,7 +179,7 @@ describe('signing in', () => {
       await send('mutation { createApiKey(name: "other") { key } }', {}, token);
       await send('mutation { signInLocally { token } }');
       await request(app).post('/mcp').set('Authorization', bearer(key)).send({});
-      await request(app).get('/api/status').set('Authorization', bearer(token));
+      await request(app).get('/api/transfer').set('Authorization', bearer(token));
     } finally {
       for (const table of ['sessions', 'accounts', 'verifications', 'apikeys', 'sso_providers', 'users']) {
         await temp.db.execute(sql.raw(`alter table ${table} drop constraint ck_refused_${table}`));
@@ -203,7 +203,6 @@ describe('signing in', () => {
     try {
       for (const credential of [token, key]) {
         for (const sent of [
-          request(app).get('/api/status'),
           request(app).get('/api/transfer'),
           request(app).post('/mcp').send({}),
           request(app).post('/graphql').send({ query: '{ me { id } apiKeys { id } mySessions { id } }' }),
@@ -312,7 +311,7 @@ describe('signing in', () => {
       expect((await send('{ authConfig { isLocal } }')).data.authConfig.isLocal).toBe(true);
       expect((await request(app).post('/mcp').send({})).status).not.toBe(401);
       // Only there: the rest needs the session.
-      expect((await request(app).get('/api/status')).status).toBe(401);
+      expect((await request(app).get('/api/transfer')).status).toBe(401);
       expect((await send('{ skills { id } }')).errors[0].extensions.code).toBe(ErrorCode.Unauthenticated);
     },
   );

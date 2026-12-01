@@ -162,7 +162,7 @@ describe('useOpenSkill', () => {
 });
 
 describe('useUploadSkillFiles', () => {
-  const upload = { id, name: 'demo', version: 4 };
+  const upload = { id, version: 4 };
   const files = ['a.md', 'b.md', 'c.md'].map((path) => ({ path, content: '', encoding: 'utf8' as const }));
 
   it('bases each file on the save before it', async () => {

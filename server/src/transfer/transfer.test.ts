@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createApp } from '../app.ts';
 import { makeKey, signInDeps } from '../test/sign-in.ts';
 import { useTempStore } from '../test/temp-store.ts';
+import { versionOf } from '../test/versions.ts';
 import { parseTransfer, runTransfer, type TransferCommand } from './commands.ts';
 import { httpVault, isReachable, type SkillVault, storeVault } from './vault.ts';
 
@@ -96,7 +97,7 @@ describe('export and import', () => {
 
     expect(await run(vault, 'import', '--replace')).toBe(0);
     expect(temp.store.getSkill('guide')).toMatchObject({ body: '\nby hand\n', global: true, version: 2 });
-    expect((await temp.store.getVersion('guide', 1)).body).toBe('\nbody\n');
+    expect((await versionOf(temp, 'guide', 1))?.body).toBe('\nbody\n');
 
     await temp.store.restoreVersion('guide', 1);
     expect(await run(vault, 'export', '--replace')).toBe(0);
@@ -131,8 +132,8 @@ describe('export and import', () => {
   });
 
   it('refuses a caller with the wrong credential', async () => {
-    await expect(httpVault(`${base}/local/skills`, apiKey).names()).rejects.toThrow('Unauthorized');
-    await expect(httpVault(`${base}/api/transfer`, BRIDGE_TOKEN).names()).rejects.toThrow('API key');
+    await expect(httpVault(`${base}/local/skills`, apiKey).list()).rejects.toThrow('Unauthorized');
+    await expect(httpVault(`${base}/api/transfer`, BRIDGE_TOKEN).list()).rejects.toThrow('API key');
   });
 
   it('tells a server that is gone from one that refuses', async () => {

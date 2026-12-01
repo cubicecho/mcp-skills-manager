@@ -1,13 +1,12 @@
-import { HttpStatus } from '@mcp-skills/shared';
 import express, { Router } from 'express';
+import { z } from 'zod';
 import type { ConfigStore } from '../config/store.ts';
 import { LOCAL_BODY_LIMIT } from '../core/defaults.ts';
-import { HttpError } from '../errors.ts';
 import { packBundle, storeVault, unpackBundle } from './vault.ts';
 
 /** Where the export and import commands reach a server the bin started, with the bridge token. */
 export const LOCAL_TRANSFER_PATH = '/local/skills';
-/** Where they reach a deployed server, with its own token. */
+/** Where they reach a deployed server, with a key of their own. */
 export const API_TRANSFER_PATH = '/api/transfer';
 
 /**
@@ -22,19 +21,16 @@ export function createTransferRouter(store: ConfigStore): Router {
   router.use(express.json({ limit: LOCAL_BODY_LIMIT }));
 
   router.get('/', async (_req, res) => {
-    res.json(await vault.names());
+    res.json(await vault.list());
   });
 
-  router.get('/:name', async (req, res) => {
-    res.json(packBundle(await vault.read(req.params.name)));
+  router.get('/:id', async (req, res) => {
+    res.json(packBundle(await vault.read(z.uuid().parse(req.params.id))));
   });
 
-  router.put('/:name', async (req, res) => {
-    const bundle = unpackBundle(req.body);
-    if (bundle.name !== req.params.name) {
-      throw new HttpError(HttpStatus.BadRequest, `The body is skill "${bundle.name}"`);
-    }
-    res.json({ result: await vault.load(bundle, req.query.replace === 'true') });
+  // The skill is named by what is sent, as a folder of skills names them: here it may not exist yet.
+  router.post('/', async (req, res) => {
+    res.json({ result: await vault.load(unpackBundle(req.body), req.query.replace === 'true') });
   });
 
   return router;

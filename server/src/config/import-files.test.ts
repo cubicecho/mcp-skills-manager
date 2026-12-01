@@ -13,6 +13,7 @@ import { openMemoryDatabase } from '../db/pglite.ts';
 import { settings } from '../db/tables/settings.ts';
 import { signInDeps, signInPerson } from '../test/sign-in.ts';
 import { useTestDb } from '../test/test-db.ts';
+import { versionsOf } from '../test/versions.ts';
 import { readSettings, readUsage, readWorkspaces } from './records.ts';
 import { ConfigStore } from './store.ts';
 
@@ -96,7 +97,7 @@ describe('the first start on an old data dir', () => {
     // The old token opens nothing, and is nowhere.
     const signIn = signInDeps(database.db);
     const app = createApp({ db: database.db, store, port: 4100, appDistDir: at('no-app'), ...signIn });
-    for (const path of ['/api/status', '/mcp']) {
+    for (const path of ['/api/transfer', '/mcp']) {
       const answer = await request(app).get(path).set('Authorization', 'Bearer fixture-token');
       expect([path, answer.status]).toEqual([path, 401]);
     }
@@ -372,7 +373,7 @@ describe('a database from before sign-in', { timeout: OWN_DATABASE_TIMEOUT_MS },
     await store.init();
     expect(store.getSettings()).toMatchObject({ port: 4300, lanAdvertise: true });
     expect(store.requireSkill('review')).toMatchObject({ version: 3, body: 'the body' });
-    expect(await store.getVersions('review')).toMatchObject([{ version: 2 }]);
+    expect(await versionsOf({ db: database.db, store }, 'review')).toMatchObject([{ version: 2 }]);
     expect(store.getWorkspace('team')?.skills).toEqual(['review']);
     expect(store.getUsage('review').count).toBe(7);
     const columns = await database.client.query(

@@ -7,18 +7,18 @@ import { HttpStatus } from '@mcp-skills/shared';
 import express, { type RequestHandler } from 'express';
 import { createActions } from './api/actions.ts';
 import { errorMiddleware } from './api/error-middleware.ts';
-import { createApiRouter } from './api/router.ts';
+import { createFileRoutes, FILE_ROUTES_PATH } from './api/file-routes.ts';
 import { Access, createOriginGuard } from './auth/access.ts';
 import type { Auth } from './auth/better-auth.ts';
 import { acceptBridge, requireBridge } from './auth/bridge.ts';
 import { readAgent, readCaller } from './auth/caller.ts';
 import { CredentialWatch } from './auth/credential-watch.ts';
-import { createGuard, requirePerson } from './auth/middleware.ts';
+import { createGuard } from './auth/middleware.ts';
 import type { ConfigStore } from './config/store.ts';
 import { BODY_LIMIT, REDIRECT_DEFAULTS, SIGN_IN_DEFAULTS } from './core/defaults.ts';
 import type { DB } from './db/database.ts';
 import { discoveryEndpoints } from './discovery/endpoints.ts';
-import { errorMessage, loggableError, withoutValues } from './errors.ts';
+import { errorMessage, loggableError, sendError, withoutValues } from './errors.ts';
 import { createMcpRouter } from './gateway/routes.ts';
 import type { McpSessionManager } from './gateway/session-manager.ts';
 import { createGraphQLRouter, GRAPHQL_PATH } from './graphql/handler.ts';
@@ -42,16 +42,18 @@ const BACKEND_PATHS: readonly string[] = Object.freeze([
  * @returns True for `/mcp` and `/mcp/x`, false for `/mcpx`.
  */
 function isBackendPath(requestPath: string): boolean {
-  return BACKEND_PATHS.some((prefix) => requestPath === prefix || requestPath.startsWith(`${prefix}/`));
+  // Express takes any case for a route.
+  const lower = requestPath.toLowerCase();
+  return BACKEND_PATHS.some((prefix) => lower === prefix || lower.startsWith(`${prefix}/`));
 }
 
 /** What the HTTP app needs to be built. */
 export interface AppDeps {
   /** The migrated database, which GraphQL reads are run against. */
   db: DB;
-  /** The store the API and MCP routes read and write. */
+  /** The store everything reads and writes. */
   store: ConfigStore;
-  /** The port the server will listen on; reported via GET /api/status. */
+  /** The port the server will listen on, which GraphQL's `serverStatus` reports. */
   port: number;
   /** Holds the stateful MCP sessions, so the caller can close them on shutdown. */
   sessions?: McpSessionManager;
@@ -90,6 +92,11 @@ export interface AppDeps {
    */
   appDistDir?: string;
 }
+
+/** What a request for a route there is none of is told. */
+const NO_SUCH_ROUTE =
+  'There is no such route. Skills, workspaces and settings are at POST /graphql, and the routes for files under ' +
+  `${FILE_ROUTES_PATH}. The README lists them.`;
 
 /** Where better-auth's routes are. */
 const AUTH_PATH = '/api/auth';
@@ -130,8 +137,8 @@ async function handleSafely(auth: Auth, request: globalThis.Request): Promise<gl
 }
 
 /**
- * Builds the Express app: /healthz and the public discovery documents, the two redirects of a sign-in, /api, /graphql
- * and /mcp for those who may, then the web UI.
+ * Builds the Express app: /healthz and the public discovery documents, the two redirects of a sign-in, /graphql, the
+ * routes for files and /mcp for those who may, then the web UI.
  *
  * @param deps - What it is built from.
  * @returns The app, not yet listening, so tests can drive it with supertest.
@@ -181,8 +188,9 @@ export function createApp(deps: AppDeps): express.Express {
     // For the bin, which reads the bridge token from the owner-only state file: the database is open here, not there.
     app.use(LOCAL_TRANSFER_PATH, requireBridge(deps.bridgeToken), createTransferRouter(store));
   }
-  // Also before it, for a smaller cap of its own. Its schema says who may call what.
   const actions = createActions(store);
+  app.use(FILE_ROUTES_PATH, requireCaller, createFileRoutes(store, actions));
+  // Also before it, for a smaller cap of its own. Its schema says who may call what.
   app.use(
     GRAPHQL_PATH,
     createGraphQLRouter({ db, store, actions, auth, access, appUrl, watch, limiter, port, startedAt: Date.now() }),
@@ -192,22 +200,26 @@ export function createApp(deps: AppDeps): express.Express {
   // Public by design, so ahead of the auth guard: the AI Catalog and each MCP endpoint's Server Card.
   app.use(discoveryMiddleware(() => discoveryEndpoints(store, isOpen)));
 
-  app.use('/api', requireCaller);
-  app.patch('/api/settings', requirePerson);
-  app.use('/api', createApiRouter({ store, port }));
   app.use(
     '/mcp',
     acceptBridge(deps.bridgeToken, requireAgent),
     createMcpRouter({ store, watch, sessions: deps.sessions, alwaysLive: deps.alwaysLive }),
   );
 
-  // Production: serve the built web UI with an SPA fallback for non-API GETs.
+  app.use((req, res, next) => {
+    if (isBackendPath(req.path)) {
+      sendError(res, HttpStatus.NotFound, NO_SUCH_ROUTE);
+      return;
+    }
+    next();
+  });
+
+  // Production: serve the built web UI with an SPA fallback.
   const appDist = deps.appDistDir ?? path.resolve(import.meta.dirname, '../../app/dist');
   if (existsSync(appDist)) {
     app.use(express.static(appDist));
     app.use((req, res, next) => {
-      const isPage = req.method === 'GET' && isBackendPath(req.path) === false;
-      if (isPage) {
+      if (req.method === 'GET') {
         // From `root`, so a dot-folder above the build (~/.npm/_npx, say) is not refused as a dotfile.
         res.sendFile('index.html', { root: appDist });
         return;

@@ -111,7 +111,7 @@ export const TYPE_DEFS = `
   input WriteSkillFileInput {
     path: String!
     content: String!
-    "utf8 (the default) or base64. Upload a large file with PUT /api/skills/:name/files instead."
+    "utf8 (the default) or base64. Upload a large file with PUT /api/skills/:id/files instead."
     encoding: String
     "Left out, a file it replaces decides."
     executable: Boolean

@@ -3,7 +3,7 @@
 /** Idle time before an inbound keep-alive connection is closed, in ms. `HTTP_KEEP_ALIVE_TIMEOUT_MS` overrides it. */
 export const DEFAULT_KEEP_ALIVE_TIMEOUT_MS = 75_000;
 
-/** Largest JSON body /api and /mcp accept, as `express.json` reads it; uploads carry base64 files inline. */
+/** Largest JSON body an upload and /mcp may have, as `express.json` reads it; files are in it as base64. */
 export const BODY_LIMIT = '25mb';
 
 /** How long changes are gathered before the store says it changed, in ms. */

@@ -27,6 +27,16 @@ const AUTH_HEADER: KeyValueInput = {
 };
 
 /**
+ * Names a workspace's MCP endpoint.
+ *
+ * @param slug - Its slug.
+ * @returns The path.
+ */
+export function workspacePath(slug: string): string {
+  return `${ROOT_PATH}/w/${slug}`;
+}
+
+/**
  * The MCP endpoints this server makes discoverable: `/mcp`, and `/mcp/w/<slug>` for each enabled workspace.
  *
  * @param store - Where the workspaces are read from; read on every call.
@@ -55,7 +65,7 @@ export function discoveryEndpoints(store: ConfigStore, isOpen: boolean, host = h
     .filter((workspace) => workspace.enabled)
     .map((workspace) =>
       endpoint(
-        `${ROOT_PATH}/w/${workspace.slug}`,
+        workspacePath(workspace.slug),
         `w-${workspace.slug}`,
         'One workspace of skills for agents, served over MCP.',
         workspace.name,

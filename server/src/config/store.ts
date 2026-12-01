@@ -2,13 +2,10 @@ import { EventEmitter } from 'node:events';
 import type {
   GitSource,
   SettingsFile,
-  SettingsView,
   Skill,
   SkillFileRead,
   SkillSource,
   SkillUsage,
-  SkillVersionDetail,
-  SkillVersionSummary,
   UpdateSkillRequest,
   Workspace,
   WorkspaceConfig,
@@ -19,7 +16,6 @@ import {
   normalizeTags,
   SkillChange,
   settingsFileSchema,
-  settingsViewSchema,
   slugSchema,
   workspaceConfigSchema,
 } from '@mcp-skills/shared';
@@ -46,16 +42,7 @@ import { isBinary, safeRelPath } from './skill-files.ts';
 import { SKILL_FILE } from './skill-layout.ts';
 import type { LockedSkill, NewSkill } from './skill-records.ts';
 import * as skillRecords from './skill-records.ts';
-import {
-  addFolder,
-  entriesAt,
-  isSameTree,
-  listEntries,
-  movePath,
-  putFile,
-  removePath,
-  type TreeEntry,
-} from './skill-tree.ts';
+import { addFolder, entriesAt, isSameTree, movePath, putFile, removePath, type TreeEntry } from './skill-tree.ts';
 import { STARTER_SKILL, STARTER_WORKSPACE } from './starter-skill.ts';
 import { UsageTracker } from './usage-tracker.ts';
 
@@ -631,15 +618,6 @@ export class ConfigStore extends EventEmitter<{ change: [ConfigState]; usage: []
   }
 
   /**
-   * Builds the settings as the management API exposes them.
-   *
-   * @returns The subset `settingsViewSchema` picks.
-   */
-  getSettingsView(): SettingsView {
-    return settingsViewSchema.parse(this.settings);
-  }
-
-  /**
    * Looks a skill up by its canonical name.
    *
    * @param name - Skill slug.
@@ -1017,12 +995,14 @@ export class ConfigStore extends EventEmitter<{ change: [ConfigState]; usage: []
    */
   async loadBundle(bundle: SkillBundle, isReplacing: boolean): Promise<LoadResult> {
     const name = slugSchema.parse(bundle.name);
-    if (this.skills.has(name) === false) {
+    const existing = this.getSkill(name);
+    if (existing === undefined) {
       await this.addBundle(bundle, SkillChange.Imported);
       return 'added';
     }
+    const ref = { id: existing.id };
     const { global, readOnly, source, ...document } = parseDocument(bundle.document);
-    const present = await this.readBundle(name);
+    const present = await this.readBundle(ref);
     const current = parseDocument(present.document);
     const flagsOf = (parsed: SkillFlags) => JSON.stringify([parsed.global, parsed.readOnly, parsed.source ?? null]);
     const isUnchanged =
@@ -1036,19 +1016,19 @@ export class ConfigStore extends EventEmitter<{ change: [ConfigState]; usage: []
     if (isReplacing === false) {
       return 'differs';
     }
-    await this.replaceContent(name, bundle, SkillChange.Replaced);
-    await this.setFlags(name, { global, readOnly, source });
+    await this.replaceContent(ref, bundle, SkillChange.Replaced);
+    await this.setFlags(ref, { global, readOnly, source });
     return 'replaced';
   }
 
   /**
    * Reads a skill as files.
    *
-   * @param name - Skill slug.
+   * @param ref - The skill.
    * @returns The bundle.
    */
-  async readBundle(name: string): Promise<SkillBundle> {
-    const { id } = this.requireSkill(name);
+  async readBundle(ref: SkillRef): Promise<SkillBundle> {
+    const { id } = this.requireSkill(ref);
     return this.db.transaction(async (tx) => {
       const skill = await skillRecords.readSkill(tx, id);
       const entries = await skillRecords.readSkillEntries(tx, id);
@@ -1180,43 +1160,6 @@ export class ConfigStore extends EventEmitter<{ change: [ConfigState]; usage: []
       await skillRecords.saveFlags(tx, row.id, { global, readOnly, source: syncedSource(source, fetched.commit) });
       return { description, body, tags, frontmatter, format: 'dir', entries: await storeFiles(tx, fetched) };
     });
-  }
-
-  /**
-   * Lists the versions kept of a skill.
-   *
-   * @param ref - The skill.
-   * @returns The versions before the current one, newest first.
-   */
-  async getVersions(ref: SkillRef): Promise<SkillVersionSummary[]> {
-    return skillRecords.readVersions(this.db, this.requireSkill(ref).id);
-  }
-
-  /**
-   * Reads one kept version of a skill.
-   *
-   * @param name - Skill slug.
-   * @param version - The version.
-   * @returns What it held.
-   * @throws HttpError 404 when it is not kept.
-   */
-  async getVersion(name: string, version: number): Promise<SkillVersionDetail> {
-    const found = await skillRecords.readVersion(this.db, this.requireSkill(name).id, version);
-    if (found === null) {
-      throw unknownVersion(name, version);
-    }
-    const { row, content } = found;
-    const { entries, format, description, body, tags } = content;
-    return {
-      version: row.version,
-      change: row.change,
-      savedAt: row.savedAt.toISOString(),
-      format,
-      description,
-      body,
-      tags,
-      files: listEntries(entries),
-    };
   }
 
   /**
@@ -1443,11 +1386,11 @@ export class ConfigStore extends EventEmitter<{ change: [ConfigState]; usage: []
   /**
    * Zips a skill for download.
    *
-   * @param name - Skill slug.
+   * @param ref - The skill.
    * @returns The archive: a `dir` skill's files nested under `<name>/`, a `file` skill as a lone `<name>.md`.
    */
-  async exportSkillZip(name: string): Promise<Buffer> {
-    const bundle = await this.readBundle(name);
+  async exportSkillZip(ref: SkillRef): Promise<Buffer> {
+    const bundle = await this.readBundle(ref);
     const entries: Zippable = {};
     for (const [rel, { content, executable }] of layOut(bundle)) {
       const mode = executable === true ? ZIP_EXECUTABLE_MODE : ZIP_FILE_MODE;

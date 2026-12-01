@@ -17,7 +17,7 @@ const CODES: Readonly<Record<number, ErrorCode>> = Object.freeze({
  * Turns what the shared code throws into a coded error, leaving anything unexpected for Yoga to mask.
  *
  * @param error - What was thrown.
- * @returns A coded error, whose `reason` is the REST API's `code` (`stale_edit`), or `error` itself.
+ * @returns A coded error, whose `reason` is the `code` the routes for files answer (`stale_edit`), or `error` itself.
  */
 export function asGraphQLError(error: unknown): unknown {
   if (error instanceof ZodError) {

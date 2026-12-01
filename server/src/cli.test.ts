@@ -144,7 +144,7 @@ describe('the mcp-skills bin', { timeout: PROCESS_TEST_TIMEOUT_MS }, () => {
     await run(process.execPath, [CLI, 'daemon', 'stop', '--data-dir', dataDir], { env });
     await run(process.execPath, [CLI, 'daemon', 'start', '--data-dir', dataDir], { env });
     const { url: next } = (await readState(paths)) ?? { url: '' };
-    const still = await fetch(`${next}/api/status`, { headers: signedIn });
+    const still = await fetch(`${next}/api/transfer`, { headers: signedIn });
     expect(still.status).toBe(200);
     await client.close();
   });

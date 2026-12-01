@@ -11,8 +11,9 @@ import {
   SkillChange,
   type SkillFileContent,
   skillFormatSchema,
-  skillSchema,
   skillToolModeSchema,
+  type UploadedSkill,
+  uploadedSkillSchema,
 } from '@mcp-skills/shared';
 import { z } from 'zod';
 import {
@@ -663,10 +664,8 @@ export async function unpairSso(id: string) {
   return (await execute(UnpairSsoDocument, { id })).unpairSso;
 }
 
-/** What an upload's answer is read for. */
-const uploadedSkillSchema = skillSchema.pick({ id: true, name: true, version: true });
-/** A skill an upload made or changed. */
-export type UploadedSkill = z.infer<typeof uploadedSkillSchema>;
+/** Where the routes for files are. */
+const FILE_ROUTES = '/api/skills';
 
 /**
  * Sends files to an HTTP route.
@@ -688,11 +687,11 @@ async function upload(method: 'POST' | 'PUT', path: string, body: unknown): Prom
 /**
  * Builds the HTTP route of one skill.
  *
- * @param name - Skill slug.
+ * @param id - The skill.
  * @returns The path, to append sub-resources to.
  */
-function skillRoute(name: string): string {
-  return `/api/skills/${encodeURIComponent(name)}`;
+function skillRoute(id: string): string {
+  return `${FILE_ROUTES}/${id}`;
 }
 
 /**
@@ -702,7 +701,7 @@ function skillRoute(name: string): string {
  * @returns The skill.
  */
 export function importSkill(body: ImportSkillRequest): Promise<UploadedSkill> {
-  return upload('POST', '/api/skills/import', body);
+  return upload('POST', `${FILE_ROUTES}/import`, body);
 }
 
 /**
@@ -712,18 +711,18 @@ export function importSkill(body: ImportSkillRequest): Promise<UploadedSkill> {
  * @param file - The file.
  * @returns The skill. Throws 409 (`stale_edit`) when that file has changed since that version.
  */
-export function uploadSkillFile({ id, name, version }: UploadedSkill, file: SkillFileContent): Promise<UploadedSkill> {
-  return upload('PUT', `${skillRoute(name)}/files?skillId=${id}`, { ...file, baseVersion: version });
+export function uploadSkillFile({ id, version }: SkillBase, file: SkillFileContent): Promise<SkillBase> {
+  return upload('PUT', `${skillRoute(id)}/files`, { ...file, baseVersion: version });
 }
 
 /**
  * Fetches a skill's .zip export.
  *
- * @param name - Skill slug.
+ * @param id - The skill.
  * @returns The archive, for the caller to offer as a download.
  */
-export async function exportSkill(name: string): Promise<Blob> {
-  const response = await authorizedFetch(`${skillRoute(name)}/export`);
+export async function exportSkill(id: string): Promise<Blob> {
+  const response = await authorizedFetch(`${skillRoute(id)}/export`);
   const isRefused = response.ok === false;
   if (isRefused) {
     throw await toRequestError(response);

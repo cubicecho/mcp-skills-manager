@@ -6,7 +6,7 @@ import { apiError, apiRequest } from '@/storybook/mock-api';
 import { A_SKILL_ID, A_SOURCE, aSkill } from '@/test/fixtures';
 import { SkillToolbar } from './skill-toolbar';
 
-const ROUTE = 'PUT /api/skills/commit-messages/files';
+const ROUTE = `PUT /api/skills/${A_SKILL_ID}/files`;
 let version = 3;
 
 const meta = {
@@ -22,7 +22,7 @@ const meta = {
         return { id: A_SKILL_ID, name: 'commit-messages', version };
       },
       SyncSkill: { syncSkill: { changed: false, skill: skillRow({ source: SOURCE_ROW }) } },
-      'GET /api/skills/commit-messages/export': new Blob(['zip']),
+      [`GET /api/skills/${A_SKILL_ID}/export`]: new Blob(['zip']),
     },
   },
 } satisfies Meta<typeof SkillToolbar>;

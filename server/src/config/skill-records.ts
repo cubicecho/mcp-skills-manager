@@ -1,8 +1,8 @@
 // Skills in the database: the row, its files, its git link, and the versions before it.
 import { createHash } from 'node:crypto';
-import type { Skill, SkillChange, SkillSource, SkillVersionSummary } from '@mcp-skills/shared';
+import type { Skill, SkillChange, SkillSource } from '@mcp-skills/shared';
 import { skillSchema } from '@mcp-skills/shared';
-import { and, desc, eq, inArray, lte, sql } from 'drizzle-orm';
+import { and, eq, inArray, lte, sql } from 'drizzle-orm';
 import { SKILL_VERSION_DEFAULTS } from '../core/defaults.ts';
 import type { DB, Transaction } from '../db/database.ts';
 import { fileBlobs } from '../db/tables/file-blobs.ts';
@@ -419,22 +419,6 @@ export async function renameSkill(db: Queries, skillId: string, name: string): P
 export async function deleteSkill(tx: Queries, skillId: string): Promise<void> {
   await tx.delete(skills).where(eq(skills.id, skillId));
   await deleteUnusedBlobs(tx);
-}
-
-/**
- * Lists the versions kept of a skill.
- *
- * @param db - The database.
- * @param skillId - The skill.
- * @returns The versions before the current one, newest first.
- */
-export async function readVersions(db: Queries, skillId: string): Promise<SkillVersionSummary[]> {
-  const rows = await db
-    .select({ version: skillVersions.version, change: skillVersions.change, savedAt: skillVersions.savedAt })
-    .from(skillVersions)
-    .where(eq(skillVersions.skillId, skillId))
-    .orderBy(desc(skillVersions.version));
-  return rows.map((row) => ({ ...row, savedAt: row.savedAt.toISOString() }));
 }
 
 /**

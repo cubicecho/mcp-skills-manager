@@ -4,7 +4,7 @@ import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { SkillDetail } from '@/lib/api';
 import { ApiRequestError } from '@/lib/api';
-import { A_SOURCE, aSkill } from '@/test/fixtures';
+import { A_SKILL_ID, A_SOURCE, aSkill } from '@/test/fixtures';
 import { toasts } from '@/test/toasts';
 import { FilesPanel } from './files-panel';
 import { SKILL_MD_KEY } from './skill-file-key';
@@ -33,7 +33,7 @@ vi.mock('@/lib/queries', () => ({
 
 vi.mock('@/lib/api', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/api')>()),
-  exportSkill: (name: string) => exportSkill(name),
+  exportSkill: (id: string) => exportSkill(id),
 }));
 
 vi.mock('@/lib/toast', async () => (await import('@/test/toasts')).mockToasts());
@@ -308,7 +308,7 @@ describe('FilesPanel', () => {
     await userEvent.click(button('Export .zip'));
 
     await waitFor(() => expect(downloads).toEqual(['pdf-forms.zip']));
-    expect(exportSkill).toHaveBeenCalledWith('pdf-forms');
+    expect(exportSkill).toHaveBeenCalledWith(A_SKILL_ID);
     click.mockRestore();
   });
 

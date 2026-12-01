@@ -1,4 +1,4 @@
-// What an operator does to skills, workspaces and settings, checked once for both doors: the REST API and GraphQL.
+// What an operator does to skills, workspaces and settings, checked once for both doors: GraphQL, and the routes for files.
 // Agents' tools (gateway/authoring-tools.ts) have their own, narrower, rules and call the same store.
 import type { Skill, Workspace } from '@mcp-skills/shared';
 import {
@@ -26,7 +26,7 @@ import { applyReplacements, type Replacement } from '../skills/replacements.ts';
 import { resolveSkillName } from '../skills/skill-name.ts';
 
 /** A skill version, as a request names it. */
-export const versionSchema = z.coerce.number().int().positive();
+const versionSchema = z.coerce.number().int().positive();
 
 /**
  * Reads the version an edit was based on, when the request says.

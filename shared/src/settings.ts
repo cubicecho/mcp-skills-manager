@@ -74,22 +74,7 @@ export const settingsFileSchema = z
 export type SettingsFile = z.infer<typeof settingsFileSchema>;
 
 /**
- * The settings the management API shows and changes. Returned by GET /api/settings.
- */
-export const settingsViewSchema = settingsFileSchema
-  .pick({
-    authoringEnabled: true,
-    disabledAuthoringTools: true,
-    skillToolMode: true,
-    httpLiveUpdates: true,
-    lanAdvertise: true,
-  })
-  .strip();
-/** The settings GET /api/settings returns. */
-export type SettingsView = z.infer<typeof settingsViewSchema>;
-
-/**
- * Fields an operator may change via PATCH /api/settings.
+ * Fields an operator may change.
  * Written out rather than derived from the file schema: a `partial()` of it would fill an absent
  * key with the file's default, and a patch must leave what it does not name alone.
  */
@@ -102,5 +87,5 @@ export const updateSettingsRequestSchema = z
     lanAdvertise: z.boolean().optional(),
   })
   .strict();
-/** What PATCH /api/settings accepts. */
+/** A change of settings. */
 export type UpdateSettingsRequest = z.infer<typeof updateSettingsRequestSchema>;
