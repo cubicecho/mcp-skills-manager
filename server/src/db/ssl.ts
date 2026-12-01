@@ -55,7 +55,7 @@ export function isPrivateHost(hostname: string): boolean {
     );
   }
   // Loopback, unique-local fc00::/7, then link-local fe80::/10.
-  return hostname === '::1' || /^f[cd]/.test(hostname) || /^fe[89ab]/.test(hostname);
+  return hostname.includes(':') && /^(::1$|f[cd]|fe[89ab])/.test(hostname);
 }
 
 /**

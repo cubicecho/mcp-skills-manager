@@ -1,7 +1,11 @@
 // What a story's server answers with: rows as GraphQL serves them, which `mock-api.ts` runs through the real schema.
 import type {
+  ApiKeyFieldsFragment,
+  MeQuery,
+  MySessionsQuery,
   ServerStatusFieldsFragment,
   SettingFieldsFragment,
+  SignInOptionsQuery,
   SkillDetailFieldsFragment,
   SkillFileContentQuery,
   SkillVersionQuery,
@@ -118,7 +122,6 @@ export const STATUS: ServerStatusFieldsFragment = {
   uptimeSeconds: 3661,
   skillCount: 2,
   workspaceCount: 1,
-  authEnabled: true,
   port: 3000,
 };
 
@@ -128,6 +131,58 @@ export const SETTINGS: SettingFieldsFragment = {
   skillToolMode: 'per-skill',
   httpLiveUpdates: false,
   lanAdvertise: false,
+};
+
+/** A server people sign in to through a provider, as the admin sees it. */
+export const SIGN_IN_OPTIONS: SignInOptionsQuery = {
+  authConfig: { isLocal: false, providers: [{ id: 'home', name: 'Home', signInUrl: '#sign-in-with-home' }] },
+  ssoSetup: {
+    canPair: true,
+    maxProviders: 5,
+    setupEndsAt: null,
+    providers: [
+      {
+        id: 'home',
+        name: 'Home',
+        source: 'PAIRED',
+        issuer: 'https://id.example.com',
+        redirectUri: 'https://skills.example.com/api/auth/sso/callback/home',
+      },
+    ],
+  },
+};
+
+/** A server that asks nobody to sign in. */
+export const LOCAL_OPTIONS: SignInOptionsQuery = {
+  authConfig: { isLocal: true, providers: [] },
+  ssoSetup: { canPair: false, maxProviders: 5, setupEndsAt: null, providers: [] },
+};
+
+/** A new server, which whoever opens it may set up. */
+export const NEW_SERVER_OPTIONS: SignInOptionsQuery = {
+  authConfig: { isLocal: false, providers: [] },
+  ssoSetup: { canPair: true, maxProviders: 5, setupEndsAt: SAVED_AT, providers: [] },
+};
+
+/** The admin. */
+export const ME: MeQuery = { me: { id: A_SKILL_ID, email: 'ada@example.com', name: 'Ada', role: 'ADMIN' } };
+
+/** A key that has been used. */
+export const API_KEY: ApiKeyFieldsFragment = {
+  id: OTHER_SKILL_ID,
+  name: 'Claude Code',
+  start: 'mcps_a',
+  createdAt: SAVED_AT,
+  expiresAt: null,
+  lastUsedAt: SAVED_AT,
+};
+
+/** This browser's session, and another's. */
+export const MY_SESSIONS: MySessionsQuery = {
+  mySessions: [
+    { id: A_SKILL_ID, createdAt: SAVED_AT, expiresAt: SAVED_AT, userAgent: 'Firefox on Linux', isCurrent: true },
+    { id: OTHER_SKILL_ID, createdAt: SAVED_AT, expiresAt: SAVED_AT, userAgent: 'Safari on a phone', isCurrent: false },
+  ],
 };
 
 /** A workspace with one member. */
@@ -163,6 +218,10 @@ export function appRoutes(overrides: ApiRoutes = {}): ApiRoutes {
     SkillFileContent: fileContent(),
     SkillVersions: { skillVersions: VERSION_ROWS },
     SkillVersion: FIRST_VERSION,
+    SignInOptions: SIGN_IN_OPTIONS,
+    Me: ME,
+    ApiKeys: { apiKeys: [API_KEY] },
+    MySessions: MY_SESSIONS,
     Workspaces: { workspaces: [WORKSPACE_ROW] },
     WorkspaceSkills: {
       workspaceSkills: [

@@ -41,21 +41,51 @@ export function errorMessage(err: unknown): string {
   return String(err);
 }
 
+/** What Drizzle puts before the query in a failed one's message. */
+const FAILED_QUERY = 'Failed query:';
+/** What it puts after it: the query's values, which may be a session's token. */
+const QUERY_VALUES = /\nparams:[\s\S]*/;
+
+/**
+ * Makes a text safe to log.
+ *
+ * @param text - The text.
+ * @returns It, without the values of a query that failed.
+ */
+export function withoutValues(text: string): string {
+  return text.includes(FAILED_QUERY) ? text.replace(QUERY_VALUES, '') : text;
+}
+
+/**
+ * Finds the failed query behind an error.
+ *
+ * @param err - The thrown value.
+ * @returns It, however deep among the causes, or undefined.
+ */
+function failedQuery(err: unknown): DrizzleQueryError | undefined {
+  if (err instanceof DrizzleQueryError) {
+    return err;
+  }
+  return err instanceof Error ? failedQuery(err.cause) : undefined;
+}
+
 /**
  * Makes an error safe to log. A failed query carries its values, and Postgres's detail can quote the whole row: either
- * may hold the auth token or a skill's body.
+ * may hold a session's token or a skill's body. An error that has one as its cause would print it along.
  *
  * @param err - The thrown value.
  * @returns It, or for a failed query an error with only the driver's message and code, at the same stack.
  */
 export function loggableError(err: unknown): unknown {
-  if (err instanceof DrizzleQueryError) {
-    const code = err.cause !== undefined && 'code' in err.cause ? ` (${String(err.cause.code)})` : '';
-    const safe = new Error(`A database query failed${code}: ${errorMessage(err.cause)}`);
-    safe.stack = [`Error: ${safe.message}`, ...stackFrames(err)].join('\n');
-    return safe;
+  const query = failedQuery(err);
+  if (query === undefined || err instanceof Error === false) {
+    return err;
   }
-  return err;
+  const code = query.cause !== undefined && 'code' in query.cause ? ` (${String(query.cause.code)})` : '';
+  const failure = `A database query failed${code}: ${errorMessage(query.cause)}`;
+  const safe = new Error(err === query ? failure : `${withoutValues(err.message)}: ${failure}`);
+  safe.stack = [`Error: ${safe.message}`, ...stackFrames(err)].join('\n');
+  return safe;
 }
 
 /**

@@ -1,12 +1,12 @@
 #!/usr/bin/env node
-import { existsSync } from 'node:fs';
-import path from 'node:path';
-import { type ParseArgsOptionsConfig, parseArgs } from 'node:util';
+import type { ParseArgsOptionsConfig } from 'node:util';
 import { defaultStateDir, type McpCliApp, readState, runCli, statePaths } from '@cubicecho/mcp-daemon';
-import { printToken, readTokenReport, reportToken, requestToken, type TokenReport } from './auth-token.ts';
+import { Access, isLoopback } from './auth/access.ts';
+import { localSecret } from './auth/local-secret.ts';
+import { appUrl, isSecureLocalNet, oidcProvider, trustProxy } from './core/config.ts';
 import { resolveDataDir } from './data-dir.ts';
-import { errorMessage } from './errors.ts';
-import { type StartedServer, type StartServerOptions, startServer } from './serve.ts';
+import { errorMessage, loggableError } from './errors.ts';
+import { type SignInOptions, type StartedServer, type StartServerOptions, startServer } from './serve.ts';
 import { isTransferCommand, parseTransfer, runTransfer, type TransferCommand } from './transfer/commands.ts';
 import { LOCAL_TRANSFER_PATH } from './transfer/router.ts';
 import { httpVault, isReachable, storeVault } from './transfer/vault.ts';
@@ -14,11 +14,32 @@ import { SERVER_VERSION } from './version.ts';
 
 // The bin: `mcp-skills` with no command is a stdio MCP server, bridged to a local daemon that owns the data dir and
 // is started on first use. `serve` runs the HTTP server in the foreground; `daemon start|stop|status` manage the
-// daemon, and `token` shows the generated bearer token, and `export` and `import`
-// move skills to and from files. Every session shares the one daemon, so the store is never opened twice.
+// daemon, and `export` and `import` move skills to and from files. Every session shares the one daemon, so the store is never opened twice.
 
 /** The folder the daemon's lock, state and log go under, in the user's state home. */
 const STATE_APP_NAME = 'mcp-skills-manager';
+
+/** Where the bin listens unless told otherwise: only this computer reaches it. */
+const LOOPBACK_HOST = '127.0.0.1';
+
+/**
+ * Says how people and agents get in to the bin's server.
+ *
+ * @param host - The address it listens on.
+ * @param secret - What it signs sessions with.
+ * @returns On loopback, everyone, whatever the environment says: an agent may start it in a project that sets its own
+ * `APP_URL` and the like. Elsewhere, what a deployed server goes by.
+ */
+function localSignIn(host: string, secret: string): Pick<StartServerOptions, 'signIn' | 'trustProxy'> {
+  if (isLoopback(host)) {
+    return { signIn: { access: Access.Loopback, secret, appUrl: (port) => `http://localhost:${port}` } };
+  }
+  const access = isSecureLocalNet() ? Access.TrustedNetwork : Access.Guarded;
+  return {
+    signIn: { access, secret, appUrl, pinned: oidcProvider() } satisfies SignInOptions,
+    trustProxy: trustProxy(),
+  };
+}
 
 /**
  * Starts the server on the data dir's own database.
@@ -29,14 +50,16 @@ const STATE_APP_NAME = 'mcp-skills-manager';
  */
 async function startLocalServer(
   dataDir: string,
-  options: Omit<StartServerOptions, 'database' | 'dataDir'>,
+  options: Omit<StartServerOptions, 'database' | 'dataDir' | 'signIn'>,
 ): Promise<StartedServer> {
   // Loaded here, not with the module: a stdio session only forwards to the daemon, and needs no database.
   const { openLocalDatabase } = await import('./db/pglite.ts');
   const database = await openLocalDatabase(dataDir);
   try {
     await database.ensureSchema();
-    return await startServer({ ...options, database, dataDir });
+    const secret = await localSecret(dataDir);
+    const host = options.host ?? LOOPBACK_HOST;
+    return await startServer({ ...options, host, database, dataDir, ...localSignIn(host, secret) });
   } catch (error) {
     await database.close();
     throw error;
@@ -69,9 +92,6 @@ const OPTIONS = {
   workspace: { type: 'string', short: 'w' },
 } as const satisfies ParseArgsOptionsConfig;
 
-/** The command that shows the generated token; every other one is `runCli`'s. */
-const TOKEN_COMMAND = 'token';
-
 /**
  * Names the folder of the daemon's lock, state and log.
  *
@@ -80,39 +100,6 @@ const TOKEN_COMMAND = 'token';
  */
 function stateDirOf(values: Record<string, unknown>): string {
   return defaultStateDir(STATE_APP_NAME, dataDirOf(values));
-}
-
-/**
- * Shows the bearer token: asks the running server, which has the database open, else opens the database.
- *
- * @param args - The arguments after the command.
- * @returns The exit code.
- */
-async function showToken(args: string[]): Promise<number> {
-  const { values } = parseArgs({ args, options: OPTIONS });
-  const state = await readState(statePaths(stateDirOf(values)));
-  const running = state === null ? null : await requestToken(state);
-  return printToken(running ?? (await localToken(dataDirOf(values))), console);
-}
-
-/**
- * Reads the token report from the data dir's own database.
- *
- * @param dir - The data dir, absolute.
- * @returns The report; with no database yet, one saying no token has been generated.
- */
-async function localToken(dir: string): Promise<TokenReport> {
-  if (existsSync(path.join(dir, 'pg')) === false) {
-    return reportToken({ authEnabled: true, authToken: null });
-  }
-  const { openLocalDatabase } = await import('./db/pglite.ts');
-  const database = await openLocalDatabase(dir);
-  try {
-    await database.ensureSchema();
-    return await readTokenReport(database.db);
-  } finally {
-    await database.close();
-  }
 }
 
 /**
@@ -156,7 +143,7 @@ async function main(): Promise<number> {
   if (isTransferCommand(command)) {
     return transferSkills(command, args);
   }
-  return command === TOKEN_COMMAND ? showToken(args) : runCli(app);
+  return runCli(app);
 }
 
 const app: McpCliApp = {
@@ -180,6 +167,6 @@ const app: McpCliApp = {
 main()
   .then((code) => process.exit(code))
   .catch((err: unknown) => {
-    console.error(`mcp-skills: ${errorMessage(err)}`);
+    console.error(`mcp-skills: ${errorMessage(loggableError(err))}`);
     process.exit(1);
   });

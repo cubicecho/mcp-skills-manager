@@ -21,12 +21,21 @@ services:
     environment:
       # Required: the server refuses to start without it.
       DATABASE_URL: postgres://mcp_skills:${POSTGRES_PASSWORD:-mcp_skills}@postgres:5432/mcp_skills
-      # Set a bearer token, OR set SECURE_LOCAL_NET=true to disable auth on a
-      # trusted local network. If neither is set, a token is generated on
-      # the first start and kept in the database. To see it:
-      # docker compose exec mcp-skills-manager node server/dist/token.js
-      MCP_SKILLS_TOKEN: ${MCP_SKILLS_TOKEN:-}
+      # Required: signs sessions. Put it in .env once, and keep it.
+      BETTER_AUTH_SECRET: ${BETTER_AUTH_SECRET:?BETTER_AUTH_SECRET is required. Generate one with `openssl rand -hex 32`}
+      # Where people open the server.
+      APP_URL: ${APP_URL:-http://localhost:3000}
+      # The provider people sign in with. Left out, paste a setup URL on the sign-in page.
+      OIDC_ISSUER: ${OIDC_ISSUER:-}
+      OIDC_CLIENT_ID: ${OIDC_CLIENT_ID:-}
+      OIDC_CLIENT_SECRET: ${OIDC_CLIENT_SECRET:-}
+      OIDC_CLIENT_AUTH: ${OIDC_CLIENT_AUTH:-}
+      OIDC_NAME: ${OIDC_NAME:-}
+      # true signs in whoever opens the web UI, and opens /mcp. Trusted networks only.
       SECURE_LOCAL_NET: ${SECURE_LOCAL_NET:-}
+      TRUST_PROXY: ${TRUST_PROXY:-}
+      # Ignored since sign-in. Passed on so the server can say so.
+      MCP_SKILLS_TOKEN: ${MCP_SKILLS_TOKEN:-}
     restart: unless-stopped
     healthcheck:
       test:

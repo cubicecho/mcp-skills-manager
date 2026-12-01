@@ -74,7 +74,8 @@ clients.
   (always over stdio; over HTTP with `httpLiveUpdates`)
 - 🗃️ **Postgres or nothing to install** — the server keeps everything in Postgres; the
   `mcp-skills` command keeps it in a local database of its own
-- 🔐 **Bearer-token auth** guarding the API and MCP endpoints
+- 🔐 **Sign-in and API keys** — people sign in through OpenID Connect, agents send a key
+  of their own that can be revoked; nothing to set up on your own computer
 
 ## Quick start
 
@@ -83,8 +84,7 @@ npm install
 npm run dev          # server on :3001, web UI on :3000 (proxies to the server)
 ```
 
-Open http://localhost:3000. On the first start a bearer token is generated:
-`npm run dev:token` shows it. Paste it into the web UI when prompted. Development
+Open http://localhost:3000: on your own computer, opening it signs you in. Development
 uses a local database in `data/pg`, so it needs no Postgres.
 
 ### Production
@@ -97,11 +97,13 @@ npm run start        # HTTP server on :3000, also serving the built web UI; DATA
 Or with Docker:
 
 ```bash
+echo "BETTER_AUTH_SECRET=$(openssl rand -hex 32)" >> .env   # once; keep it
 docker compose up --build      # the server on :3000 with ./data at /data, and its Postgres
 ```
 
-The server needs **Postgres 18 or later** and refuses to start without
-`DATABASE_URL`. See [Upgrading to the database](#upgrading-to-the-database).
+The server needs **Postgres 18 or later** and a **`BETTER_AUTH_SECRET`**, and refuses to start without
+`DATABASE_URL` or the secret. Then open it and [set up how people sign in](#signing-in). Coming from an earlier
+version, see [Upgrading](#upgrading).
 
 ## Connecting an agent
 
@@ -112,7 +114,14 @@ Point an MCP client at the streamable-HTTP endpoint:
 - All skills: `http://localhost:3000/mcp`
 - A workspace: `http://localhost:3000/mcp/w/<slug>`
 
-Send the bearer token as `Authorization: Bearer <token>`.
+Send an API key as `Authorization: Bearer <key>`, or as `x-api-key: <key>`. Make one for each agent in the web UI under
+**Settings → API keys**. In Claude Code:
+
+```bash
+claude mcp add --transport http mcp-skills http://localhost:3000/mcp --header "Authorization: Bearer <key>"
+```
+
+A server on your own computer (`mcp-skills serve`) and one under `SECURE_LOCAL_NET` ask for no key.
 
 ### stdio
 
@@ -128,8 +137,8 @@ mcp-skills --data-dir /path/to/data
 # only a workspace's skills
 mcp-skills --data-dir /path/to/data --workspace <slug>
 
-# bridge to a router running elsewhere instead of a local daemon
-mcp-skills --url https://skills.lan/mcp --key <token>
+# bridge to a server running elsewhere instead of a local daemon
+mcp-skills --url https://skills.lan/mcp --key <API key>
 ```
 
 Example Claude Desktop / MCP client config:
@@ -149,14 +158,14 @@ The same bin runs the other modes:
 
 | Command | Does |
 | --- | --- |
-| `mcp-skills serve` | the HTTP server and UI in the foreground, as `npm start` (`--host`, `--port`) |
+| `mcp-skills serve` | the HTTP server and UI in the foreground, on 127.0.0.1 (`--port`; `--host` to listen elsewhere, [with sign-in](#on-your-own-computer)) |
 | `mcp-skills daemon start` | the same server in the background, on 127.0.0.1 and a free port |
 | `mcp-skills daemon status` | whether it runs, its version, pid and address |
 | `mcp-skills daemon stop` | stops it |
 
 The daemon keeps its lock, state file and log in `$XDG_STATE_HOME/mcp-skills-manager/<hash of the data dir>/`
-(`~/.local/state/...` by default), never in the data dir. Its state file is owner-only and carries the token the
-bridges send. A session of a newer version replaces an older daemon. This comes from
+(`~/.local/state/...` by default), never in the data dir. Its state file is owner-only and carries the
+credential the bridges send, made anew at each start. A session of a newer version replaces an older daemon. This comes from
 [`@cubicecho/mcp-daemon`](https://github.com/cubicecho/mcp-daemon).
 
 ## Skills
@@ -362,28 +371,95 @@ Skills, settings, workspaces and usage counts are in the database:
 | `DB_CONNECT_TIMEOUT_MS` | `60000` | How long the server waits for Postgres when it starts |
 | `DATA_DIR` | `./data` for the server; `$XDG_DATA_HOME/mcp-skills-manager`, else `~/.local/share/mcp-skills-manager`, for the `mcp-skills` command | Where an earlier version's files are imported from, and the command's database |
 | `PORT` | `3000` | HTTP listen port |
-| `MCP_SKILLS_TOKEN` | — | Bearer token; overrides the generated one |
-| `SECURE_LOCAL_NET` | `false` | Set `true` to disable auth entirely (trusted networks only) |
+| `BETTER_AUTH_SECRET` | — | Required by the server: signs sessions. 32 random characters or more (`openssl rand -hex 32`); another one signs everybody out. The `mcp-skills` command makes its own |
+| `APP_URL` | `http://localhost:<port>` | Where people open the server, such as `https://skills.example.com`. Sign-ins land there, and pages of other sites are refused |
+| `OIDC_ISSUER`, `OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET` | — | The OpenID Connect provider people sign in with; all three or none. Register the redirect URI `<APP_URL>/api/auth/sso/callback/oidc` there. The issuer is exactly what its discovery document says |
+| `OIDC_NAME`, `OIDC_CLIENT_AUTH` | `SSO`, `client_secret_basic` | What the provider's button says, and how the server identifies itself there (or `client_secret_post`) |
+| `SECURE_LOCAL_NET` | `false` | Set `true` to sign in whoever opens the web UI and to open `/mcp`. Trusted networks only; refused with a public `APP_URL` unless `I_KNOW_SECURE_LOCAL_NET_IS_PUBLIC=true` |
+| `TRUST_PROXY` | `false` | How many reverse proxies in front may say who a client is (`1`), or their addresses. Sign-in attempts are counted by client address |
 | `HTTP_KEEP_ALIVE_TIMEOUT_MS` | `75000` | How long an idle client connection stays open (Node's own default is 5 s). Keep it above the idle timeout of any reverse proxy in front; `0` never closes one |
 
-If no token is configured and `SECURE_LOCAL_NET` is not set, a random token is
-generated on the first start and kept in the database. No token is ever logged. To see a generated one:
+The `mcp-skills` command ignores all of these but `PORT` and `DATA_DIR` while it listens on this computer alone, since
+an agent may start it in a project that sets its own.
 
-```bash
-docker compose exec mcp-skills-manager node server/dist/token.js   # the server
-mcp-skills token                                                   # the mcp-skills command (--data-dir as usual)
-```
+### Signing in
 
-### Upgrading to the database
+**People** sign in to the web UI through an OpenID Connect provider:
+
+- **Pair one** by pasting the setup URL it gives you (`<issuer>#setup=<token>&name=<name>`, Dynamic Client Registration)
+  on the sign-in page of a new server, or later under **Settings → Sign-in**. The button appears at once.
+- **Or name one** with `OIDC_ISSUER`, `OIDC_CLIENT_ID` and `OIDC_CLIENT_SECRET`.
+
+While nobody has an account, anyone who reaches the server may pair a provider, for 15 minutes after it starts (a restart
+opens the window again). **The first person to sign in becomes the admin**, and from then on only the admin changes how
+people sign in. Everyone else who signs in may do everything else, and **everyone the provider vouches for can sign
+in**: use a provider you run or trust. A provider signs in to the account with the address it vouches for. Sessions last
+30 days, are listed under **Settings → Your sessions**, and can be ended there. One that ends while you are editing is
+asked for over the page, and your edits stay.
+
+Run one server process per database where a provider is on a private network: another one that is already running does not
+trust a provider paired later.
+
+**Agents, MCP clients and scripts** send an API key, made under **Settings → API keys** and shown once; only its hash is
+kept. A key reads and changes skills and workspaces over `/mcp`, `/graphql` and `/api`. It cannot touch settings, keys,
+sessions or sign-in. Revoking one cuts off whatever uses it at once, open streams included.
+
+On a **trusted network**, `SECURE_LOCAL_NET=true` signs whoever opens the web UI in as a local admin and leaves `/mcp`
+open. `/api` and `/graphql` still take a key or a session. The first person to sign in through a provider is the admin
+there too. Turning it off deletes the local admin and ends its sessions at the next start. API keys made there stay: revoke
+the ones you do not know.
+
+Requests from pages of other sites are refused, as are ones that reach a trusted server under a name it does not know:
+set `APP_URL` to the address you open it at. Cookies are never read.
+
+#### On your own computer
+
+`mcp-skills`, its daemon and `mcp-skills serve` need nothing set up. They listen on 127.0.0.1, sign in whoever opens the
+web UI there, leave `/mcp` open to it, and answer only requests made to `localhost`, not those of other web pages, of
+names pointed at it, or through a proxy. What signs their sessions is in `<data dir>/session-secret`, readable by you
+alone. **Other accounts on the same computer can reach it too**: on a shared one, deploy the server instead.
+
+`mcp-skills serve --host 0.0.0.0` asks people to sign in as the server does (`OIDC_ISSUER` and the rest, `APP_URL`), or
+trusts the network with `SECURE_LOCAL_NET=true`.
+
+### Upgrading
+
+#### From the bearer token (breaking)
+
+The one bearer token is gone, with no grace period, and is not carried over as a key. Every client that sends it gets a
+401 until it has a key of its own.
+
+1. **Set `BETTER_AUTH_SECRET`** (`openssl rand -hex 32`) before starting the server: it refuses to start without one. Set
+   `APP_URL` too, unless you open it at `http://localhost:3000`.
+2. **Sign in**: start the server and, within 15 minutes, open it and pair a provider, or set `OIDC_ISSUER`,
+   `OIDC_CLIENT_ID` and `OIDC_CLIENT_SECRET`, or on a private network `SECURE_LOCAL_NET=true`. Be the first to sign in:
+   that makes you the admin.
+3. **Make an API key for each agent and script** under Settings, and put it where the token was
+   (`Authorization: Bearer <key>`).
+4. **Remove `MCP_SKILLS_TOKEN`.** It is ignored, with one warning at each start.
+
+Also different:
+
+- The stored token and the `authEnabled` setting are dropped from the database. A server that ran with `authEnabled: false`
+  asks people to sign in now: use `SECURE_LOCAL_NET` on a private network instead. The old `settings.json.imported` may
+  still hold the token, which opens nothing any more.
+- Under `SECURE_LOCAL_NET`, `/mcp` is open as before, and **`/api` and `/graphql` now want a key or a session.**
+- A key cannot change the settings (`PATCH /api/settings` answers 403), as the token could.
+- `mcp-skills token`, `node server/dist/token.js`, `npm run dev:token` and the `setAuthToken` mutation are gone, and
+  `authEnabled` is no longer in `/api/status`, `/api/settings` or `serverStatus`.
+- `mcp-skills serve` **listens on 127.0.0.1** unless `--host` says otherwise, where it was every interface.
+- `/graphql` takes only POST, and has no GraphiQL page.
+- A page of another origin is refused with 403 at every route, whatever it sends.
+
+#### To the database
 
 Earlier versions kept everything as files under `DATA_DIR`. The first start imports `config/settings.json`,
 `config/workspaces/*.json`, `usage.json` and the skills under `skills/`, all or nothing. It renames each file to
-`*.imported` and moves the skills to `skills.imported/`. Clients keep the same token. Keep mounting the old `DATA_DIR`
-for that first start.
+`*.imported` and moves the skills to `skills.imported/`. Keep mounting the old `DATA_DIR` for that first start.
 
 - **The files are no longer read.** Editing `settings.json`, a workspace file or a skill by hand does nothing after the
-  import; the server warns of any it finds. Use the web UI or the API, `mcp-skills import` for skills, and `PORT`,
-  `MCP_SKILLS_TOKEN` or `SECURE_LOCAL_NET` for what they do not offer. Keys the server does not know are dropped from
+  import; the server warns of any it finds. Use the web UI or the API, `mcp-skills import` for skills, and `PORT`
+  for what they do not offer. Keys the server does not know are dropped from
   settings and workspaces (the `*.imported` file still has them).
 - **What is no skill it can keep** (no valid name, not UTF-8 text, a name another one has, any other file) is logged and
   left in `skills/`. Symlinks inside a skill are not imported; `skills.imported/` still has them. Workspace members and
@@ -412,8 +488,8 @@ being given each URL:
 - `GET /mcp/server-card` and `GET /mcp/w/<slug>/server-card` describe one endpoint
   each ([MCP Server Cards](https://modelcontextprotocol.io/seps/2127-mcp-server-cards)).
 
-These are public, with no token needed. They name the endpoints and workspaces
-and say whether a bearer token is required, but never carry the token itself.
+These are public, with no credential needed. They name the endpoints and workspaces
+and say whether an API key is required, but never carry one.
 Both come from [`@cubicecho/mcp-discovery`](https://github.com/cubicecho/mcp-discovery).
 
 **Advertise on the local network** (Settings page; off by default) also announces the server over mDNS as an
@@ -423,13 +499,14 @@ multicast, which Docker's default bridge network drops: in a container, use
 
 ## HTTP API
 
-All routes require the bearer token (unless `SECURE_LOCAL_NET=true`).
+All routes want an API key or a session, in `Authorization: Bearer` (a key may be in `x-api-key`), and answer 401 with
+`WWW-Authenticate` without one. `/mcp` takes keys alone.
 
 | Method | Path | Description |
 | --- | --- | --- |
-| `GET` | `/api/status` | Version, uptime, skill/workspace counts, auth mode, port |
-| `GET` | `/api/settings` | Read settings (auth/authoring toggles, tool mode, live updates) |
-| `PATCH` | `/api/settings` | Update `authoringEnabled` / `disabledAuthoringTools` / `skillToolMode` / `httpLiveUpdates` |
+| `GET` | `/api/status` | Version, uptime, skill/workspace counts, port |
+| `GET` | `/api/settings` | Read settings (authoring, tool mode, live updates) |
+| `PATCH` | `/api/settings` | For a signed-in person: update `authoringEnabled` / `disabledAuthoringTools` / `skillToolMode` / `httpLiveUpdates` |
 | `GET` | `/api/skills` | List skills (summaries) |
 | `POST` | `/api/skills` | Create a skill |
 | `POST` | `/api/skills/import` | Import an uploaded `.md` / directory / `.zip` |
@@ -462,13 +539,14 @@ All routes require the bearer token (unless `SECURE_LOCAL_NET=true`).
 
 ### GraphQL
 
-`POST /graphql` (JSON, the same bearer token) serves the same state. Reads are generated from the tables: `skills`,
+`POST /graphql` (JSON, the same credentials) serves the same state. Reads are generated from the tables: `skills`,
 `skillVersions`, `workspaces`, `settings` and more, each filtered, ordered and paged (50 rows unless `limit` says
 otherwise, 500 at most). Every write is a mutation of its own, with the rules the REST API has, and names an existing
 skill or workspace by **id**. `subscription { stateChanged { skills workspaces settings usage } }` says over SSE what to fetch
 again. `npm run codegen` prints the schema to `server/__generated__/schema.graphql`.
 
-Errors carry `extensions.code` (`NOT_FOUND`, `BAD_USER_INPUT`, `CONFLICT`, `UNAUTHENTICATED`, `QUERY_TOO_COMPLEX`), and
+Errors carry `extensions.code` (`NOT_FOUND`, `BAD_USER_INPUT`, `CONFLICT`, `UNAUTHENTICATED`, `FORBIDDEN`,
+`TOO_MANY_REQUESTS`, `QUERY_TOO_COMPLEX`), and
 `extensions.reason` says `stale_edit` for an edit based on a version since changed, or `path_exists` for a
 new file over an old one. A body may be 5 MB.
 
@@ -478,7 +556,7 @@ add `?skillId=<id>`: it is then answered 404 when that skill is gone, even when 
 `skillId` and `baseVersion` in its body. A workspace edit does the same: `PATCH` takes `baseVersion` in its body, `DELETE` takes `?baseVersion=`,
 `?workspaceId=<id>` names the workspace by id, and `skillIds` lists its members by id.
 
-`GET /healthz` needs no token: `{ ok, version }`, and 503 while the database does not answer.
+`GET /healthz` needs no credential: `{ ok, version }`, and 503 while the database does not answer.
 
 ## Architecture
 

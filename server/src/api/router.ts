@@ -10,7 +10,6 @@ import type {
 import { HttpStatus, MS_PER_SECOND } from '@mcp-skills/shared';
 import { type Request, Router } from 'express';
 import { z } from 'zod';
-import { isAuthEffective } from '../auth.ts';
 import type { ConfigStore, SkillRef, WorkspaceRef } from '../config/store.ts';
 import { HttpError } from '../errors.ts';
 import { SERVER_VERSION } from '../version.ts';
@@ -30,9 +29,6 @@ export function statusOf(store: ConfigStore, port: number, startedAt: number): S
     uptimeSeconds: Math.floor((Date.now() - startedAt) / MS_PER_SECOND),
     skillCount: store.getSkills().length,
     workspaceCount: store.getWorkspaces().length,
-    // Report the *effective* auth state: SECURE_LOCAL_NET overrides the settings,
-    // matching the auth middleware in app.ts.
-    authEnabled: isAuthEffective(store.getSettings()),
     port,
   };
 }

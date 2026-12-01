@@ -12,4 +12,9 @@ export const queryKeys = {
   skillVersions: (id: string) => ['skills', 'versions', id] as const,
   skillVersion: (id: string, version: number | null) => ['skills', 'versions', id, version] as const,
   workspaces: ['workspaces'] as const,
+  /** How to sign in, and how that is set up. */
+  signIn: ['sign-in'] as const,
+  me: ['me'] as const,
+  apiKeys: ['api-keys'] as const,
+  mySessions: ['my-sessions'] as const,
 };

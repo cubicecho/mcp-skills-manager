@@ -1,49 +1,34 @@
-import {
-  ErrorCode,
-  graphqlLogger,
-  REQUEST_ID,
-  unauthenticated,
-  useOperationLimits,
-} from '@cubicecho/server-kit/graphql';
+import { badInput, ErrorCode, graphqlLogger, REQUEST_ID, useOperationLimits } from '@cubicecho/server-kit/graphql';
 import { HttpStatus } from '@mcp-skills/shared';
-import express, { type ErrorRequestHandler, type RequestHandler, type Response, Router } from 'express';
+import express, { type ErrorRequestHandler, type Request, type RequestHandler, Router } from 'express';
 import { GraphQLError } from 'graphql';
 import { createYoga, maskError } from 'graphql-yoga';
+import { ConflictingCredentialsError, readCaller } from '../auth/caller.ts';
+import { toFetchHeaders } from '../auth/middleware.ts';
 import { GRAPHQL_DEFAULTS } from '../core/defaults.ts';
+import { loggableError } from '../errors.ts';
 import { createSchema } from './build-schema.ts';
-import type { Context } from './context.ts';
+import type { Context, ServerContext } from './context.ts';
 
 /** The path the API is served at. */
 export const GRAPHQL_PATH = '/graphql';
-
-/** The NODE_ENV of a production run. */
-const PRODUCTION = 'production';
 
 /** The media type a GraphQL request is sent in. */
 const JSON_TYPE = 'application/json';
 
 /**
- * Refuses a request with no valid token, as a GraphQL client expects to be told.
- *
- * @param res - The response.
- */
-export function refuseGraphQL(res: Response): void {
-  res.status(HttpStatus.Unauthorized).json({ errors: [unauthenticated().toJSON()] });
-}
-
-/**
- * Refuses a POST that is not JSON. A browser sends a form or plain text to another site without asking first, so with
- * auth off any page its user visits could otherwise make changes here.
+ * Refuses anything but a POST of JSON. A browser sends the rest to another site without asking first.
  *
  * @param req - The request.
  * @param res - The response.
  * @param next - Passes a JSON one on.
  */
 const requireJson: RequestHandler = (req, res, next) => {
-  const isRefused = req.method === 'POST' && req.is(JSON_TYPE) !== JSON_TYPE;
+  const isPost = req.method === 'POST';
+  const isRefused = isPost === false || req.is(JSON_TYPE) !== JSON_TYPE;
   if (isRefused) {
-    const error = { message: `Send the request as ${JSON_TYPE}`, extensions: { code: ErrorCode.BadUserInput } };
-    res.status(HttpStatus.UnsupportedMediaType).json({ errors: [error] });
+    const error = { message: `POST the request as ${JSON_TYPE}`, extensions: { code: ErrorCode.BadUserInput } };
+    res.status(isPost ? HttpStatus.UnsupportedMediaType : HttpStatus.MethodNotAllowed).json({ errors: [error] });
     return;
   }
   next();
@@ -78,22 +63,39 @@ const refuseBody: ErrorRequestHandler = (error, _req, res, next) => {
 function maskAndLog(error: unknown, message: string): Error {
   const masked = maskError(error, message, false);
   if (masked !== error) {
-    console.error('[graphql]', error instanceof GraphQLError ? (error.originalError ?? error) : error);
+    console.error('[graphql]', loggableError(error instanceof GraphQLError ? (error.originalError ?? error) : error));
   }
   return masked;
 }
 
+/** The client address of a request that has none. */
+const UNKNOWN_IP = 'unknown';
+
 /**
- * Builds the GraphQL API. Mount it at its path, behind auth.
+ * Builds the GraphQL API. Mount it at its path. Who may call what is the schema's to say.
  *
- * @param context - What resolvers work with.
+ * @param server - What every request is served with.
  * @returns The router.
  */
-export function createGraphQLRouter(context: Context): Router {
-  const yoga = createYoga<object, Context>({
-    schema: createSchema(context.db),
+export function createGraphQLRouter(server: ServerContext): Router {
+  const contextOf = async (req: Request): Promise<Context> => {
+    const headers = toFetchHeaders(req.headers);
+    try {
+      // A fresh context per request, as the generated relation fields batch by it.
+      return { ...server, headers, ip: req.ip ?? UNKNOWN_IP, identity: await readCaller(server.auth, headers) };
+    } catch (error) {
+      if (error instanceof ConflictingCredentialsError) {
+        throw badInput(error.message);
+      }
+      // Yoga's logger is given what is thrown here, causes and all.
+      throw loggableError(error);
+    }
+  };
+  const yoga = createYoga<{ req: Request }, Context>({
+    schema: createSchema(server.db),
     graphqlEndpoint: GRAPHQL_PATH,
-    graphiql: process.env.NODE_ENV !== PRODUCTION,
+    graphiql: false,
+    landingPage: false,
     // Yoga's default answers any origin.
     cors: false,
     multipart: false,
@@ -103,12 +105,11 @@ export function createGraphQLRouter(context: Context): Router {
     requestId: REQUEST_ID,
     // biome-ignore lint/correctness/useHookAtTopLevel: an Envelop plugin, not a React hook
     plugins: [useOperationLimits()],
-    // A fresh one per request, as the generated relation fields batch by it.
-    context: () => ({ ...context }),
+    context: ({ req }) => contextOf(req),
   });
   const router = Router();
   router.use(requireJson, express.json({ limit: GRAPHQL_DEFAULTS.bodyLimit }));
-  router.use((req, res) => yoga(req, res));
+  router.use((req, res) => yoga(req, res, { req }));
   router.use(refuseBody);
   return router;
 }

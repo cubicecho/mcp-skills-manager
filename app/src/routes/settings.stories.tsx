@@ -21,7 +21,8 @@ export const ShowsTheStatus: Story = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     await expect(await canvas.findByText('4.5.1')).toBeVisible();
-    await expect(canvas.getByText('bearer token')).toBeVisible();
+    await expect(await canvas.findByText('Claude Code')).toBeVisible();
+    await expect(await canvas.findByText('Signed in as Ada, the admin.')).toBeVisible();
     await expect(await canvas.findByRole('switch', { name: 'Allow agents to author skills' })).toBeChecked();
     await expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(window.innerWidth);
   },

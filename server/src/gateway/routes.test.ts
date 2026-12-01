@@ -8,7 +8,9 @@ import {
 } from '@modelcontextprotocol/sdk/types.js';
 import express from 'express';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { CredentialWatch } from '../auth/credential-watch.ts';
 import type { ConfigStore } from '../config/store.ts';
+import type { DB } from '../db/database.ts';
 import { useTempStore } from '../test/temp-store.ts';
 import { createMcpRouter } from './routes.ts';
 import { McpSessionManager } from './session-manager.ts';
@@ -19,12 +21,13 @@ import { McpSessionManager } from './session-manager.ts';
  * session + SSE push path end to end. Auth is left off (bare express).
  */
 async function boot(
+  db: DB,
   store: ConfigStore,
   sessions?: McpSessionManager,
 ): Promise<{ url: URL; close: () => Promise<void> }> {
   const app = express();
   app.use(express.json());
-  app.use('/mcp', createMcpRouter({ store, sessions }));
+  app.use('/mcp', createMcpRouter({ store, sessions, watch: new CredentialWatch(db) }));
   const httpServer: HttpServer = await new Promise((resolve) => {
     const s = app.listen(0, () => resolve(s));
   });
@@ -71,7 +74,7 @@ describe('MCP HTTP router', () => {
 
   describe('stateless (default)', () => {
     it('serves without a session id and advertises no live-update capabilities', async () => {
-      server = await boot(temp.store);
+      server = await boot(temp.db, temp.store);
       const { client, transport } = await connect(server.url);
       // Stateless: the server never mints an Mcp-Session-Id.
       expect(transport.sessionId).toBeUndefined();
@@ -92,7 +95,7 @@ describe('MCP HTTP router', () => {
 
     it('serves an enabled workspace its member skills only', async () => {
       await temp.store.createSkill({ name: 'outside', description: 'd', body: 'b' });
-      server = await boot(temp.store);
+      server = await boot(temp.db, temp.store);
       const { client } = await connect(workspaceUrl('examples'));
       const served = (await client.listResources()).resources.map((resource) => resource.uri);
       expect(served).toContain('skill://getting-started');
@@ -102,7 +105,7 @@ describe('MCP HTTP router', () => {
 
     it('answers 404 for an unknown workspace and for a disabled one', async () => {
       await temp.store.createWorkspace({ name: 'Off', slug: 'off', enabled: false, skills: [] });
-      server = await boot(temp.store);
+      server = await boot(temp.db, temp.store);
       const answers = {
         nope: 'Unknown workspace "nope": the workspaces are examples, off',
         off: 'Workspace "off" is disabled: enable it to serve its endpoint',
@@ -125,7 +128,7 @@ describe('MCP HTTP router', () => {
     });
 
     it('mints a session id and advertises listChanged + subscribe', async () => {
-      server = await boot(temp.store);
+      server = await boot(temp.db, temp.store);
       const { client, transport } = await connect(server.url);
       expect(transport.sessionId).toBeDefined();
       expect(client.getServerCapabilities()?.resources).toMatchObject({ listChanged: true, subscribe: true });
@@ -133,7 +136,7 @@ describe('MCP HTTP router', () => {
     });
 
     it('pushes list_changed + resources/updated over SSE when the temp.store changes', async () => {
-      server = await boot(temp.store);
+      server = await boot(temp.db, temp.store);
       const { client } = await connect(server.url);
 
       let listChanged = 0;
@@ -161,7 +164,7 @@ describe('MCP HTTP router', () => {
     });
 
     it('reclaims the session (and its temp.store listener) when the client disconnects', async () => {
-      server = await boot(temp.store);
+      server = await boot(temp.db, temp.store);
       expect(temp.store.listenerCount('change')).toBe(0);
 
       const { client } = await connect(server.url);
@@ -191,7 +194,7 @@ describe('MCP HTTP router', () => {
 
     it('closes every live session, and its temp.store listener, when the manager it was given is closed', async () => {
       const sessions = new McpSessionManager();
-      server = await boot(temp.store, sessions);
+      server = await boot(temp.db, temp.store, sessions);
       await connect(server.url);
       await connect(server.url);
       expect(sessions.size).toBe(2);
@@ -203,7 +206,7 @@ describe('MCP HTTP router', () => {
 
     it('keeps a session whose client is refused a second stream', async () => {
       const sessions = new McpSessionManager();
-      server = await boot(temp.store, sessions);
+      server = await boot(temp.db, temp.store, sessions);
       const { client, transport } = await connect(server.url);
       await waitFor(() => temp.store.listenerCount('change') === 1);
 
@@ -220,7 +223,7 @@ describe('MCP HTTP router', () => {
     });
 
     it('rejects a request carrying an unknown session id with 404', async () => {
-      server = await boot(temp.store);
+      server = await boot(temp.db, temp.store);
       const res = await fetch(server.url, {
         method: 'POST',
         headers: {

@@ -31,25 +31,20 @@ permalink: /get-started/
     <!-- Step 1 -->
     <div class="step" id="install">
       <div class="step-head"><span class="step-num">1</span><h2>Install and run</h2></div>
-      <p>The quickest path is Docker — nothing to clone or build. All state lives in <code>./data</code>, mounted
-        into the container, so your skills and config stay on the host.</p>
-      <pre class="code"><code>docker run -d -p 3000:3000 -v ./data:/data \
-  -e MCP_SKILLS_TOKEN=your-secret-token \
-  {{ site.dockerImage }}:latest</code></pre>
-      <p>Prefer to run from source? With Node ≥ 22.18:</p>
-      <pre class="code"><code>git clone {{ site.repo }} &amp;&amp; cd mcp-skills-manager
-npm install
-npm run build
-MCP_SKILLS_TOKEN=your-secret-token npm start</code></pre>
-      <p class="callout"><strong>On first run</strong>, if you don't set <code>MCP_SKILLS_TOKEN</code>, a random
-        bearer token is generated into <code>data/config/settings.json</code> and printed to the logs. The server
-        also seeds a starter <code>getting-started</code> skill so there's something to see right away.</p>
+      <p>The quickest path is Docker Compose, which brings up the server and its Postgres:</p>
+      <pre class="code"><code>git clone https://github.com/cubicecho/mcp-skills-manager &amp;&amp; cd mcp-skills-manager
+echo "BETTER_AUTH_SECRET=$(openssl rand -hex 32)" &gt;&gt; .env   <span class="cmt"># once; keep it</span>
+docker compose up -d</code></pre>
+      <p class="callout"><strong>On first run</strong> the server seeds a starter <code>getting-started</code> skill, so
+        there's something to see right away.</p>
     </div>
 
     <!-- Step 2 -->
     <div class="step" id="open">
       <div class="step-head"><span class="step-num">2</span><h2>Open the web UI</h2></div>
-      <p>Visit <code>http://localhost:3000</code> and paste your token when prompted. You'll land on the
+      <p>Visit <code>http://localhost:3000</code>. A new server asks for the setup URL of the OpenID Connect provider
+        people sign in with; the first to sign in is the admin. (On a private network, start it with
+        <code>SECURE_LOCAL_NET=true</code> instead, and opening it signs you in.) You'll land on the
         <strong>Skills</strong> page — every skill served by the root <code>/mcp</code> endpoint, each of which is
         both a callable tool and a <code>skill://</code> resource. The connect card at the bottom shows the exact URL
         to hand a client.</p>
@@ -126,14 +121,15 @@ MCP_SKILLS_TOKEN=your-secret-token npm start</code></pre>
     <!-- Step 6 -->
     <div class="step" id="connect">
       <div class="step-head"><span class="step-num">6</span><h2>Connect an agent</h2></div>
-      <p>Point an MCP client at your server. For <strong>Claude Code</strong> over streamable HTTP:</p>
+      <p>Make an API key for the agent under <strong>Settings → API keys</strong>, and point its MCP client at your server.
+        For <strong>Claude Code</strong> over streamable HTTP:</p>
       <pre class="code"><code><span class="cmt"># all skills</span>
 claude mcp add --transport http skills http://localhost:3000/mcp \
-  --header "Authorization: Bearer &lt;token&gt;"
+  --header "Authorization: Bearer &lt;API key&gt;"
 
 <span class="cmt"># just one workspace</span>
 claude mcp add --transport http backend http://localhost:3000/mcp/w/backend \
-  --header "Authorization: Bearer &lt;token&gt;"</code></pre>
+  --header "Authorization: Bearer &lt;API key&gt;"</code></pre>
       <p>Or run it locally over <strong>stdio</strong> with the packaged binary — scope it to a workspace with
         <code>--workspace</code>:</p>
       <pre class="code"><code>{

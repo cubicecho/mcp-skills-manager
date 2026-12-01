@@ -2,9 +2,9 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, renderHook, waitFor } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { getNeedsAuth, setToken } from './auth';
 import { followChanges, refreshChanged, type StateChange, useIsLive, useLiveUpdates } from './live-updates';
 import { queryKeys } from './query-keys';
+import { getSessionState, SessionState, startSession } from './session';
 
 const NONE: StateChange = { skills: false, workspaces: false, settings: false, usage: false };
 const FAST = { firstRetryMs: 5, maxRetryMs: 20, silenceMs: 80 };
@@ -23,7 +23,7 @@ let refusals: Response[] = [];
 beforeEach(() => {
   streams = [];
   refusals = [];
-  setToken('a-very-secret-token');
+  startSession('a-very-secret-token');
   vi.stubGlobal('fetch', async (path: string, init: TestStream['init']) => {
     const refusal = refusals.shift();
     if (refusal !== undefined) {
@@ -174,9 +174,9 @@ describe('useLiveUpdates', () => {
   it('asks for the token when refused, and connects once it has one', async () => {
     refusals = [new Response(JSON.stringify({ errors: [{ message: 'no' }] }), { status: 401 })];
     renderLive();
-    await waitFor(() => expect(getNeedsAuth()).toBe(true));
+    await waitFor(() => expect(getSessionState()).not.toBe(SessionState.In));
     expect(streams).toHaveLength(0);
-    act(() => setToken('another-secret-token'));
+    act(() => startSession('another-secret-token'));
     expect((await stream(0)).init.headers.Authorization).toBe('Bearer another-secret-token');
   });
 });

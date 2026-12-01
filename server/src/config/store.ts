@@ -1,4 +1,3 @@
-import { randomBytes } from 'node:crypto';
 import { EventEmitter } from 'node:events';
 import type {
   GitSource,
@@ -25,8 +24,7 @@ import {
   workspaceConfigSchema,
 } from '@mcp-skills/shared';
 import { type Zippable, zipSync } from 'fflate';
-import { resolveAuth } from '../auth.ts';
-import { AUTH_TOKEN_BYTES, CHANGE_DEBOUNCE_MS } from '../core/defaults.ts';
+import { CHANGE_DEBOUNCE_MS } from '../core/defaults.ts';
 import type { DB, Transaction } from '../db/database.ts';
 import { HttpError } from '../errors.ts';
 import { serializeMarkdown } from '../skills/markdown.ts';
@@ -81,7 +79,7 @@ export type SkillRef = string | { id: string };
 
 /** A point-in-time copy of everything the store holds; the payload of its `change` event. */
 export interface ConfigState {
-  /** Settings as stored, auth token included. */
+  /** Settings as stored. */
   settings: SettingsFile;
   /** Every skill, sorted by name. */
   skills: Skill[];
@@ -544,7 +542,7 @@ export class ConfigStore extends EventEmitter<{ change: [ConfigState]; usage: []
   }
 
   /**
-   * Reads the settings as stored, auth token included.
+   * Reads the settings as stored.
    *
    * @returns The settings in memory.
    */
@@ -635,7 +633,7 @@ export class ConfigStore extends EventEmitter<{ change: [ConfigState]; usage: []
   /**
    * Builds the settings as the management API exposes them.
    *
-   * @returns The subset `settingsViewSchema` picks, which leaves the auth token out.
+   * @returns The subset `settingsViewSchema` picks.
    */
   getSettingsView(): SettingsView {
     return settingsViewSchema.parse(this.settings);
@@ -1796,22 +1794,15 @@ export class ConfigStore extends EventEmitter<{ change: [ConfigState]; usage: []
   }
 
   /**
-   * Replaces the in-memory settings, workspaces and skills with the database's, generating an auth token when auth is
-   * enforced and none is configured.
+   * Replaces the in-memory settings, workspaces and skills with the database's.
    *
    * @remarks
-   * Every change is queued as this is, so none can be newer than what it read. A token is never logged:
-   * `mcp-skills token` shows a generated one.
+   * Every change is queued as this is, so none can be newer than what it read.
    */
   private async loadRecords(): Promise<void> {
-    const loaded = (await records.readSettings(this.db)) ?? settingsFileSchema.parse({});
+    const settings = (await records.readSettings(this.db)) ?? settingsFileSchema.parse({});
     const workspaces = await records.readWorkspaces(this.db);
     const skills = await skillRecords.readSkills(this.db);
-    const auth = resolveAuth(loaded);
-    const needsGeneratedToken = auth.enabled && auth.token === null;
-    const settings = needsGeneratedToken
-      ? { ...loaded, authToken: await records.claimAuthToken(this.db, randomBytes(AUTH_TOKEN_BYTES).toString('hex')) }
-      : loaded;
     this.skills = new Map(skills.map((skill) => [skill.name, skill]));
     this.settings = settings;
     this.workspaces = new Map(workspaces.map((workspace) => [workspace.slug, workspace]));

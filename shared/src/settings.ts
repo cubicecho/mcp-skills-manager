@@ -42,16 +42,8 @@ export const settingsFileSchema = z
     /** HTTP port. Env PORT wins over this. */
     port: z.number().int().positive().default(DEFAULT_PORT),
     /**
-     * Bearer token for the management API and MCP endpoints. Env MCP_SKILLS_TOKEN wins.
-     * Generated on first run when auth is enabled and no token exists.
-     */
-    authToken: z.string().nullable().default(null),
-    /** Disable to allow unauthenticated access (trusted networks only). */
-    authEnabled: z.boolean().default(true),
-    /**
      * Whether agents may author and update skills over MCP (the create_skill, update_skill,
-     * write_skill_file, … tools); false makes every MCP endpoint read-only. Writes stay behind the same bearer
-     * auth as the rest of `/mcp`.
+     * write_skill_file, … tools); false makes every MCP endpoint read-only.
      */
     authoringEnabled: z.boolean().default(true),
     /**
@@ -82,12 +74,10 @@ export const settingsFileSchema = z
 export type SettingsFile = z.infer<typeof settingsFileSchema>;
 
 /**
- * The subset of settings safe to expose over the management API — everything
- * except the bearer token. Returned by GET /api/settings.
+ * The settings the management API shows and changes. Returned by GET /api/settings.
  */
 export const settingsViewSchema = settingsFileSchema
   .pick({
-    authEnabled: true,
     authoringEnabled: true,
     disabledAuthoringTools: true,
     skillToolMode: true,
@@ -95,11 +85,11 @@ export const settingsViewSchema = settingsFileSchema
     lanAdvertise: true,
   })
   .strip();
-/** The settings GET /api/settings returns: no bearer token. */
+/** The settings GET /api/settings returns. */
 export type SettingsView = z.infer<typeof settingsViewSchema>;
 
 /**
- * Fields an operator may change via PATCH /api/settings (auth/token are managed out of band).
+ * Fields an operator may change via PATCH /api/settings.
  * Written out rather than derived from the file schema: a `partial()` of it would fill an absent
  * key with the file's default, and a patch must leave what it does not name alone.
  */

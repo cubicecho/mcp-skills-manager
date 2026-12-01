@@ -1,8 +1,8 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
-import { expect, userEvent, within } from 'storybook/test';
-import { getNeedsAuth, getToken, setToken } from '@/lib/auth';
-import { appRoutes, STATUS } from '@/storybook/fixtures';
-import { pending } from '@/storybook/mock-api';
+import { expect, userEvent, waitFor, within } from 'storybook/test';
+import { getSessionState, getToken, SessionState } from '@/lib/session';
+import { appRoutes, LOCAL_OPTIONS } from '@/storybook/fixtures';
+import { apiRequest, pending } from '@/storybook/mock-api';
 import { AppLayout } from './app-layout';
 
 const meta = {
@@ -67,21 +67,24 @@ export const ListsTheSkillsOnAWideScreen: Story = {
   },
 };
 
-/** Locking forgets the token and asks for one. */
-export const Locks: Story = {
-  beforeEach: () => setToken('made-up'),
+/** Signing out tells the server, and forgets the session. */
+export const SignsOut: Story = {
+  parameters: { api: appRoutes({ SignOut: { signOut: true } }) },
   play: async ({ canvasElement }) => {
-    await userEvent.click(await visible(canvasElement, 'button', 'Lock'));
+    await waitFor(async () => userEvent.click(await visible(canvasElement, 'button', 'Sign out')));
+    await waitFor(() => expect(apiRequest).toHaveBeenCalledWith('SignOut', {}));
+    await waitFor(() => expect(getSessionState()).toBe(SessionState.Out));
     await expect(getToken()).toBeNull();
-    await expect(getNeedsAuth()).toBe(true);
   },
 };
 
-export const NothingToLock: Story = {
-  parameters: { api: appRoutes({ ServerStatus: { serverStatus: { ...STATUS, authEnabled: false } } }) },
+/** Where whoever opens the app is signed in, there is no signing out. */
+export const NothingToSignOutOf: Story = {
+  parameters: { api: appRoutes({ SignInOptions: LOCAL_OPTIONS }) },
   play: async ({ canvasElement }) => {
     await within(canvasElement).findAllByText(/Serving 2 skills/);
-    await expect(within(canvasElement).queryByRole('button', { name: 'Lock' })).toBeNull();
+    await waitFor(() => expect(apiRequest).toHaveBeenCalledWith('SignInOptions', {}));
+    await expect(within(canvasElement).queryByRole('button', { name: 'Sign out' })).toBeNull();
   },
 };
 

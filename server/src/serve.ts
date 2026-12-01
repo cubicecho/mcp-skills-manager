@@ -1,11 +1,24 @@
 import { hostname } from 'node:os';
 import { createAdvertiser } from '@cubicecho/mcp-discovery/mdns';
 import { createApp } from './app.ts';
-import { authDisabledByEnv, resolveAuth } from './auth.ts';
+import { Access } from './auth/access.ts';
+import { hasUsers } from './auth/admin.ts';
+import { type AuthOptions, createAuth } from './auth/better-auth.ts';
+import { CredentialWatch } from './auth/credential-watch.ts';
+import { forgetLocalAdmin } from './auth/local-admin.ts';
 import { ConfigStore } from './config/store.ts';
+import { EnvVar } from './core/defaults.ts';
 import type { Database } from './db/database.ts';
 import { McpSessionManager } from './gateway/session-manager.ts';
 import { resolvePort, tuneKeepAlive } from './http-tuning.ts';
+
+/** How people and agents get in. */
+export interface SignInOptions extends Pick<AuthOptions, 'secret' | 'pinned'> {
+  /** Who gets in without a credential. */
+  access: Access;
+  /** Says where people reach the server, given the port it listens on. */
+  appUrl: (port: number) => string;
+}
 
 /** How the HTTP server is started. */
 export interface StartServerOptions {
@@ -17,11 +30,14 @@ export interface StartServerOptions {
   host?: string;
   /** The port; `PORT` or the settings' when undefined, any free one when 0. */
   port?: number;
-  /** A token /mcp accepts besides the usual one: the local daemon's, for its stdio bridges. */
+  /** How people and agents get in. */
+  signIn: SignInOptions;
+  /** Which proxies may say who a client is, as Express's `trust proxy` has it. */
+  trustProxy?: false | number | string;
+  /** What /mcp accepts besides a key: the local daemon's credential, for its stdio bridges. */
   bridgeToken?: string;
   /**
-   * Running as the local daemon: /mcp is always live, so bridges get pushed updates, and nothing is announced on the
-   * LAN, since the daemon listens on loopback only.
+   * Running as the local daemon: /mcp is always live, so bridges get pushed updates.
    */
   isDaemon?: boolean;
   /** Writes progress lines. */
@@ -43,14 +59,17 @@ export interface StartedServer {
  * @returns The server, once it listens. A port in use rejects with a message saying so.
  */
 export async function startServer(options: StartServerOptions): Promise<StartedServer> {
-  const { database, dataDir, log } = options;
+  const startedAt = new Date();
+  const { database, dataDir, log, trustProxy } = options;
+  const { access, secret, pinned } = options.signIn;
   const isDaemon = options.isDaemon === true;
   const store = new ConfigStore({ db: database.db, dataDir });
   await store.init();
 
   const port = options.port ?? resolvePort(store.getSettings().port);
   const advertiser = createAdvertiser({
-    isWanted: () => isDaemon === false && store.getSettings().lanAdvertise,
+    // Nothing on the network reaches one that listens on this computer alone.
+    isWanted: () => access !== Access.Loopback && store.getSettings().lanAdvertise,
     options: () => ({ name: `MCP Skills on ${hostname()}`, port }),
     log,
   });
@@ -63,11 +82,25 @@ export async function startServer(options: StartServerOptions): Promise<StartedS
   store.startAnnouncing();
 
   const sessions = new McpSessionManager();
+  const watch = new CredentialWatch(database.db);
+  const appUrl = options.signIn.appUrl(port);
+  const isPairable = access !== Access.Loopback;
+  if (access === Access.Guarded) {
+    await forgetLocalAdmin(database.db);
+  }
+  const auth = createAuth(database.db, { secret, appUrl, pinned, isPairable, startedAt });
+  // Now, so a provider that cannot be stored stops the boot and not the first sign-in.
+  const { providers } = await auth.api.listOidcProviders({ headers: new Headers() });
   const app = createApp({
     db: database.db,
     store,
     port,
     sessions,
+    auth,
+    access,
+    appUrl,
+    trustProxy,
+    watch,
     bridgeToken: options.bridgeToken,
     alwaysLive: isDaemon,
   });
@@ -87,7 +120,14 @@ export async function startServer(options: StartServerOptions): Promise<StartedS
   const boundPort = typeof address === 'object' && address !== null ? address.port : port;
   log(`[db] using ${database.location}`);
   log(`mcp-skills-manager listening on port ${boundPort} (data dir: ${dataDir})`);
-  logAuth(store, log);
+  for (const line of signInLines({
+    access,
+    appUrl,
+    providers: providers.length,
+    isClaimed: await hasUsers(database.db),
+  })) {
+    log(line);
+  }
   // After listen, so a router that finds the announcement can already read the catalog.
   void advertiser.sync();
   tuneKeepAlive(httpServer);
@@ -99,6 +139,7 @@ export async function startServer(options: StartServerOptions): Promise<StartedS
       await advertiser.close();
       // Not awaited: it only settles once every connection has ended, and the sessions hold theirs open.
       httpServer.close();
+      watch.close();
       await sessions.closeAll();
       await store.close();
       await database.close();
@@ -106,23 +147,50 @@ export async function startServer(options: StartServerOptions): Promise<StartedS
   };
 }
 
+/** What the boot log says about signing in. */
+interface SignInState {
+  access: Access;
+  appUrl: string;
+  /** How many providers there are. */
+  providers: number;
+  /** Whether anyone has an account. */
+  isClaimed: boolean;
+}
+
 /**
- * Says which auth is in force.
+ * Says how people and agents get in, and what keeps them out.
  *
- * @param store - The store, for the settings.
- * @param log - Where to write.
- * @returns Nothing.
+ * @param state - How things stand.
+ * @param [env] - The environment, for a token of an older version's.
+ * @returns The lines to log.
  */
-function logAuth(store: ConfigStore, log: (line: string) => void): void {
-  const settings = store.getSettings();
-  const auth = resolveAuth(settings);
-  if (authDisabledByEnv()) {
-    log('Auth: disabled (SECURE_LOCAL_NET env var) — /api and /mcp are open on this network');
-  } else if (settings.authEnabled === false) {
-    log('Auth: disabled (authEnabled: false in the settings)');
-  } else if (auth.tokenSource === 'env') {
-    log('Auth: bearer token from MCP_SKILLS_TOKEN env var (overrides the stored one)');
-  } else {
-    log('Auth: bearer token from the database; the token command shows it (see the README)');
+export function signInLines(
+  { access, appUrl, providers, isClaimed }: SignInState,
+  env: NodeJS.ProcessEnv = process.env,
+): string[] {
+  const lines: string[] = [];
+  if (env[EnvVar.OldToken]) {
+    lines.push(
+      `[auth] ${EnvVar.OldToken} is ignored: the bearer token is gone. Make an API key in the web app for each agent, ` +
+        'and remove the variable.',
+    );
   }
+  if (access === Access.Loopback) {
+    lines.push('[auth] only this computer reaches this server: opening the web app signs you in, and /mcp is open');
+  } else if (access === Access.TrustedNetwork) {
+    lines.push(
+      `[auth] ${EnvVar.SecureLocalNet} is on: anyone who reaches this server is signed in as the local admin, and /mcp ` +
+        'is open. Private networks only.',
+    );
+  } else {
+    lines.push(`[auth] people sign in at ${appUrl}; agents send an API key made there`);
+  }
+  const isUnreachable = access === Access.Guarded && providers === 0;
+  if (isUnreachable) {
+    const pairing = isClaimed ? '' : ` pair a provider at ${appUrl}/login in the next minutes,`;
+    lines.push(
+      `[auth] nobody can sign in yet:${pairing} set ${EnvVar.OidcIssuer}, or on a private network set ${EnvVar.SecureLocalNet}=true`,
+    );
+  }
+  return lines;
 }

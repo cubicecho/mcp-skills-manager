@@ -1,22 +1,20 @@
-import { conflict, ErrorCode, parseOrThrow } from '@cubicecho/server-kit/graphql';
+import { ErrorCode } from '@cubicecho/server-kit/graphql';
 import type { Skill, SkillFile } from '@mcp-skills/shared';
 import { resolveSelection, singularizeMapper } from '@vantreeseba/drizzle-graphql';
 import { GraphQLError, type GraphQLFieldResolver, type GraphQLResolveInfo } from 'graphql';
-import { z } from 'zod';
 import { statusOf, workspacePath } from '../api/router.ts';
-import { resolveAuth } from '../auth.ts';
 import { workspaceSlug } from '../config/records.ts';
 import { readSkill, readVersionEntries } from '../config/skill-records.ts';
 import { listEntries } from '../config/skill-tree.ts';
-import { EnvVar, MIN_AUTH_TOKEN_LENGTH } from '../core/defaults.ts';
 import { settings } from '../db/tables/settings.ts';
 import type { Replacement } from '../skills/replacements.ts';
 import { watchChanges } from './changes.ts';
 import type { Context } from './context.ts';
 import { asGraphQLError, requireId } from './errors.ts';
+import { signInFirst } from './permissions.ts';
 
 /** A hand-written field's resolver. */
-type Resolver = GraphQLFieldResolver<{ id?: string }, Context>;
+export type Resolver = GraphQLFieldResolver<{ id?: string }, Context>;
 /** An input object as GraphQL coerced it. */
 type Input = Record<string, unknown>;
 
@@ -36,7 +34,7 @@ interface Call<Args> {
  * @param answer - Answers the field.
  * @returns The resolver.
  */
-function field<Args = Record<string, never>>(answer: (call: Call<Args>) => unknown): Resolver {
+export function field<Args = Record<string, never>>(answer: (call: Call<Args>) => unknown): Resolver {
   return async (parent, args, ctx, info) => {
     try {
       return await answer({ parent: parent ?? {}, args: args as Args, ctx, info });
@@ -264,19 +262,6 @@ export const mutations: Readonly<Record<string, Resolver>> = {
     const [row] = await call.ctx.db.select({ id: settings.id }).from(settings);
     return row === undefined ? null : selectedRow(call, 'settings', row.id);
   }),
-  setAuthToken: field<{ token: string }>(async ({ args, ctx }) => {
-    if (resolveAuth(ctx.store.getSettings()).tokenSource === 'env') {
-      throw conflict(`The token is set by ${EnvVar.Token}, which wins over a stored one.`);
-    }
-    const shortest = `A token needs at least ${MIN_AUTH_TOKEN_LENGTH} characters.`;
-    // The characters a header can carry: anything else would lock everybody out.
-    const schema = z
-      .string()
-      .min(MIN_AUTH_TOKEN_LENGTH, shortest)
-      .regex(/^[!-~]+$/, 'A token has no spaces or accents.');
-    await ctx.store.updateSettings({ authToken: parseOrThrow(schema, args.token) });
-    return true;
-  }),
   reload: field(async ({ ctx }) => {
     await ctx.store.reload();
     return statusOf(ctx.store, ctx.port, ctx.startedAt);
@@ -287,9 +272,34 @@ export const mutations: Readonly<Record<string, Resolver>> = {
 export const syncedSkill: GraphQLFieldResolver<{ skillName: string }, Context> = (parent, _args, ctx, info) =>
   selectedRow({ ctx, info }, 'skills', ctx.store.requireSkill(parent.skillName).id);
 
-/** Follows the store's changes until the client leaves. */
+/**
+ * Follows the store's changes until the client leaves, or its session or key no longer holds. It asks who is there
+ * itself: the permissions are asked about each change, not about following them.
+ *
+ * @param _parent - Unused.
+ * @param _args - Unused.
+ * @param ctx - The context.
+ * @returns The changes.
+ */
 export const subscribeToChanges: GraphQLFieldResolver<unknown, Context & { request?: Request }> = (
   _parent,
   _args,
   ctx,
-) => watchChanges(ctx.store, ctx.request?.signal);
+) => {
+  const { store, request, identity, watch } = ctx;
+  if (identity === null) {
+    throw signInFirst(ctx);
+  }
+  // One of our own: the request's is not always the platform's kind, which `AbortSignal.any` insists on.
+  const ended = new AbortController();
+  const unfollow = watch.follow(identity.credential, () => ended.abort());
+  const leave = (): void => {
+    unfollow();
+    ended.abort();
+  };
+  if (request?.signal.aborted) {
+    leave();
+  }
+  request?.signal.addEventListener('abort', leave, { once: true });
+  return watchChanges(store, ended.signal);
+};

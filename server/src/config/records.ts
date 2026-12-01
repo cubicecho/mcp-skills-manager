@@ -38,8 +38,6 @@ type Queries = Pick<DB, 'select' | 'insert' | 'update' | 'delete'>;
 export function storedSettings(config: SettingsFile): SettingsFile {
   return {
     port: config.port,
-    authToken: config.authToken,
-    authEnabled: config.authEnabled,
     authoringEnabled: config.authoringEnabled,
     disabledAuthoringTools: config.disabledAuthoringTools,
     skillToolMode: config.skillToolMode,
@@ -100,27 +98,6 @@ export async function insertSettings(db: Queries, config: SettingsFile): Promise
  */
 export async function updateSettings(db: Queries, config: SettingsFile): Promise<void> {
   await db.update(settings).set(storedSettings(config));
-}
-
-/**
- * Stores a generated token, unless one is stored already: two servers starting together must end up with the same one.
- *
- * @param db - The database.
- * @param generated - The token to store.
- * @returns The token now stored.
- */
-export async function claimAuthToken(db: Queries, generated: string): Promise<string> {
-  const [claimed] = await db
-    .update(settings)
-    .set({ authToken: generated })
-    .where(isNull(settings.authToken))
-    .returning({ authToken: settings.authToken });
-  const stored = claimed ?? (await readSettings(db));
-  const token = stored?.authToken ?? null;
-  if (token === null) {
-    throw new Error('[db] The generated auth token could not be stored');
-  }
-  return token;
 }
 
 /**

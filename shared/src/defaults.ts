@@ -43,3 +43,13 @@ export const MAX_SKILL_FILES = 500;
 
 /** The port the server listens on when neither the settings nor `PORT` names one. */
 export const DEFAULT_PORT = 3000;
+
+/** Bounds on an API key. */
+export interface ApiKeyLimits {
+  /** Most characters in a key's name. */
+  nameLength: number;
+  /** Longest lifetime it may be given, in days. */
+  maxExpiresInDays: number;
+}
+
+export const API_KEY_LIMITS: Readonly<ApiKeyLimits> = Object.freeze({ nameLength: 100, maxExpiresInDays: 365 });

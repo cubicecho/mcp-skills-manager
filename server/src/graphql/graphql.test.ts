@@ -4,6 +4,7 @@ import request from 'supertest';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { createApp } from '../app.ts';
 import type { SkillSourceFetcher } from '../sources/git-fetch.ts';
+import { bearer, signInDeps, signInPerson } from '../test/sign-in.ts';
 import { useTempStore } from '../test/temp-store.ts';
 import { createSchema } from './build-schema.ts';
 import { watchChanges } from './changes.ts';
@@ -23,17 +24,18 @@ const fetchSource: SkillSourceFetcher = async (_source, dir) => {
 describe('the GraphQL API', () => {
   const temp = useTempStore({ fetchSource });
   let app: ReturnType<typeof createApp>;
+  let authorization: string;
 
-  beforeEach(() => {
+  beforeEach(async () => {
     commit = 'c1';
-    vi.stubEnv('SECURE_LOCAL_NET', 'true');
-    vi.stubEnv('MCP_SKILLS_TOKEN', '');
-    app = createApp({ db: temp.db, store: temp.store, port: 4321, appDistDir: `${temp.dir}/no-app` });
-    return () => vi.unstubAllEnvs();
+    const signIn = signInDeps(temp.db);
+    authorization = bearer((await signInPerson(signIn.auth)).token);
+    app = createApp({ db: temp.db, store: temp.store, port: 4321, appDistDir: `${temp.dir}/no-app`, ...signIn });
   });
 
   /** Sends an operation. */
-  const send = (query: string, variables: object = {}) => request(app).post('/graphql').send({ query, variables });
+  const send = (query: string, variables: object = {}) =>
+    request(app).post('/graphql').set('Authorization', authorization).send({ query, variables });
 
   /** Sends an operation that must work. */
   async function ask(query: string, variables?: object): Promise<AnyData> {
@@ -60,6 +62,15 @@ describe('the GraphQL API', () => {
     expect(Object.keys(schema.getMutationType()?.getFields() ?? {}).sort()).toEqual(
       [
         'addSkillToWorkspace',
+        'createApiKey',
+        'endOtherSessions',
+        'endSession',
+        'pairSso',
+        'revokeApiKey',
+        'signInLocally',
+        'signOut',
+        'unpairSso',
+        'verifySignIn',
         'createSkill',
         'createSkillFolder',
         'createWorkspace',
@@ -72,7 +83,6 @@ describe('the GraphQL API', () => {
         'moveSkillPath',
         'reload',
         'restoreSkillVersion',
-        'setAuthToken',
         'syncSkill',
         'unlinkSkillSource',
         'updateSettings',
@@ -95,15 +105,18 @@ describe('the GraphQL API', () => {
     }
   });
 
-  it('never serves the token or the bytes of files, not even to filter by', () => {
+  it('never serves the tables of signing in or the bytes of files, not even to filter by', () => {
     const printed = printSchema(createSchema(temp.db));
-    expect(printed).not.toMatch(/auth_?token\b(?!\()/i);
+    expect(printed).not.toMatch(/accessToken|refreshToken|idToken|oidcConfig|clientSecret|registration|verification/i);
+    expect(printed).not.toMatch(/(users|accounts|sessions|apikeys|ssoProviders)(Aggregate|GroupBy|Filters)/i);
+    // A session's token and a key are each answered once, to whoever they are made for.
+    expect(printed.match(/^ {2}(token|key): .*/gm)).toEqual(['  key: String!', '  token: String!']);
     expect(printed).not.toMatch(/blob|sha256|skillsImportedAt|singleton/i);
   });
 
   it('describes every hand-written mutation that does not say it all in its name', () => {
     const fields = createSchema(temp.db).getMutationType()?.getFields() ?? {};
-    for (const name of ['deleteSkill', 'setAuthToken', 'editSkill', 'syncSkill', 'reload']) {
+    for (const name of ['deleteSkill', 'createApiKey', 'editSkill', 'syncSkill', 'reload']) {
       expect(fields[name]?.description, name).toBeTruthy();
     }
   });
@@ -173,8 +186,10 @@ describe('the GraphQL API', () => {
     expect((await refused(edit, { id })).extensions.code).toBe(ErrorCode.NotFound);
     // The same over REST, for a client that names the id.
     const path = `/api/skills/review?skillId=${id}`;
-    expect((await request(app).patch(path).send({ body: 'lost', baseVersion: 1 })).status).toBe(404);
-    expect((await request(app).delete(path)).status).toBe(404);
+    const asPerson = { Authorization: authorization };
+    const patch = request(app).patch(path).set(asPerson);
+    expect((await patch.send({ body: 'lost', baseVersion: 1 })).status).toBe(404);
+    expect((await request(app).delete(path).set(asPerson)).status).toBe(404);
     expect(temp.store.requireSkill('review').body).toContain('another');
   });
 
@@ -294,37 +309,11 @@ describe('the GraphQL API', () => {
     );
   });
 
-  it('changes settings and the token, which only goes in', async () => {
+  it('changes settings', async () => {
     const changed = await ask(
       'mutation { updateSettings(input: { skillToolMode: "loader", lanAdvertise: null }) { skillToolMode lanAdvertise } }',
     );
     expect(changed.updateSettings).toEqual({ skillToolMode: 'loader', lanAdvertise: false });
-    const set = 'mutation($token: String!) { setAuthToken(token: $token) }';
-    expect((await refused(set, { token: 'short' })).extensions.code).toBe(ErrorCode.BadUserInput);
-    expect((await refused(set, { token: 'has a space in the token' })).extensions.code).toBe(ErrorCode.BadUserInput);
-    await ask(set, { token: 'a-new-token-of-its-own' });
-    vi.stubEnv('SECURE_LOCAL_NET', '');
-    expect((await send('{ serverStatus { version } }')).status).toBe(401);
-    const authed = await send('{ serverStatus { authEnabled } }').set('Authorization', 'Bearer a-new-token-of-its-own');
-    expect(authed.body.data).toEqual({ serverStatus: { authEnabled: true } });
-    vi.stubEnv('MCP_SKILLS_TOKEN', 'from-the-environment');
-    const governed = await send(set, { token: 'another-new-token-here' }).set(
-      'Authorization',
-      'Bearer from-the-environment',
-    );
-    expect(governed.body.errors[0].extensions.code).toBe(ErrorCode.Conflict);
-  });
-
-  it('refuses a caller without the token as a GraphQL error, and the bridge token too', async () => {
-    vi.stubEnv('SECURE_LOCAL_NET', '');
-    vi.stubEnv('MCP_SKILLS_TOKEN', 'the-token');
-    const bridged = createApp({ db: temp.db, store: temp.store, port: 1, bridgeToken: 'bridge', appDistDir: temp.dir });
-    const answer = await request(bridged)
-      .post('/graphql')
-      .set('Authorization', 'Bearer bridge')
-      .send({ query: '{ skills { id } }' });
-    expect(answer.status).toBe(401);
-    expect(answer.body.errors[0].extensions.code).toBe(ErrorCode.Unauthenticated);
   });
 
   it('refuses what a page on another site could send unasked', async () => {
@@ -417,7 +406,7 @@ describe('the GraphQL API', () => {
     const left = new AbortController();
     const response = await fetch(`http://127.0.0.1:${port}/graphql`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', Accept: 'text/event-stream' },
+      headers: { 'Content-Type': 'application/json', Accept: 'text/event-stream', Authorization: authorization },
       body: JSON.stringify({ query: 'subscription { stateChanged { skills workspaces settings } }' }),
       signal: left.signal,
     });

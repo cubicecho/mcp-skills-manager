@@ -2,9 +2,9 @@ import { type ApiErrorCode, HttpStatus } from '@mcp-skills/shared';
 import { buildSchema, graphql, Kind, parse } from 'graphql';
 import { fn } from 'storybook/test';
 import schemaSdl from '@/__generated__/schema.graphql?raw';
-import { clearToken, getNeedsAuth, setToken } from '@/lib/auth';
 import { ApiRequestError, GRAPHQL_PATH } from '@/lib/graphql-client';
 import type { StateChange } from '@/lib/live-updates';
+import { forgetSession, startSession } from '@/lib/session';
 
 /** The schema /graphql serves, as codegen printed it. Every mocked answer is run through it. */
 const schema = buildSchema(schemaSdl);
@@ -18,6 +18,8 @@ const PENDING = Symbol('pending');
 /** The server's codes, by the status the UI reads them as. */
 const CODES: Readonly<Record<number, string>> = {
   [HttpStatus.BadRequest]: 'BAD_USER_INPUT',
+  [HttpStatus.Unauthorized]: 'UNAUTHENTICATED',
+  [HttpStatus.Forbidden]: 'FORBIDDEN',
   [HttpStatus.NotFound]: 'NOT_FOUND',
   [HttpStatus.Conflict]: 'CONFLICT',
 };
@@ -45,7 +47,7 @@ let streams: ReadableStreamDefaultController<Uint8Array>[] = [];
 /**
  * Builds a failed answer.
  *
- * @param status - The status the UI reads it as. A 401 is the server's door refusing the token.
+ * @param status - The status the UI reads it as. A 401 says nobody is signed in.
  * @param message - The message.
  * @param [code] - The failure's name, when the UI handles it.
  * @returns The value to put in a story's `parameters.api`.
@@ -203,6 +205,8 @@ export function installApiMock(routes: ApiRoutes = {}): () => void {
   const realFetch = window.fetch;
   apiRequest.mockClear();
   problems = [];
+  // Signed in, until a story is about something else.
+  startSession('a-story-session');
 
   window.fetch = async (input, init) => {
     const request = new Request(input, init);
@@ -229,10 +233,7 @@ export function installApiMock(routes: ApiRoutes = {}): () => void {
   return () => {
     window.fetch = realFetch;
     streams = [];
-    if (getNeedsAuth()) {
-      // Only storing one lowers the flag, which is the module's and would outlive the story.
-      setToken('');
-    }
-    clearToken();
+    // The module's, so it would outlive the story.
+    forgetSession();
   };
 }

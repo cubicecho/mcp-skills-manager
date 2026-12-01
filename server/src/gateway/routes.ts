@@ -3,6 +3,8 @@ import type { Server } from '@modelcontextprotocol/sdk/server/index.js';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
 import type { Request, Response } from 'express';
 import { Router } from 'express';
+import type { CredentialWatch } from '../auth/credential-watch.ts';
+import { identityOf } from '../auth/middleware.ts';
 import type { ConfigStore } from '../config/store.ts';
 import { sendError } from '../errors.ts';
 import { closeQuietly } from './close-quietly.ts';
@@ -14,6 +16,8 @@ import { createSkillServer } from './skill-server.ts';
 export interface McpRouterDeps {
   /** The store the endpoints serve skills from. */
   store: ConfigStore;
+  /** Ends streams whose key no longer holds. */
+  watch: CredentialWatch;
   /** Holds the stateful sessions; pass one to be able to close them on shutdown. */
   sessions?: McpSessionManager;
   /**
@@ -35,7 +39,7 @@ export interface McpRouterDeps {
  * notifications over SSE. The setting is read on every request, so a change needs no restart.
  */
 export function createMcpRouter(deps: McpRouterDeps): Router {
-  const { store } = deps;
+  const { store, watch } = deps;
   const router = Router();
   const sessions = deps.sessions ?? new McpSessionManager();
 
@@ -46,7 +50,11 @@ export function createMcpRouter(deps: McpRouterDeps): Router {
       sessionIdGenerator: undefined,
       enableJsonResponse: true,
     });
+    const identity = identityOf(req);
+    // A long tool call outlives a revocation otherwise.
+    const unfollow = identity && watch.follow(identity.credential, () => res.destroy());
     res.on('close', () => {
+      unfollow?.();
       void closeQuietly(transport, 'MCP transport');
       void closeQuietly(server, 'MCP server');
     });
@@ -60,7 +68,7 @@ export function createMcpRouter(deps: McpRouterDeps): Router {
     const buildServer = (liveUpdates: boolean): Server =>
       createSkillServer(endpointDeps(store, { workspaceSlug, liveUpdates }));
     if (deps.alwaysLive === true || store.isHttpLiveUpdates()) {
-      await sessions.handle(req, res, () => buildServer(true));
+      await sessions.handle(req, res, { buildServer: () => buildServer(true), watch });
     } else {
       await handleStateless(req, res, () => buildServer(false));
     }

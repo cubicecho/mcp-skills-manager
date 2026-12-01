@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { MAX_SKILL_FILES } from './defaults.ts';
+import { API_KEY_LIMITS, MAX_SKILL_FILES } from './defaults.ts';
 import { skillToolModeSchema } from './settings.ts';
 import {
   fileEncodingSchema,
@@ -247,6 +247,18 @@ export const updateWorkspaceRequestSchema = z.object({
 /** What PATCH /api/workspaces/:slug accepts. */
 export type UpdateWorkspaceRequest = z.infer<typeof updateWorkspaceRequestSchema>;
 
+/** What makes an API key. */
+export const createApiKeyRequestSchema = z.object({
+  /** What to call it: the agent or client that will hold it. */
+  name: z
+    .string()
+    .trim()
+    .min(1, 'Give the key a name.')
+    .max(API_KEY_LIMITS.nameLength, `A name has ${API_KEY_LIMITS.nameLength} characters at most.`),
+  /** Left out, it never expires. */
+  expiresInDays: z.number().int().min(1).max(API_KEY_LIMITS.maxExpiresInDays).optional(),
+});
+
 /** Response of GET /api/status. */
 export const serverStatusSchema = z.object({
   version: z.string(),
@@ -254,7 +266,6 @@ export const serverStatusSchema = z.object({
   uptimeSeconds: z.number(),
   skillCount: z.number(),
   workspaceCount: z.number(),
-  authEnabled: z.boolean(),
   /** The port the HTTP server is actually listening on. */
   port: z.number(),
 });

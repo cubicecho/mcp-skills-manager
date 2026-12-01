@@ -13,6 +13,7 @@ import * as api from './api';
 import { POLLING_DEFAULTS } from './defaults';
 import { useIsLive } from './live-updates';
 import { queryKeys } from './query-keys';
+import { forgetSession, startSession } from './session';
 
 /**
  * Says how often a list polls.
@@ -85,7 +86,7 @@ export function useServerStatus() {
 }
 
 /**
- * Reads the token-free settings.
+ * Reads the settings.
  *
  * @returns The settings query.
  */
@@ -556,5 +557,168 @@ export function useDeleteWorkspace() {
       queryClient.invalidateQueries({ queryKey: queryKeys.workspaces });
       queryClient.invalidateQueries({ queryKey: queryKeys.status });
     },
+  });
+}
+
+/**
+ * Reads how to sign in, and how that is set up. Asked signed out, too.
+ *
+ * @returns The query.
+ */
+export function useSignInOptions() {
+  return useQuery({ queryKey: queryKeys.signIn, queryFn: api.getSignInOptions });
+}
+
+/**
+ * Reads who is signed in.
+ *
+ * @returns The query.
+ */
+export function useMe() {
+  return useQuery({ queryKey: queryKeys.me, queryFn: api.getMe });
+}
+
+/**
+ * Keeps a session that was just made, and has everything fetched again in it.
+ *
+ * @param queryClient - The query client holding the cache.
+ * @param token - The session's token.
+ */
+function enter(queryClient: QueryClient, token: string): void {
+  startSession(token);
+  void queryClient.invalidateQueries();
+}
+
+/**
+ * Signs in on the strength of where the app was opened.
+ *
+ * @returns The mutation.
+ */
+export function useSignInLocally() {
+  const queryClient = useQueryClient();
+  return useMutation({ mutationFn: api.signInLocally, onSuccess: (token) => enter(queryClient, token) });
+}
+
+/**
+ * Ends a sign-in through a provider.
+ *
+ * @returns The mutation.
+ */
+export function useVerifySignIn() {
+  const queryClient = useQueryClient();
+  return useMutation({ mutationFn: api.verifySignIn, onSuccess: (token) => enter(queryClient, token) });
+}
+
+/**
+ * Signs out. The browser forgets the session whether or not the server could be told.
+ *
+ * @returns The mutation.
+ */
+export function useSignOut() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: api.signOut,
+    onSettled: () => {
+      forgetSession();
+      queryClient.clear();
+    },
+  });
+}
+
+/**
+ * Lists the person's sessions.
+ *
+ * @returns The query.
+ */
+export function useMySessions() {
+  return useQuery({ queryKey: queryKeys.mySessions, queryFn: api.listMySessions });
+}
+
+/**
+ * Ends one of the person's sessions.
+ *
+ * @returns The mutation.
+ */
+export function useEndSession() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: api.endSession,
+    onSettled: () => queryClient.invalidateQueries({ queryKey: queryKeys.mySessions }),
+  });
+}
+
+/**
+ * Ends every session of the person but this one.
+ *
+ * @returns The mutation.
+ */
+export function useEndOtherSessions() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: api.endOtherSessions,
+    onSettled: () => queryClient.invalidateQueries({ queryKey: queryKeys.mySessions }),
+  });
+}
+
+/**
+ * Lists the API keys.
+ *
+ * @returns The query.
+ */
+export function useApiKeys() {
+  return useQuery({ queryKey: queryKeys.apiKeys, queryFn: api.listApiKeys });
+}
+
+/**
+ * Makes an API key. What it answers holds the key, so it is not kept.
+ *
+ * @returns The mutation.
+ */
+export function useCreateApiKey() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: api.createApiKey,
+    gcTime: 0,
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: queryKeys.apiKeys }),
+  });
+}
+
+/**
+ * Revokes an API key.
+ *
+ * @returns The mutation.
+ */
+export function useRevokeApiKey() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: api.revokeApiKey,
+    onSettled: () => queryClient.invalidateQueries({ queryKey: queryKeys.apiKeys }),
+  });
+}
+
+/**
+ * Pairs with a sign-in provider. The setup URL holds a token, so it is not kept.
+ *
+ * @returns The mutation.
+ */
+export function usePairSso() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: api.pairSso,
+    gcTime: 0,
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: queryKeys.signIn }),
+  });
+}
+
+/**
+ * Forgets a paired provider.
+ *
+ * @returns The mutation.
+ */
+export function useUnpairSso() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: api.unpairSso,
+    onSettled: () => queryClient.invalidateQueries({ queryKey: queryKeys.signIn }),
   });
 }

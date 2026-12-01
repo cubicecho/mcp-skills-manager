@@ -1,8 +1,8 @@
 import { PAGE_DEFAULTS } from '@mcp-skills/shared';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { getSettings, isNotFound, listSkills, listWorkspaces, updateSkill, uploadSkillFile } from './api';
-import { getNeedsAuth, setToken } from './auth';
 import { ApiRequestError } from './graphql-client';
+import { getSessionState, SessionState, startSession } from './session';
 
 const ID = '01980000-0000-7000-8000-000000000000';
 const TOKEN = 'a-very-secret-token';
@@ -36,7 +36,7 @@ const variablesOf = (call: number) => JSON.parse(fetchMock.mock.calls[call]?.[1]
 beforeEach(() => {
   fetchMock.mockReset();
   vi.stubGlobal('fetch', fetchMock);
-  setToken(TOKEN);
+  startSession(TOKEN);
 });
 
 afterEach(() => vi.unstubAllGlobals());
@@ -111,14 +111,14 @@ describe('the API client', () => {
     expect(await getSettings().catch((error) => error)).toMatchObject({ status: 502, message: 'Bad Gateway' });
   });
 
-  it('asks for the token on a 401, and says it only in the header', async () => {
+  it('asks to sign in on a 401, and says the token only in the header', async () => {
     fetchMock.mockImplementation(async () =>
       answer({ errors: [{ message: 'Not authenticated', extensions: { code: 'UNAUTHENTICATED' } }] }, 401),
     );
     const error = await getSettings().catch((failure) => failure);
     expect(error).toBeInstanceOf(ApiRequestError);
     expect(error.status).toBe(401);
-    expect(getNeedsAuth()).toBe(true);
+    expect(getSessionState()).toBe(SessionState.Out);
     const [path, { headers, body }] = fetchMock.mock.calls[0] ?? [];
     expect(headers.Authorization).toBe(`Bearer ${TOKEN}`);
     expect([path, body, error.message, error.detail].join(' ')).not.toContain(TOKEN);

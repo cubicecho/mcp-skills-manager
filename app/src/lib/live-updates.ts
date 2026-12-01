@@ -3,10 +3,10 @@ import { type QueryClient, useQueryClient } from '@tanstack/react-query';
 import { print } from 'graphql';
 import { useEffect, useSyncExternalStore } from 'react';
 import { StateChangedDocument, type StateChangedSubscription } from '@/__generated__/graphql';
-import { useNeedsAuth } from './auth';
 import { LIVE_UPDATE_DEFAULTS, type LiveUpdateSettings } from './defaults';
 import { authorizedFetch, GRAPHQL_PATH, type GraphQLAnswer, refusalError, toRequestError } from './graphql-client';
 import { queryKeys } from './query-keys';
+import { SessionState, useSessionState } from './session';
 
 /** Which parts of the server's state changed. */
 export type StateChange = StateChangedSubscription['stateChanged'];
@@ -174,7 +174,7 @@ export function followChanges(handlers: ChangeHandlers, overrides: Partial<LiveU
     handlers.onOpen();
   };
   const follow = async (): Promise<void> => {
-    // However it ended, it is lost: a server that stops ends it without an error. A 401 has raised the needs-auth flag.
+    // However it ended, it is lost: a server that stops ends it without an error. A 401 has asked to sign in.
     await readStream({ ...handlers, onOpen }, stopped.signal, silenceMs).catch(() => {});
     if (stopped.signal.aborted) {
       return;
@@ -214,8 +214,8 @@ export function refreshChanged(queryClient: QueryClient, change: StateChange): v
 }
 
 /**
- * Keeps what is on screen in step with the server: follows its changes while the page is in view and the server has
- * not asked for a token.
+ * Keeps what is on screen in step with the server: follows its changes while the page is in view and someone is signed
+ * in.
  *
  * @remarks
  * A page in the background lets go of its stream. A browser opens only six connections to one server, so a few tabs
@@ -223,10 +223,10 @@ export function refreshChanged(queryClient: QueryClient, change: StateChange): v
  */
 export function useLiveUpdates(): void {
   const queryClient = useQueryClient();
-  const needsAuth = useNeedsAuth();
+  const isSignedIn = useSessionState() === SessionState.In;
 
   useEffect(() => {
-    if (needsAuth) {
+    if (isSignedIn === false) {
       return;
     }
     let stop: (() => void) | undefined;
@@ -252,5 +252,5 @@ export function useLiveUpdates(): void {
       document.removeEventListener('visibilitychange', onVisibility);
       pause();
     };
-  }, [queryClient, needsAuth]);
+  }, [queryClient, isSignedIn]);
 }

@@ -43,6 +43,11 @@ describe('requiresSsl', () => {
     expect(requiresSsl('postgres://u:p@db.example.com/router?a=1&sslmode=require')).toBe(false);
   });
 
+  it('takes no name that starts like a private address for one', () => {
+    expect(requiresSsl('postgres://u:p@fd-database.example.com/router')).toBe(true);
+    expect(requiresSsl('postgres://u:p@fe80.example.com/router')).toBe(true);
+  });
+
   it('reads the host, not a lookalike in the credentials', () => {
     expect(requiresSsl('postgres://localhost:pw@db.example.com/router')).toBe(true);
   });

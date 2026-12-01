@@ -16,6 +16,8 @@ import {
 } from '@mcp-skills/shared';
 import { z } from 'zod';
 import {
+  ApiKeysDocument,
+  CreateApiKeyDocument,
   CreateSkillDocument,
   CreateSkillFolderDocument,
   type CreateSkillInput,
@@ -24,14 +26,23 @@ import {
   DeleteSkillDocument,
   DeleteSkillPathDocument,
   DeleteWorkspaceDocument,
+  EndOtherSessionsDocument,
+  EndSessionDocument,
   ImportGitSkillDocument,
   LinkSkillSourceDocument,
+  MeDocument,
   MoveSkillPathDocument,
+  MySessionsDocument,
+  PairSsoDocument,
   ReloadDocument,
   RestoreSkillVersionDocument,
+  RevokeApiKeyDocument,
   ServerStatusDocument,
   type SettingFieldsFragment,
   SettingsDocument,
+  SignInLocallyDocument,
+  SignInOptionsDocument,
+  SignOutDocument,
   SkillByIdDocument,
   SkillByNameDocument,
   type SkillDetailFieldsFragment,
@@ -42,18 +53,21 @@ import {
   SkillVersionsDocument,
   SyncSkillDocument,
   UnlinkSkillSourceDocument,
+  UnpairSsoDocument,
   UpdateSettingsDocument,
   type UpdateSettingsInput,
   UpdateSkillDocument,
   type UpdateSkillInput,
   UpdateWorkspaceDocument,
   type UpdateWorkspaceInput,
+  VerifySignInDocument,
   WorkspaceSkillsDocument,
   WorkspacesDocument,
   WriteSkillFileDocument,
   type WriteSkillFileInput,
 } from '@/__generated__/graphql';
 import { ApiRequestError, authorizedFetch, execute, toRequestError } from './graphql-client';
+import { acceptSession } from './session';
 
 export { ApiRequestError } from './graphql-client';
 
@@ -179,10 +193,12 @@ function found(row: SkillDetailFieldsFragment | null, message: string): SkillDet
 /**
  * Reads how the server stands.
  *
- * @returns Version, uptime, counts and auth state.
+ * @returns Version, uptime, counts and port.
  */
 export async function getStatus() {
-  return (await execute(ServerStatusDocument, {})).serverStatus;
+  const { serverStatus } = await execute(ServerStatusDocument, {});
+  acceptSession();
+  return serverStatus;
 }
 
 /**
@@ -196,7 +212,7 @@ function toSettings({ skillToolMode, ...settings }: SettingFieldsFragment) {
 }
 
 /**
- * Reads the settings. The bearer token is not among them.
+ * Reads the settings.
  *
  * @returns The settings.
  */
@@ -512,6 +528,139 @@ export async function deleteWorkspace({ id, version }: WorkspaceBase): Promise<s
  */
 export async function reloadConfig() {
   return (await execute(ReloadDocument, {})).reload;
+}
+
+/**
+ * Reads how to sign in, and how that is set up. Answered signed out.
+ *
+ * @returns The ways in, and the providers with whether the caller may change them.
+ */
+export async function getSignInOptions() {
+  const { authConfig, ssoSetup } = await execute(SignInOptionsDocument, {});
+  return { ...authConfig, setup: ssoSetup };
+}
+
+/** How to sign in. */
+export type SignInOptions = Awaited<ReturnType<typeof getSignInOptions>>;
+
+/**
+ * Signs in on the strength of where the app was opened.
+ *
+ * @returns The session's token.
+ */
+export async function signInLocally(): Promise<string> {
+  return (await execute(SignInLocallyDocument, {})).signInLocally.token;
+}
+
+/**
+ * Ends a sign-in through a provider.
+ *
+ * @param token - The one-time token the browser came back with.
+ * @returns The session's token.
+ */
+export async function verifySignIn(token: string): Promise<string> {
+  return (await execute(VerifySignInDocument, { token })).verifySignIn.token;
+}
+
+/**
+ * Ends the session at the server.
+ *
+ * @returns True.
+ */
+export async function signOut(): Promise<boolean> {
+  return (await execute(SignOutDocument, {})).signOut;
+}
+
+/**
+ * Reads who is signed in.
+ *
+ * @returns The person.
+ */
+export async function getMe() {
+  return (await execute(MeDocument, {})).me;
+}
+
+/**
+ * Lists the person's sessions.
+ *
+ * @returns The sessions, newest first.
+ */
+export async function listMySessions() {
+  return (await execute(MySessionsDocument, {})).mySessions;
+}
+
+/**
+ * Ends one of the person's sessions.
+ *
+ * @param id - The session.
+ * @returns Its id.
+ */
+export async function endSession(id: string): Promise<string> {
+  return (await execute(EndSessionDocument, { id })).endSession;
+}
+
+/**
+ * Ends every session of the person but this one.
+ *
+ * @returns True.
+ */
+export async function endOtherSessions(): Promise<boolean> {
+  return (await execute(EndOtherSessionsDocument, {})).endOtherSessions;
+}
+
+/**
+ * Lists the API keys.
+ *
+ * @returns The keys, newest first, and never the keys themselves.
+ */
+export async function listApiKeys() {
+  return (await execute(ApiKeysDocument, {})).apiKeys;
+}
+
+/** An API key, as it is listed. */
+export type ApiKey = Awaited<ReturnType<typeof listApiKeys>>[number];
+
+/**
+ * Makes an API key.
+ *
+ * @param request - Its name, and in how many days it expires; never, when left out.
+ * @returns The key, this once, and how it is listed.
+ */
+export async function createApiKey(request: { name: string; expiresInDays?: number }) {
+  return (await execute(CreateApiKeyDocument, request)).createApiKey;
+}
+
+/** A key that was just made. */
+export type CreatedApiKey = Awaited<ReturnType<typeof createApiKey>>;
+
+/**
+ * Revokes an API key.
+ *
+ * @param id - The key.
+ * @returns Its id.
+ */
+export async function revokeApiKey(id: string): Promise<string> {
+  return (await execute(RevokeApiKeyDocument, { id })).revokeApiKey;
+}
+
+/**
+ * Pairs with a sign-in provider.
+ *
+ * @param setupUrl - The setup URL it gave.
+ * @returns How sign-in is set up now.
+ */
+export async function pairSso(setupUrl: string) {
+  return (await execute(PairSsoDocument, { setupUrl })).pairSso;
+}
+
+/**
+ * Forgets a paired provider.
+ *
+ * @param id - The provider.
+ * @returns How sign-in is set up now.
+ */
+export async function unpairSso(id: string) {
+  return (await execute(UnpairSsoDocument, { id })).unpairSso;
 }
 
 /** What an upload's answer is read for. */
