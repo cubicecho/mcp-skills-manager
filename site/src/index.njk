@@ -39,7 +39,7 @@ title: false
     <h2>See it</h2>
     <p class="section-lede">
       A React web UI for authoring skills and grouping them into workspaces — a live split-pane markdown editor,
-      full CRUD, and a file manager for directory-format skills. Shown here in dark mode.
+      version history, and a file manager for directory-format skills. Shown here in dark mode.
     </p>
 
     <figure class="shot shot-wide">
@@ -103,7 +103,7 @@ title: false
         <h3>Skills as resources</h3>
         <p>The same content is served as an MCP resource at <code>skill://&lt;name&gt;</code>, for clients that
           browse and attach resources rather than call tools — with templates, argument completion, pagination,
-          and live-update subscriptions when skills change on disk.</p>
+          and live-update subscriptions when skills change.</p>
       </div>
       <div class="feature">
         <div class="feature-icon">🧩</div>
@@ -114,7 +114,7 @@ title: false
       <div class="feature">
         <div class="feature-icon">📝</div>
         <h3>Web editor</h3>
-        <p>A React web UI with a live split-pane markdown editor, full skill CRUD, and a file/folder manager for
+        <p>A React web UI with a live split-pane markdown editor, and a file/folder manager for
           directory-format skills — create, rename, upload, and export as a <code>.zip</code>.</p>
       </div>
       <div class="feature">
@@ -127,13 +127,26 @@ title: false
         <div class="feature-icon">🔌</div>
         <h3>HTTP &amp; stdio</h3>
         <p>Serve over streamable HTTP for networked clients, or over stdio for local ones with the
-          <code>mcp-skills-stdio</code> binary — optionally scoped to a single workspace.</p>
+          <code>mcp-skills</code> command — optionally scoped to a single workspace.</p>
       </div>
       <div class="feature">
         <div class="feature-icon">🗃️</div>
-        <h3>Flat-file config</h3>
-        <p>Skills and workspaces are plain files on disk under <code>DATA_DIR</code> — hand-editable, watched, and
-          hot-reloaded. The web UI and the filesystem are two views of the same source of truth.</p>
+        <h3>In a database</h3>
+        <p>The server keeps skills, their files and workspaces in <strong>Postgres</strong>. The
+          <code>mcp-skills</code> command keeps them in a local database of its own, with nothing to install. An older
+          version's files are imported on the first start.</p>
+      </div>
+      <div class="feature">
+        <div class="feature-icon">🕓</div>
+        <h3>Version history</h3>
+        <p>Every save keeps the version before it, to compare and restore. An edit based on a version someone has since
+          changed is refused, and you choose between the two.</p>
+      </div>
+      <div class="feature">
+        <div class="feature-icon">📦</div>
+        <h3>Export and import</h3>
+        <p><code>export</code> writes every skill to ordinary <code>SKILL.md</code> folders, for a backup or a git repo,
+          and <code>import</code> loads such a folder.</p>
       </div>
       <div class="feature">
         <div class="feature-icon">🔐</div>
@@ -160,8 +173,8 @@ title: false
       </div>
       <div class="flow-arrow">→</div>
       <div class="flow-node flow-servers">
-        <strong>Skill files</strong>
-        <span>markdown on disk under <code>DATA_DIR/skills</code></span>
+        <strong>Skills</strong>
+        <span>in Postgres, with their files and versions</span>
       </div>
     </div>
     <p class="flow-caption">
@@ -177,7 +190,7 @@ title: false
     <h2>Quickstart</h2>
 
     <h3>Docker Compose <span class="pill">recommended</span></h3>
-    <p>Brings up the server and its Postgres:</p>
+    <p>Brings up the server and its Postgres 18:</p>
     <pre class="code"><code>git clone https://github.com/cubicecho/mcp-skills-manager &amp;&amp; cd mcp-skills-manager
 echo "BETTER_AUTH_SECRET=$(openssl rand -hex 32)" &gt;&gt; .env   <span class="cmt"># once; keep it</span>
 docker compose up -d</code></pre>
@@ -187,12 +200,12 @@ docker compose up -d</code></pre>
       <a href="{{ site.dockerHub }}">Docker Hub (<code>{{ site.dockerImage }}</code>)</a> and GHCR
       (<code>{{ site.ghcrImage }}</code>), tagged <code>latest</code> and the semver version.</p>
 
-    <h3>Bare Node <span class="pill">Node ≥ 22.18</span></h3>
+    <h3>Bare Node <span class="pill">Node ≥ 26</span></h3>
     <pre class="code"><code>npm install
 npm run build    <span class="cmt"># shared → server → app</span>
 npm start        <span class="cmt"># needs DATABASE_URL (Postgres 18+) and BETTER_AUTH_SECRET</span></code></pre>
     <p>Listens on port 3000 (override with <code>PORT</code>) and serves the built web UI alongside the MCP and
-      management endpoints. For development, <code>npm run dev</code> runs the server on <code>:3001</code> and the
+      GraphQL endpoints. For development, <code>npm run dev</code> runs the server on <code>:3001</code> and the
       Vite UI on <code>:3000</code>, on a database of its own, and opening it on your computer signs you in.</p>
   </div>
 </section>
@@ -208,12 +221,13 @@ npm start        <span class="cmt"># needs DATABASE_URL (Postgres 18+) and BETTE
     <pre class="code"><code>claude mcp add --transport http backend http://localhost:3000/mcp/w/backend \
   --header "Authorization: Bearer &lt;API key&gt;"</code></pre>
 
-    <p>Or run it locally over <strong>stdio</strong> with the packaged binary:</p>
+    <p>Or run it locally over <strong>stdio</strong>, with no server, key or sign-in to set up (Node ≥ 26, from a
+      checkout: <code>npm install &amp;&amp; npm run build &amp;&amp; npm install -g .</code>):</p>
     <pre class="code"><code>{
   "mcpServers": {
     "skills": {
-      "command": "mcp-skills-stdio",
-      "args": ["--data-dir", "/path/to/data", "--workspace", "backend"]
+      "command": "mcp-skills",
+      "args": ["--workspace", "backend"]
     }
   }
 }</code></pre>
@@ -223,7 +237,7 @@ npm start        <span class="cmt"># needs DATABASE_URL (Postgres 18+) and BETTE
 <section class="section cta-final">
   <div class="wrap">
     <h2>Write skills once. Serve them everywhere.</h2>
-    <p>Read the full configuration and API reference, or grab the source.</p>
+    <p>Read the configuration and API reference, or grab the source.</p>
     <div class="cta-row">
       <a class="btn btn-primary" href="{{ '/docs/' | url }}">Read the docs</a>
       <a class="btn btn-ghost" href="{{ site.repo }}">GitHub ↗</a>

@@ -31,12 +31,13 @@ permalink: /get-started/
     <!-- Step 1 -->
     <div class="step" id="install">
       <div class="step-head"><span class="step-num">1</span><h2>Install and run</h2></div>
-      <p>The quickest path is Docker Compose, which brings up the server and its Postgres:</p>
+      <p>The quickest path is Docker Compose, which brings up the server and its Postgres 18:</p>
       <pre class="code"><code>git clone https://github.com/cubicecho/mcp-skills-manager &amp;&amp; cd mcp-skills-manager
 echo "BETTER_AUTH_SECRET=$(openssl rand -hex 32)" &gt;&gt; .env   <span class="cmt"># once; keep it</span>
 docker compose up -d</code></pre>
       <p class="callout"><strong>On first run</strong> the server seeds a starter <code>getting-started</code> skill, so
-        there's something to see right away.</p>
+        there's something to see right away. Coming from 4.x, see
+        <a href="{{ site.repo }}/blob/main/README.md#upgrading">Upgrading</a>: it imports your skills.</p>
     </div>
 
     <!-- Step 2 -->
@@ -89,7 +90,7 @@ docker compose up -d</code></pre>
           <img class="zoomable" src="{{ '/assets/screenshots/skill-editor.png' | url }}"
             alt="Split-pane markdown editor showing source and rendered preview side by side" />
         </div>
-        <figcaption>The split-pane editor. Everything you write is a flat markdown file on disk — edit it here or in your own tools.</figcaption>
+        <figcaption>The split-pane editor. Every save keeps the version before it, to compare and restore from <strong>Version history</strong>.</figcaption>
       </figure>
     </div>
 
@@ -106,7 +107,7 @@ docker compose up -d</code></pre>
           <img class="zoomable" src="{{ '/assets/screenshots/new-workspace-dialog.png' | url }}"
             alt="The New workspace dialog with name, description, and a checklist of skills to include" />
         </div>
-        <figcaption>Name the workspace and tick the skills it should serve. The slug becomes its URL and filename.</figcaption>
+        <figcaption>Name the workspace and tick the skills it should serve. The slug becomes its URL.</figcaption>
       </figure>
       <figure class="shot">
         <div class="browser">
@@ -130,13 +131,13 @@ claude mcp add --transport http skills http://localhost:3000/mcp \
 <span class="cmt"># just one workspace</span>
 claude mcp add --transport http backend http://localhost:3000/mcp/w/backend \
   --header "Authorization: Bearer &lt;API key&gt;"</code></pre>
-      <p>Or run it locally over <strong>stdio</strong> with the packaged binary — scope it to a workspace with
+      <p>Or run it locally over <strong>stdio</strong> with the <code>mcp-skills</code> command, which needs no server or key — scope it to a workspace with
         <code>--workspace</code>:</p>
       <pre class="code"><code>{
   "mcpServers": {
     "skills": {
-      "command": "mcp-skills-stdio",
-      "args": ["--data-dir", "/path/to/data", "--workspace", "backend"]
+      "command": "mcp-skills",
+      "args": ["--workspace", "backend"]
     }
   }
 }</code></pre>
@@ -151,21 +152,21 @@ claude mcp add --transport http backend http://localhost:3000/mcp/w/backend \
       <p>The <strong>Settings</strong> page shows server status and the main switches: <strong>MCP tool exposure</strong>
         (one tool per skill, or a single <code>load_skill</code> loader), <strong>agent authoring</strong> (let agents
         create and refine skills over MCP), and <strong>HTTP live updates</strong> (push resource-change notifications
-        over SSE). Everything here is also editable directly in <code>settings.json</code>.</p>
+        over SSE). API keys, your sessions and how people sign in are here too.</p>
       <figure class="shot">
         <div class="browser">
           <div class="browser-bar"><span></span><span></span><span></span><em>localhost:3000/settings</em></div>
           <img class="zoomable" src="{{ '/assets/screenshots/settings.png' | url }}"
             alt="The Settings page showing status, MCP tool exposure, and agent authoring toggles" />
         </div>
-        <figcaption>Status plus the exposure, authoring, and live-update toggles — the same values that live in <code>settings.json</code>.</figcaption>
+        <figcaption>Status plus the exposure, authoring, and live-update toggles.</figcaption>
       </figure>
     </div>
 
     <div class="step" style="text-align: center;">
       <h2 style="margin: 0 0 10px;">That's it — you're serving skills.</h2>
       <p style="margin: 0 auto 22px; max-width: 60ch;">Add more skills, split them across workspaces, and let agents
-        author their own. For the full reference — frontmatter, the REST API, resources, and security notes — read the docs.</p>
+        author their own. For the full reference — frontmatter, the API, resources, and security notes — read the docs.</p>
       <div class="cta-row" style="justify-content: center;">
         <a class="btn btn-primary" href="{{ '/docs/' | url }}">Read the docs</a>
         <a class="btn btn-ghost" href="{{ site.repo }}">GitHub ↗</a>
