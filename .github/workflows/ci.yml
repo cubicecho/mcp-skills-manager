@@ -4,8 +4,7 @@ on:
   push:
     branches: [main]
   pull_request:
-    # feat/graphql-db collects the move to the standard backend (#36) until it is released.
-    branches: [main, feat/graphql-db]
+    branches: [main]
 
 jobs:
   test:

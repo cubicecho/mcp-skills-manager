@@ -32,8 +32,10 @@ jobs:
         with:
           # @semantic-release/git is not a bundled plugin; install it so it can
           # commit the version-bumped package.json/lockfile back to main.
+          # The preset makes a `!` in a commit's subject a major release; the default reads only a BREAKING CHANGE footer.
           extra_plugins: |
             @semantic-release/git@10
+            conventional-changelog-conventionalcommits@9
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
