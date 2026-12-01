@@ -290,9 +290,16 @@ export const subscribeToChanges: GraphQLFieldResolver<unknown, Context & { reque
   if (identity === null) {
     throw signInFirst(ctx);
   }
-  const revoked = new AbortController();
-  const changes = watchChanges(store, AbortSignal.any([revoked.signal, ...(request ? [request.signal] : [])]));
-  const unfollow = watch.follow(identity.credential, () => revoked.abort());
-  request?.signal.addEventListener('abort', unfollow, { once: true });
-  return changes;
+  // One of our own: the request's is not always the platform's kind, which `AbortSignal.any` insists on.
+  const ended = new AbortController();
+  const unfollow = watch.follow(identity.credential, () => ended.abort());
+  const leave = (): void => {
+    unfollow();
+    ended.abort();
+  };
+  if (request?.signal.aborted) {
+    leave();
+  }
+  request?.signal.addEventListener('abort', leave, { once: true });
+  return watchChanges(store, ended.signal);
 };
