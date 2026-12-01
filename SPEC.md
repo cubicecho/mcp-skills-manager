@@ -1,22 +1,32 @@
 # SPEC — Skill-management roadmap
 
-Deferred enhancements from the skill-management review. The items already
-shipped on `feat/skill-management-enhancements` are checked off; the rest are
-scoped todos for future work. Effort tags: `(S)` small, `(M)` medium, `(L)`
+Enhancements from the skill-management review. The ones that shipped are checked
+off; the rest are scoped todos for future work. Effort tags: `(S)` small, `(M)` medium, `(L)`
 large. ⭐ marks the highest-leverage picks.
 
 ## Shipped
 
+- [x] **E1 · The standard backend** (#36) — skills, their files and versions,
+      workspaces, settings and usage in a database: Postgres 18 for the server,
+      PGlite for the `mcp-skills` command. The first start imports what an older
+      version kept as files. GraphQL in place of the REST API, with plain HTTP
+      left for files. People sign in through OpenID Connect and agents send API
+      keys, in place of one bearer token. `export` and `import` move skills to
+      and from ordinary `SKILL.md` folders. Not done: an automatic one-way export
+      to a folder, and a search in the database (#42).
+- [x] **B3 · Version history + diff + revert** — every save keeps the version
+      before it (100 per skill); the web UI compares one with the present and
+      restores it as a new version. An edit based on a version since changed is
+      refused, and the UI shows both sides to keep one.
 - [x] **B0 · Surface the `authoringEnabled` toggle in Settings** — control the
-      global agent-authoring flag from the UI instead of hand-editing
-      `settings.json`.
+      global agent-authoring flag from the UI.
 - [x] **A1 · Search, filter, and sort the skill list** — free-text search plus
       scope/format/tag filters and name/updated/most-used sorting.
 - [x] **A2 · Tags / categories** — normalized `tags` frontmatter, round-tripped
-      through the schema, REST API, MCP catalogue, and the editor; drives the
+      through the schema, API, MCP catalogue, and the editor; drives the
       list filter.
 - [x] **B1 · Usage analytics** ⭐ — per-skill load count + last-used timestamp,
-      persisted to `DATA_DIR/usage.json` (outside the watched dirs), surfaced as
+      kept in the database, surfaced as
       list columns and a "most used" sort.
 - [x] **B6 · `search_skills` MCP tool** — full-text search over skill name,
       description, tags, and body (plus a tag filter) for agents, returning the
@@ -29,7 +39,7 @@ large. ⭐ marks the highest-leverage picks.
 - [x] **C2 · Live resource updates over stdio (Tier 2)** — the long-lived stdio
       server advertises `resources.listChanged` + `subscribe` and pushes
       `notifications/resources/list_changed` (and `resources/updated` for
-      subscribed URIs) when the store reloads after an on-disk edit. Wired via
+      subscribed URIs) when a skill changes. Wired via
       the `ConfigStore` `change` event. The HTTP route omits it by default (a
       stateless server can't push); C3 below extends the same push to HTTP behind
       an opt-in stateful mode.
@@ -62,10 +72,6 @@ large. ⭐ marks the highest-leverage picks.
       author into `draft: true` (served only to the author's endpoint, or not at
       all) and a human approves/publishes in the UI. Human-in-the-loop
       governance — the safe way to leave `authoringEnabled` on.
-- [ ] **B3 · Version history + diff + revert** *(L)* — Snapshot on every write
-      (`.history/` or git-backed), with a diff view and one-click revert. Audit
-      exactly what an agent changed and undo bad self-edits. Highest effort,
-      strongest trust story.
 - [ ] **B4 · Authoring guardrails** *(M)* — Per-workspace authoring toggle (today
       it's global-only), "protected" skills agents can't edit/delete, and an
       audit log of who-created/edited-what. (Subsumes the earlier "B7 · workspace

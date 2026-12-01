@@ -32,7 +32,7 @@ changes too (`workspaces.version`): an edit or delete with a `baseVersion` that 
 
 **Export and import** (`server/src/transfer/`) go through a `SkillVault`: the store itself, or a running server's
 transfer routes (`/local/skills` with the bridge token for the bin, `/api/transfer` with a key it makes for itself for
-`skills.js`). `config/skill-dir.ts` reads and writes skills as files for them, for git, and for the first-start import.
+`skills.js`), which read a skill by id and load one by the name it has in the bundle. `config/skill-dir.ts` reads and writes skills as files for them, for git, and for the first-start import.
 
 A directory skill's **prompts** — each `prompts/<name>.md` — are served as MCP
 prompts (`prompts/list`, `prompts/get`) on every endpoint that serves the skill,
@@ -50,7 +50,7 @@ only left out of the loaded skill's "Bundled supporting files" footer.
 endpoint also exposes authoring tools (`create_skill`, `update_skill`,
 `edit_skill`, `rename_skill`, `delete_skill`, `write_skill_file`, `read_skill_file`,
 `create_skill_folder`, `move_skill_file`, `delete_skill_file`, `sync_skill`) that delegate to
-the same `ConfigStore` mutators as the REST API. They live in
+the same `ConfigStore` mutators as the operator's actions. They live in
 `server/src/gateway/authoring-tools.ts` and are gated on the
 `settings.authoringEnabled` flag (default true), less any tool named in
 `settings.disabledAuthoringTools`; the names are `authoringToolNameSchema` in
@@ -81,10 +81,10 @@ argument to override either default (e.g. promote a workspace skill to global).
 New skills default to the `dir` layout so ref files can be attached.
 
 A skill can be marked **read-only** (frontmatter `readonly: true` → `Skill.readOnly`,
-toggled from the web UI via `PATCH /api/skills/:name`). Every mutating authoring
+toggled from the web UI through `updateSkill`). Every mutating authoring
 tool then refuses it (`requireWritable` in `authoring-tools.ts`), covering the
 skill and its whole folder. The check lives in the MCP layer only — the
-`ConfigStore` mutators and REST API stay unrestricted so a human can still edit —
+`ConfigStore` mutators and the operator's actions stay unrestricted so a human can still edit —
 and no authoring tool can set or clear the flag.
 
 A skill can be **linked to a folder in a git repo** (`skill_sources`; frontmatter `source` in an export → `Skill.source`; schemas in
@@ -93,14 +93,14 @@ A skill can be **linked to a folder in a git repo** (`skill_sources`; frontmatte
 git CLI (`server/src/sources/git-fetch.ts`, no shell, injected as the store's
 `fetchSource` option so tests use a fake) into a temp dir (`SkillSync` in
 `server/src/sources/skill-sync.ts`), and the store swaps it in for the skill's content. Sync is manual
-(`POST /api/skills/:name/sync`, or the `sync_skill` authoring tool, which
+(the `syncSkill` mutation, or the `sync_skill` authoring tool, which
 `requireSyncable` limits to served, linked, not-read-only skills — agents can
 sync but never link, relink or unlink); it forces the local `name` and carries
 `global`/`readonly` over, so identity and workspace membership survive. A linked
-skill's content is **locked**: the REST content routes answer 409
-(`requireUnlinked` in `router.ts`) and every mutating authoring tool refuses it
+skill's content is **locked**: the operator's content actions answer 409
+(`requireUnlinked` in `api/actions.ts`) and every mutating authoring tool refuses it
 (`requireWritable`), while `global`, `readOnly`, rename and delete stay allowed
-over REST. Repo URLs are https/SSH only with no embedded credentials — the URL
+to the operator. Repo URLs are https/SSH only with no embedded credentials — the URL
 is written into an exported SKILL.md and served to agents.
 
 The server is **discoverable**: `server/src/discovery/endpoints.ts` builds an MCP
@@ -115,7 +115,7 @@ announcement (`_mcp._tcp`) is opt-in: `settings.lanAdvertise`, default false.
 and it closes first on shutdown so the goodbye goes out.
 
 Monorepo (npm workspaces): `shared/` (zod schemas + types — the contract),
-`server/` (Express 5 + MCP TS SDK), `app/` (React + Vite + shadcn/ui).
+`server/` (Express 5 + graphql-yoga + MCP TS SDK), `app/` (React + Vite + shadcn/ui).
 
 ## Commands
 
@@ -188,12 +188,16 @@ as the local admin (`signInLocally`) and leave `/mcp` open.
 
 ## Key Conventions
 
-**One set of rules for the operator's writes.** `server/src/api/actions.ts` parses and checks every one; the REST routes
-and the GraphQL mutations only call it. Agents' tools have their own, narrower, guards. All of them write through
+**One set of rules for the operator's writes.** `server/src/api/actions.ts` parses and checks every one; the GraphQL
+mutations and the routes for files (`api/file-routes.ts`) only call it. Agents' tools have their own, narrower, guards. All of them write through
 `ConfigStore`, whose methods take a skill's name or `{ id }`. Never enable a generated GraphQL write: it would go around
 the store, and with it versions, guards, the copy in memory and live updates.
 
-**The `shared/` package is the contract.** Config-file shapes and REST DTOs are
+**HTTP is for files.** Uploads, downloads, the `.zip` export and the transfer routes are on `/api`, each behind
+`requireCaller`, and name a skill by **id**; a name only says what an upload or an import makes. Everything else is a
+GraphQL field. An unknown path under any backend prefix is a JSON 404 (`BACKEND_PATHS` in the app), never the web UI.
+
+**The `shared/` package is the contract.** Config-file shapes and request bodies are
 zod schemas in `shared/src/`. The server validates with them at every boundary
 (config load, request bodies); the app imports the inferred types via
 `@mcp-skills/shared`. Never duplicate these shapes — extend the schema and let
@@ -206,7 +210,7 @@ export type Skill = z.infer<typeof skillSchema>;
 
 **Validate at boundaries, trust inside:**
 ```typescript
-const input = createSkillRequestSchema.parse(req.body); // throws → 400 via error middleware
+const input = createSkillRequestSchema.parse(request); // throws → BAD_USER_INPUT, or 400 via error middleware
 ```
 
 **Database writes go through `ConfigStore`,** in the order they were made (`enqueue`), and it keeps the copy everyone
@@ -231,7 +235,7 @@ components. Invalidate the relevant query keys after every mutation.
 
 **The app's operations** are in `app/src/lib/operations.graphql`; codegen types them, and `api.ts` shapes what they
 answer (`SkillSummary` and the rest are inferred from those functions, never written out). Uploads and the `.zip` export
-have no GraphQL field and stay on `/api`. Every edit of a skill names it by id and sends the version it was based on.
+have no GraphQL field and go to `/api/skills`. Every edit of a skill names it by id and sends the version it was based on.
 Lists are read page by page (`readAll`), since the server cuts every list; `server/src/graphql/app-operations.test.ts`
 holds each operation to the server's limits at the page sizes in `shared/src/defaults.ts`.
 

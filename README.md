@@ -162,6 +162,10 @@ The same bin runs the other modes:
 | `mcp-skills daemon start` | the same server in the background, on 127.0.0.1 and a free port |
 | `mcp-skills daemon status` | whether it runs, its version, pid and address |
 | `mcp-skills daemon stop` | stops it |
+| `mcp-skills export <dir>`, `mcp-skills import <dir>` | [skills to and from files](#export-and-import) |
+| `mcp-skills --help` | all of this |
+
+It is not published to npm. Install it from a checkout: `npm install && npm run build && npm install -g .`
 
 The daemon keeps its lock, state file and log in `$XDG_STATE_HOME/mcp-skills-manager/<hash of the data dir>/`
 (`~/.local/state/...` by default), never in the data dir. Its state file is owner-only and carries the
@@ -171,7 +175,7 @@ credential the bridges send, made anew at each start. A session of a newer versi
 ## Skills
 
 Skills are kept in the database, with their supporting files and their earlier
-versions. They are written in the web UI, over the REST API, by agents over MCP,
+versions. They are written in the web UI, over the API, by agents over MCP,
 or synced from git; nothing reads them from disk. As files — uploaded, exported,
 imported, or in a git repo — a skill is one of two shapes:
 
@@ -197,7 +201,7 @@ The frontmatter `name` must be a slug: lowercase letters, digits, `.`, `_`, `-`
 (max 64 chars). `description` is surfaced as the MCP tool/resource description.
 An optional `tags` key (a comma-separated string or a YAML list) organises
 skills and feeds the `search_skills` filter. `readonly: true` stops agents from
-modifying the skill over MCP (the web UI and REST API can still edit it).
+modifying the skill over MCP (people and scripts still can).
 Unknown frontmatter keys are preserved across round-trips, in their order; YAML
 comments and quoting are not. A supporting file keeps whether it is executable
 through import, export, git and `.zip`s. A skill whose own document is executable
@@ -211,7 +215,7 @@ Each save of a skill's content keeps the version before it, up to 100 of them.
 and restores it, as a new version. The name, `global`, `readonly` and the git
 link belong to the skill, not to a version. Deleting a skill deletes its history.
 
-An edit can say which version it was based on (`baseVersion` over REST,
+An edit can say which version it was based on (`baseVersion` over GraphQL and HTTP,
 `base_version` on the `update_skill` and `write_skill_file` MCP tools;
 `list_skills` and every write answer the current one). It is refused, with a 409
 and `code: "stale_edit"`, when the field or file it changes has changed since.
@@ -220,9 +224,9 @@ restore and a new git link take it too, as each replaces the whole content, and
 so does an upload that replaces a skill.
 
 A name can be another skill's by then: yours deleted or renamed, and a new one
-made. So the API also takes the skill's id (`skillId`), and every MCP tool that
-addresses a skill an optional `skill_id`, answered wherever the version is. The
-change is refused when the skill of that name has another id. A write with
+made. So the API addresses a skill by its id alone, and every MCP tool that
+addresses one takes an optional `skill_id`, answered wherever the version is: the
+call is refused when the skill of that name has another id. A write with
 `mustBeNew` is refused when there is already something at the path.
 
 ### Export and import
@@ -313,13 +317,13 @@ source:
 ---
 ```
 
-- **Sync is manual.** *Sync now* (or `POST /api/skills/:name/sync`) replaces the
+- **Sync is manual.** *Sync now* (or the `syncSkill` mutation) replaces the
   skill's whole content with the repo's copy; files removed upstream are removed
   here, and what it held stays in the version history. Nothing syncs on a timer. Agents can sync too, with the `sync_skill`
   MCP tool: it only pulls from the source a human linked, and refuses a skill
   marked read-only. Add `sync_skill` to `disabledAuthoringTools` to turn it off.
 - **Linked skills are locked.** Their content cannot be edited in the web UI,
-  over the REST API or by agents over MCP. **Unlink** keeps the current content
+  over the API or by agents over MCP. **Unlink** keeps the current content
   and makes the skill a normal, editable one again.
 - **Local settings survive a sync:** the skill's id here (even when the repo's
   `SKILL.md` names it differently), `global`, `readonly` and workspace
@@ -332,7 +336,7 @@ source:
   the server: an SSH key the server's user can read, or a git credential helper
   for https. git never prompts — a repo it cannot read fails the sync with git's
   own error. With Docker, mount a key and `known_hosts` (e.g.
-  `-v ~/.ssh:/root/.ssh:ro`).
+  `-v ~/.ssh:/home/node/.ssh:ro`, readable by uid 1000).
 - **`git` must be on the server's `PATH`.** The Docker image ships it.
 
 ## Workspaces
@@ -401,11 +405,11 @@ Run one server process per database where a provider is on a private network: an
 trust a provider paired later.
 
 **Agents, MCP clients and scripts** send an API key, made under **Settings → API keys** and shown once; only its hash is
-kept. A key reads and changes skills and workspaces over `/mcp`, `/graphql` and `/api`. It cannot touch settings, keys,
-sessions or sign-in. Revoking one cuts off whatever uses it at once, open streams included.
+kept. A key reads and changes skills and workspaces over `/mcp`, `/graphql` and the [routes for files](#files). It cannot
+change the settings, or reach keys, sessions or sign-in. Revoking one cuts off whatever uses it at once, open streams included.
 
 On a **trusted network**, `SECURE_LOCAL_NET=true` signs whoever opens the web UI in as a local admin and leaves `/mcp`
-open. `/api` and `/graphql` still take a key or a session. The first person to sign in through a provider is the admin
+open. `/graphql` and the routes for files still take a key or a session. The first person to sign in through a provider is the admin
 there too. Turning it off deletes the local admin and ends its sessions at the next start. API keys made there stay: revoke
 the ones you do not know.
 
@@ -424,59 +428,85 @@ trusts the network with `SECURE_LOCAL_NET=true`.
 
 ### Upgrading
 
-#### From the bearer token (breaking)
+#### From 4.x to 5
 
-The one bearer token is gone, with no grace period, and is not carried over as a key. Every client that sends it gets a
-401 until it has a key of its own.
+Everything that breaks is in this section. Skills, workspaces, settings and usage are carried over by the first start;
+the bearer token is not.
 
-1. **Set `BETTER_AUTH_SECRET`** (`openssl rand -hex 32`) before starting the server: it refuses to start without one. Set
-   `APP_URL` too, unless you open it at `http://localhost:3000`.
-2. **Sign in**: start the server and, within 15 minutes, open it and pair a provider, or set `OIDC_ISSUER`,
-   `OIDC_CLIENT_ID` and `OIDC_CLIENT_SECRET`, or on a private network `SECURE_LOCAL_NET=true`. Be the first to sign in:
-   that makes you the admin.
-3. **Make an API key for each agent and script** under Settings, and put it where the token was
-   (`Authorization: Bearer <key>`).
-4. **Remove `MCP_SKILLS_TOKEN`.** It is ignored, with one warning at each start.
+**The server (Docker or `npm start`)**
 
-Also different:
+1. **Back up the data dir** (`./data`, the folder at `/data`), and stop the server.
+2. **Take the new `docker-compose.yml`**, which brings Postgres with it. Without compose, have a Postgres 18 or later and
+   set `DATABASE_URL`. The server starts on nothing else.
+3. **Set `BETTER_AUTH_SECRET`** once and keep it (`openssl rand -hex 32`, in `.env`), and **`APP_URL`** to the address you
+   open the server at, unless that is `http://localhost:3000`. The server refuses to start without the secret.
+4. **Give the data dir to uid 1000:** `sudo chown -R 1000:1000 data`. The container runs as `node`, where it ran as root,
+   and an older version's files belong to root. Without this the first start stops, imports nothing, and names what it
+   cannot read.
+5. **Start it, with the data dir mounted where it was.** Its first start imports the files, all or nothing, and renames
+   each to `*.imported`.
+6. **Sign in within 15 minutes of the start:** pair an OpenID Connect provider on the sign-in page, or set `OIDC_ISSUER`,
+   `OIDC_CLIENT_ID` and `OIDC_CLIENT_SECRET`, or on a private network `SECURE_LOCAL_NET=true`. Be the first: that makes
+   you the admin. A restart opens the 15 minutes again.
+7. **Make an API key for each agent and script** under **Settings → API keys**, and put it where the token was
+   (`Authorization: Bearer <key>`). Until then they get 401.
+8. **Remove `MCP_SKILLS_TOKEN`** from the environment. It is ignored, with one warning at each start.
 
-- The stored token and the `authEnabled` setting are dropped from the database. A server that ran with `authEnabled: false`
-  asks people to sign in now: use `SECURE_LOCAL_NET` on a private network instead. The old `settings.json.imported` may
-  still hold the token, which opens nothing any more.
-- Under `SECURE_LOCAL_NET`, `/mcp` is open as before, and **`/api` and `/graphql` now want a key or a session.**
-- A key cannot change the settings (`PATCH /api/settings` answers 403), as the token could.
-- `mcp-skills token`, `node server/dist/token.js`, `npm run dev:token` and the `setAuthToken` mutation are gone, and
-  `authEnabled` is no longer in `/api/status`, `/api/settings` or `serverStatus`.
-- `mcp-skills serve` **listens on 127.0.0.1** unless `--host` says otherwise, where it was every interface.
-- `/graphql` takes only POST, and has no GraphiQL page.
-- A page of another origin is refused with 403 at every route, whatever it sends.
+**The `mcp-skills` command**
 
-#### To the database
+1. **Node 26 or later** is needed, as it is to run the server without Docker.
+2. **The data dir is one per user now** (`~/.local/share/mcp-skills-manager`), where it was `./data` and so depended on
+   where it was started. It warns when it finds an old `./data`. Move that folder there, or pass `--data-dir ./data`.
+3. Its first start imports the files there into a database of its own. It asks for no key, secret or sign-in.
 
-Earlier versions kept everything as files under `DATA_DIR`. The first start imports `config/settings.json`,
-`config/workspaces/*.json`, `usage.json` and the skills under `skills/`, all or nothing. It renames each file to
-`*.imported` and moves the skills to `skills.imported/`. Keep mounting the old `DATA_DIR` for that first start.
+**What stops working**
 
-- **The files are no longer read.** Editing `settings.json`, a workspace file or a skill by hand does nothing after the
-  import; the server warns of any it finds. Use the web UI or the API, `mcp-skills import` for skills, and `PORT`
-  for what they do not offer. Keys the server does not know are dropped from
-  settings and workspaces (the `*.imported` file still has them).
+| Was | Now |
+| --- | --- |
+| One bearer token (`MCP_SKILLS_TOKEN`, or the one in `settings.json`) | Gone, and not carried over as a key. People sign in, and each agent has an API key |
+| `authEnabled: false` in `settings.json` | Dropped: a server that had it asks people to sign in. `SECURE_LOCAL_NET=true` on a private network instead |
+| `SECURE_LOCAL_NET=true` opens everything | It opens `/mcp`, and signs whoever opens the web UI in. `/graphql` and the routes for files want a key or that session. It is refused with a public `APP_URL` |
+| The REST API under `/api` | Gone: a JSON 404. [GraphQL](#graphql) has all of it; see the table below. [Files](#files) still go over HTTP, by a skill's id |
+| Editing skills, workspaces and `settings.json` on disk | Nothing reads them any more, and the server warns of any it finds after the import. The web UI, the API, MCP and git sync change skills, and [`export` and `import`](#export-and-import) move them to and from files |
+| No database | Postgres 18 or later for the server; the `mcp-skills` command has its own |
+| The container runs as root | It runs as `node` (uid 1000). SSH keys for git belong in `/home/node/.ssh` |
+| Node 22.18 | Node 26 |
+| `mcp-skills serve` listens on every interface | It listens on 127.0.0.1, unless `--host` says otherwise |
+| `./data` is the command's data dir | One per user |
+| Any page may call the server | A page of another origin is refused with 403 at every route: set `APP_URL` |
+| A healthcheck on `/api/status` | `GET /healthz`, 503 while Postgres does not answer. The old one still passes, and says nothing |
+| `port` in `settings.json` | Imported, and not to be changed any more: set `PORT` |
+
+| REST, in 4.x | Now |
+| --- | --- |
+| `GET /api/status`, `POST /api/reload` | `{ serverStatus { … } }`, `mutation { reload { … } }` |
+| `GET` and `PATCH /api/settings` | `{ settings { … } }`, `updateSettings` (signed-in people only: a key gets `FORBIDDEN`) |
+| `GET /api/skills`, `GET /api/skills/:name` | `{ skills { … } }`, `{ skill(where: { name: { eq: "…" } }) { … } }` |
+| `POST`, `PATCH`, `DELETE` on a skill | `createSkill`, `updateSkill` (which renames), `deleteSkill` |
+| `POST /api/skills/import-git`, `…/source`, `…/sync` | `importGitSkill`, `linkSkillSource`, `unlinkSkillSource`, `syncSkill` |
+| `…/folders`, `…/files/move`, `DELETE …/files` | `createSkillFolder`, `moveSkillPath`, `deleteSkillPath` |
+| `/api/workspaces` | `{ workspaces { … } }`, `createWorkspace`, `updateWorkspace`, `deleteWorkspace` |
+| `POST /api/skills/import` | The same, and it answers `{ id, name, version }` |
+| `PUT …/files`, `GET …/files/content`, `GET …/export` | The same, with the skill's id where its name was. `PUT …/files` answers `{ id, name, version }` |
+
+MCP is as it was: the endpoints, tools, resources and prompts are the same, and some tools take an optional `skill_id` or
+`base_version`.
+
+**What the import does**
+
+- It reads `config/settings.json`, `config/workspaces/*.json`, `usage.json` and the skills under `skills/`, which move to
+  `skills.imported/`. The old `settings.json.imported` may still hold the token, which opens nothing.
 - **What is no skill it can keep** (no valid name, not UTF-8 text, a name another one has, any other file) is logged and
   left in `skills/`. Symlinks inside a skill are not imported; `skills.imported/` still has them. Workspace members and
-  usage of skills that are not there are dropped, and named.
-- **A skill is named once:** one whose folder had another name is now exported under its own.
-- **An invalid workspace file** is skipped with a logged line and left where it is. An invalid `settings.json` stops
-  the start, with nothing imported.
-- **The `mcp-skills` command's default data dir moved** from `./data`, which depended on where it was started, to one
-  per user. It warns when it finds an old `./data`; pass `--data-dir ./data` to keep using it.
-- **Going back** to an earlier version: restore the `*.imported` names. Changes made since are only in the database.
-- **A database a newer version has migrated is refused**, with nothing changed.
-- **The container runs as `node` (uid 1000)**, where it ran as root. A `./data` an older version made belongs to root, and
-  its `settings.json` can be read by root alone, so the first start stops, importing nothing, and says what it cannot
-  read. Give it the folder first: `sudo chown -R 1000:1000 data`. Nothing else needs it: with nothing to import, a
-  folder it cannot write to only stops `skills.js export` to it. SSH keys for git belong in `/home/node/.ssh`.
-- **Node 26 or later** is needed to run it without Docker.
-- **The Docker healthcheck** is `GET /healthz`, which answers 503 while Postgres does not answer. Point your own there.
+  usage of skills that are not there are dropped, and named. Keys the server does not know are dropped from settings and
+  workspaces (the `*.imported` file still has them).
+- **A skill is named once:** one whose folder had another name is exported under its own.
+- **An invalid workspace file** is skipped with a logged line and left where it is. An invalid `settings.json` stops the
+  start, with nothing imported.
+
+**Going back** to 4.x: stop the server, rename the `*.imported` files and folder back, and give the folder to root again
+if the container is to write to it (`sudo chown -R root:root data`). Changes made since are only in the database: `export` them
+first. A database that a newer version has migrated is refused by an older one, with nothing changed.
 
 ### Network discovery
 
@@ -497,80 +527,75 @@ Both come from [`@cubicecho/mcp-discovery`](https://github.com/cubicecho/mcp-dis
 multicast, which Docker's default bridge network drops: in a container, use
 `network_mode: host` for the announcement to reach the LAN.
 
-## HTTP API
+## API
 
-All routes want an API key or a session, in `Authorization: Bearer` (a key may be in `x-api-key`), and answer 401 with
-`WWW-Authenticate` without one. `/mcp` takes keys alone.
+People, scripts and the web UI use GraphQL, and plain HTTP for files. Every route below wants an API key or a session, in
+`Authorization: Bearer` (a key may be in `x-api-key`), and answers 401 with `WWW-Authenticate` without one. `/mcp` takes
+keys alone.
 
 | Method | Path | Description |
 | --- | --- | --- |
-| `GET` | `/api/status` | Version, uptime, skill/workspace counts, port |
-| `GET` | `/api/settings` | Read settings (authoring, tool mode, live updates) |
-| `PATCH` | `/api/settings` | For a signed-in person: update `authoringEnabled` / `disabledAuthoringTools` / `skillToolMode` / `httpLiveUpdates` |
-| `GET` | `/api/skills` | List skills (summaries) |
-| `POST` | `/api/skills` | Create a skill |
-| `POST` | `/api/skills/import` | Import an uploaded `.md` / directory / `.zip` |
-| `POST` | `/api/skills/import-git` | Create a skill linked to a folder in a git repo |
-| `GET` | `/api/skills/:name` | Get a skill (with body) |
-| `PATCH` | `/api/skills/:name` | Update body/description/tags/global/readOnly, or rename |
-| `DELETE` | `/api/skills/:name` | Delete a skill |
-| `PUT` | `/api/skills/:name/source` | Link a skill to a git source and replace its content from it |
-| `DELETE` | `/api/skills/:name/source` | Unlink it, keeping its content |
-| `POST` | `/api/skills/:name/sync` | Re-fetch a linked skill → `{ skill, changed }` |
-| `GET` | `/api/skills/:name/export` | Download the skill as a `.zip` |
-| `GET` | `/api/skills/:name/files/content?path=` | Read one supporting file |
-| `PUT` | `/api/skills/:name/files` | Add/overwrite a supporting file (promotes to a dir) |
-| `POST` | `/api/skills/:name/folders` | Create an empty sub-folder |
-| `POST` | `/api/skills/:name/files/move` | Rename / move a file or folder |
-| `DELETE` | `/api/skills/:name/files?path=` | Delete a file or folder |
-| `GET` | `/api/skills/:name/versions` | List a skill's earlier versions |
-| `GET` | `/api/skills/:name/versions/:version` | Read one |
-| `POST` | `/api/skills/:name/versions/:version/restore` | Put its content back, as a new version |
-| `GET` | `/api/transfer`, `/api/transfer/:name` | What `export` reads: the names, and one skill with its files |
-| `PUT` | `/api/transfer/:name?replace=` | What `import` writes |
-| `GET` | `/api/workspaces` | List workspaces |
-| `POST` | `/api/workspaces` | Create a workspace |
-| `GET` | `/api/workspaces/:slug` | Get a workspace |
-| `PATCH` | `/api/workspaces/:slug` | Update a workspace |
-| `DELETE` | `/api/workspaces/:slug` | Delete a workspace |
-| `POST` | `/api/reload` | Re-read everything from the database |
+| `POST` | `/graphql` | [GraphQL](#graphql): skills, workspaces, settings, keys and sessions |
+| | `/api/skills/…`, `/api/transfer` | [Files](#files) |
 | `ALL` | `/mcp` | MCP endpoint — all skills |
 | `ALL` | `/mcp/w/:slug` | MCP endpoint — a workspace's skills |
+| `GET` | `/healthz` | `{ ok, version }`, and 503 while the database does not answer. No credential needed |
+
+Two more, `/api/auth/oidc-pairing/sign-in/:provider` and `/api/auth/sso/callback/:provider`, send a browser through a
+sign-in. Any other path under these answers a JSON 404.
 
 ### GraphQL
 
-`POST /graphql` (JSON, the same credentials) serves the same state. Reads are generated from the tables: `skills`,
-`skillVersions`, `workspaces`, `settings` and more, each filtered, ordered and paged (50 rows unless `limit` says
-otherwise, 500 at most). Every write is a mutation of its own, with the rules the REST API has, and names an existing
-skill or workspace by **id**. `subscription { stateChanged { skills workspaces settings usage } }` says over SSE what to fetch
-again. `npm run codegen` prints the schema to `server/__generated__/schema.graphql`.
+`POST /graphql` takes JSON. Reads are generated from the tables: `skills`, `skillVersions`, `workspaces`, `settings` and
+more, each filtered, ordered and paged (50 rows unless `limit` says otherwise, 500 at most). Every write is a mutation of
+its own, and names an existing skill or workspace by **id**. `subscription { stateChanged { skills workspaces settings
+usage } }` says over SSE what to fetch again. `npm run codegen` prints the schema to
+`server/__generated__/schema.graphql`.
+
+```bash
+ask() { curl -s -H "Authorization: Bearer $API_KEY" -H 'Content-Type: application/json' \
+  -d "$(jq -n --arg query "$1" '{$query}')" http://localhost:3000/graphql; }
+
+ask '{ skill(where: { name: { eq: "commit-messages" } }) { id version body } }'
+ask 'mutation { createSkill(input: { name: "notes", body: "# Notes" }) { id version } }'
+```
 
 Errors carry `extensions.code` (`NOT_FOUND`, `BAD_USER_INPUT`, `CONFLICT`, `UNAUTHENTICATED`, `FORBIDDEN`,
-`TOO_MANY_REQUESTS`, `QUERY_TOO_COMPLEX`), and
-`extensions.reason` says `stale_edit` for an edit based on a version since changed, or `path_exists` for a
-new file over an old one. A body may be 5 MB.
+`TOO_MANY_REQUESTS`, `QUERY_TOO_COMPLEX`), and `extensions.reason` says `stale_edit` for an edit based on a version since
+changed, or `path_exists` for a new file over an old one. A body may be 5 MB. A page cannot use it from another origin,
+and there is no GraphiQL.
 
-Files and downloads stay on plain HTTP, which carries bytes better: `POST /api/skills/import`,
-`PUT /api/skills/:name/files`, `GET /api/skills/:name/export` and `/api/transfer`. A REST call on an existing skill may
-add `?skillId=<id>`: it is then answered 404 when that skill is gone, even when another has its name. `PUT …/files` takes `baseVersion` beside the file, and an import that replaces takes
-`skillId` and `baseVersion` in its body. A workspace edit does the same: `PATCH` takes `baseVersion` in its body, `DELETE` takes `?baseVersion=`,
-`?workspaceId=<id>` names the workspace by id, and `skillIds` lists its members by id.
+### Files
 
-`GET /healthz` needs no credential: `{ ok, version }`, and 503 while the database does not answer.
+| Method | Path | Description |
+| --- | --- | --- |
+| `POST` | `/api/skills/import` | Create a skill from an uploaded `.md`, folder or `.zip`, sent as its files. `replace: true` replaces the skill of that name; `skillId` and `baseVersion` beside it refuse another skill, or a version since changed |
+| `PUT` | `/api/skills/:id/files` | Add or overwrite a supporting file. Takes `baseVersion` and `mustBeNew` beside it |
+| `GET` | `/api/skills/:id/files/content?path=` | Read a supporting file, base64 when it is no text |
+| `GET` | `/api/skills/:id/export` | Download the skill as a `.zip` |
+| `GET` | `/api/transfer`, `/api/transfer/:id` | What `export` reads: each skill's id and name, and one skill with its files |
+| `POST` | `/api/transfer?replace=` | What `import` writes: one skill, named by what is sent |
+
+A skill is addressed by its **id**, which GraphQL and every answer to an upload give: a later skill of the same name is
+never meant. Only what makes a skill names it, in the body. An upload may be 25 MB of JSON (a file is in it as base64), a
+skill sent to `/api/transfer` 512 MB. Errors are `{ error, detail?, code? }` with the HTTP status; `code` is `stale_edit`,
+`skill_exists` or `path_exists`.
 
 ## Architecture
 
 Monorepo with npm workspaces:
 
 - **`shared/`** — zod schemas and inferred types; the single source of truth for
-  config-file shapes and REST DTOs.
-- **`server/`** — Express 5 + the MCP TypeScript SDK. A `ConfigStore` owns the
-  state, in the database and in memory; the gateway builds an MCP
+  what the operator's actions take, whichever door they come through.
+- **`server/`** — Express 5, graphql-yoga and the MCP TypeScript SDK, on Drizzle over
+  Postgres (the server) or PGlite (the `mcp-skills` command). A `ConfigStore` owns the
+  state, in the database and in memory; `/graphql` is generated from the tables, with
+  every mutation hand-written; the gateway builds an MCP
   `Server` exposing skills as tools and resources over HTTP
   (`StreamableHTTPServerTransport` — stateless by default, or stateful sessions
   with SSE push when `httpLiveUpdates` is on) or stdio.
-- **`app/`** — React 19 + Vite + shadcn/ui + TanStack Router/Query. The
-  markdown editor uses `react-markdown` + `remark-gfm`.
+- **`app/`** — React 19 + Vite + shadcn/ui + TanStack Router/Query, over GraphQL
+  operations typed by codegen. The markdown editor uses `react-markdown` + `remark-gfm`.
 
 See [`AGENTS.md`](AGENTS.md) for development conventions.
 
