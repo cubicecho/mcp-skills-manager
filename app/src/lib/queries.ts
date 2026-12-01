@@ -510,6 +510,23 @@ export function useCreateWorkspace() {
 }
 
 /**
+ * Gives a way to read a workspace as it is now.
+ *
+ * @returns Reads it by id: the workspace, or undefined when it is gone.
+ */
+export function useLatestWorkspace() {
+  const queryClient = useQueryClient();
+  return async (id: string): Promise<api.Workspace | undefined> => {
+    const workspaces = await queryClient.fetchQuery({
+      queryKey: queryKeys.workspaces,
+      queryFn: api.listWorkspaces,
+      staleTime: 0,
+    });
+    return workspaces.find((workspace) => workspace.id === id);
+  };
+}
+
+/**
  * Changes a workspace.
  *
  * @returns The mutation.
@@ -517,7 +534,8 @@ export function useCreateWorkspace() {
 export function useUpdateWorkspace() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: ({ id, ...input }: UpdateWorkspaceInput & { id: string }) => api.updateWorkspace(id, input),
+    mutationFn: ({ workspace, changes }: { workspace: api.WorkspaceBase; changes: UpdateWorkspaceInput }) =>
+      api.updateWorkspace(workspace, changes),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: queryKeys.workspaces });
     },
@@ -532,8 +550,9 @@ export function useUpdateWorkspace() {
 export function useDeleteWorkspace() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: (id: string) => api.deleteWorkspace(id),
-    onSuccess: () => {
+    mutationFn: (workspace: api.WorkspaceBase) => api.deleteWorkspace(workspace),
+    // After a failure too: one that came too late shows what the workspace is now.
+    onSettled: () => {
       queryClient.invalidateQueries({ queryKey: queryKeys.workspaces });
       queryClient.invalidateQueries({ queryKey: queryKeys.status });
     },

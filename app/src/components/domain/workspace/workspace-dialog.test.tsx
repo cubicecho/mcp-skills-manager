@@ -9,11 +9,12 @@ const updateMutateAsync = vi.fn(async () => ({}));
 vi.mock('@/lib/queries', () => ({
   useSkills: () => ({
     data: [
-      { name: 'deploy', description: 'Ship it' },
-      { name: 'testing', description: '' },
+      { id: 'deploy-id', name: 'deploy', description: 'Ship it' },
+      { id: 'testing-id', name: 'testing', description: '' },
     ],
   }),
   useCreateWorkspace: () => ({ mutateAsync: createMutateAsync, isPending: false }),
+  useLatestWorkspace: () => vi.fn(),
   useUpdateWorkspace: () => ({ mutateAsync: updateMutateAsync, isPending: false }),
 }));
 
@@ -49,12 +50,12 @@ describe('WorkspaceDialog', () => {
       name: 'Backend',
       description: '',
       enabled: true,
-      skills: ['deploy'],
+      skillIds: ['deploy-id'],
       skillToolMode: undefined,
     });
   });
 
-  it('clears the override with null when an edited workspace inherits', async () => {
+  it('sends only what an edit changed, and the version it was based on', async () => {
     const onOpenChange = vi.fn();
     render(
       <WorkspaceDialog
@@ -66,22 +67,22 @@ describe('WorkspaceDialog', () => {
             name: 'Backend',
             description: 'Services',
             enabled: false,
-            skills: ['testing'],
+            skills: [{ id: 'testing-id', name: 'testing' }],
+            skillToolMode: 'loader',
+            version: 3,
             path: '/mcp/w/backend',
           } as never
         }
       />,
     );
 
+    await userEvent.type(screen.getByLabelText('Description'), '!');
     await userEvent.click(screen.getByRole('button', { name: 'Save' }));
 
     await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false));
     expect(updateMutateAsync).toHaveBeenCalledWith({
-      name: 'Backend',
-      description: 'Services',
-      enabled: false,
-      skills: ['testing'],
-      skillToolMode: null,
+      workspace: expect.objectContaining({ slug: 'backend', version: 3 }),
+      changes: { description: 'Services!' },
     });
   });
 });

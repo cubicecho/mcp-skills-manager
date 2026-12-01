@@ -448,24 +448,27 @@ export async function listWorkspaces() {
     readAll(PAGE_DEFAULTS.memberships, async (page) => (await execute(WorkspaceSkillsDocument, page)).workspaceSkills),
   ]);
   return rows
-    .map(({ id, name, slug, enabled, description, skillToolMode, path }) => ({
+    .map(({ id, name, slug, enabled, description, skillToolMode, path, version }) => ({
       id,
       name,
       slug,
       enabled,
       path,
+      version,
       description: description ?? undefined,
       skillToolMode: skillToolMode === null ? undefined : skillToolModeSchema.parse(skillToolMode),
       skills: members
         .filter(({ workspaceId }) => workspaceId === id)
         .sort((a, b) => a.position - b.position)
-        .flatMap(({ skill }) => skill?.name ?? []),
+        .flatMap(({ skill }) => skill ?? []),
     }))
     .sort((a, b) => a.name.localeCompare(b.name));
 }
 
-/** A workspace with the names of its skills, in order. */
+/** A workspace with its skills, in order. */
 export type Workspace = Awaited<ReturnType<typeof listWorkspaces>>[number];
+/** Which workspace a change is made to, and the version it is based on. */
+export type WorkspaceBase = Pick<Workspace, 'id' | 'version'>;
 
 /**
  * Creates a workspace.
@@ -480,22 +483,26 @@ export async function createWorkspace(input: CreateWorkspaceInput): Promise<stri
 /**
  * Changes a workspace.
  *
- * @param id - The workspace.
- * @param input - The fields to change. A `skillToolMode` of null clears the override.
- * @returns Its id.
+ * @param workspace - The workspace, and the version the change is based on.
+ * @param changes - The fields to change. A `skillToolMode` of null clears the override.
+ * @returns Its id. Throws 409 (`stale_edit`) when it has changed since that version.
  */
-export async function updateWorkspace(id: string, input: UpdateWorkspaceInput): Promise<string> {
+export async function updateWorkspace(
+  { id, version }: WorkspaceBase,
+  changes: Omit<UpdateWorkspaceInput, 'baseVersion'>,
+): Promise<string> {
+  const input = { ...changes, baseVersion: version };
   return (await execute(UpdateWorkspaceDocument, { id, input })).updateWorkspace.id;
 }
 
 /**
  * Deletes a workspace.
  *
- * @param id - The workspace.
- * @returns Its id.
+ * @param workspace - The workspace, and the version it was seen at.
+ * @returns Its id. Throws 409 (`stale_edit`) when it has changed since that version.
  */
-export async function deleteWorkspace(id: string): Promise<string> {
-  return (await execute(DeleteWorkspaceDocument, { id })).deleteWorkspace;
+export async function deleteWorkspace({ id, version }: WorkspaceBase): Promise<string> {
+  return (await execute(DeleteWorkspaceDocument, { id, baseVersion: version })).deleteWorkspace;
 }
 
 /**

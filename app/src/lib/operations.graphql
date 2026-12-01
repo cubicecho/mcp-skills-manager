@@ -129,6 +129,7 @@ query Workspaces($limit: Int!, $after: String) {
     description
     skillToolMode
     path
+    version
     cursor
   }
 }
@@ -139,6 +140,7 @@ query WorkspaceSkills($limit: Int!, $after: String) {
     workspaceId
     position
     skill {
+      id
       name
     }
     cursor
@@ -230,8 +232,8 @@ mutation UpdateWorkspace($id: UUID!, $input: UpdateWorkspaceInput!) {
   }
 }
 
-mutation DeleteWorkspace($id: UUID!) {
-  deleteWorkspace(id: $id)
+mutation DeleteWorkspace($id: UUID!, $baseVersion: Int) {
+  deleteWorkspace(id: $id, baseVersion: $baseVersion)
 }
 
 mutation UpdateSettings($input: UpdateSettingsInput!) {
