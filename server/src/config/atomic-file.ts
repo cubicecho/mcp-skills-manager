@@ -64,8 +64,10 @@ export async function parseJsonFile<T>(file: string, parse: (value: unknown) => 
   let json: unknown;
   try {
     json = JSON.parse(raw);
-  } catch (cause) {
-    throw new Error(`${file} is not valid JSON: ${errorMessage(cause)}`, { cause });
+  } catch (error) {
+    // Only the place: the parser quotes what is there, and an older version's settings hold its token.
+    const [place = ''] = errorMessage(error).match(/at position \d+.*/) ?? [];
+    throw new Error(`${file} is not valid JSON${place === '' ? '' : `, ${place}`}`);
   }
   try {
     return parse(json);
