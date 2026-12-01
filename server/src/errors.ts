@@ -1,4 +1,5 @@
 import type { ApiError, ApiErrorCode } from '@mcp-skills/shared';
+import { DrizzleQueryError } from 'drizzle-orm/errors';
 import type { Response } from 'express';
 
 /** An error carrying an HTTP status code; rendered by the API error middleware as { error, detail? }. */
@@ -38,6 +39,33 @@ export function errorMessage(err: unknown): string {
     return err.message;
   }
   return String(err);
+}
+
+/**
+ * Makes an error safe to log. A failed query carries its values, and Postgres's detail can quote the whole row: either
+ * may hold the auth token or a skill's body.
+ *
+ * @param err - The thrown value.
+ * @returns It, or for a failed query an error with only the driver's message and code, at the same stack.
+ */
+export function loggableError(err: unknown): unknown {
+  if (err instanceof DrizzleQueryError) {
+    const code = err.cause !== undefined && 'code' in err.cause ? ` (${String(err.cause.code)})` : '';
+    const safe = new Error(`A database query failed${code}: ${errorMessage(err.cause)}`);
+    safe.stack = [`Error: ${safe.message}`, ...stackFrames(err)].join('\n');
+    return safe;
+  }
+  return err;
+}
+
+/**
+ * Reads where an error was thrown, without its message, which the stack repeats.
+ *
+ * @param err - The error.
+ * @returns The stack's lines that name a place.
+ */
+function stackFrames(err: Error): string[] {
+  return (err.stack ?? '').split('\n').filter((line) => /^\s+at /.test(line));
 }
 
 /**

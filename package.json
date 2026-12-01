@@ -5,7 +5,7 @@
   "description": "MCP Skills Manager - author skill.md files and serve them to agents over MCP, grouped into workspaces",
   "type": "module",
   "engines": {
-    "node": ">=22.18"
+    "node": ">=26"
   },
   "workspaces": [
     "shared",
@@ -21,7 +21,7 @@
     "dev:app": "npm run dev -w app",
     "dev:token": "npm run --silent token -w server",
     "dev:server": "npm run dev -w server",
-    "build": "npm run build -w shared && npm run build -w server && npm run build -w app",
+    "build": "npm run codegen && npm run build -w shared && npm run build -w server && npm run build -w app",
     "build:app": "npm run build -w app",
     "build:server": "npm run build -w server",
     "build:docker": "docker build -t mcp-skills-manager .",
@@ -31,7 +31,8 @@
     "lint:fix": "biome lint --write .",
     "format": "biome format --write .",
     "format:check": "biome format .",
-    "check": "npm run check:biome && npm run check:types",
+    "codegen": "npm run codegen -w server",
+    "check": "npm run codegen && npm run check:biome && npm run check:types",
     "check:biome": "biome check --write .",
     "check:fix": "biome check --write .",
     "check:types": "tsc --noEmit -p shared/tsconfig.json && tsc --noEmit -p server/tsconfig.json && tsc --noEmit -p app/tsconfig.json",
@@ -51,6 +52,10 @@
     "vitest": "^4.1.11"
   },
   "overrides": {
-    "drizzle-orm": "1.0.0-rc.5"
+    "drizzle-orm": "1.0.0-rc.5",
+    "graphql": "16.13.2",
+    "@cubicecho/server-kit": {
+      "vitest": "$vitest"
+    }
   }
 }

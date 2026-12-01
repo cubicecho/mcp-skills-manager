@@ -438,6 +438,28 @@ export async function readVersions(db: Queries, skillId: string): Promise<SkillV
 }
 
 /**
+ * Reads the files a kept version held.
+ *
+ * @param db - The database.
+ * @param versionId - The version's id.
+ * @returns Its entries.
+ */
+export async function readVersionEntries(db: Queries, versionId: string): Promise<TreeEntry[]> {
+  const rows = await db
+    .select({
+      ownerId: skillVersionFiles.versionId,
+      path: skillVersionFiles.path,
+      blobId: skillVersionFiles.blobId,
+      size: fileBlobs.size,
+      executable: skillVersionFiles.executable,
+    })
+    .from(skillVersionFiles)
+    .leftJoin(fileBlobs, eq(fileBlobs.id, skillVersionFiles.blobId))
+    .where(eq(skillVersionFiles.versionId, versionId));
+  return groupEntries(rows).get(versionId) ?? [];
+}
+
+/**
  * Reads one kept version of a skill.
  *
  * @param db - The database.
@@ -457,19 +479,8 @@ export async function readVersion(
   if (row === undefined) {
     return null;
   }
-  const files = await db
-    .select({
-      ownerId: skillVersionFiles.versionId,
-      path: skillVersionFiles.path,
-      blobId: skillVersionFiles.blobId,
-      size: fileBlobs.size,
-      executable: skillVersionFiles.executable,
-    })
-    .from(skillVersionFiles)
-    .leftJoin(fileBlobs, eq(fileBlobs.id, skillVersionFiles.blobId))
-    .where(eq(skillVersionFiles.versionId, row.id));
   const { description, body, tags, frontmatter, format } = row;
-  const entries = groupEntries(files).get(row.id) ?? [];
+  const entries = await readVersionEntries(db, row.id);
   return { row, content: { description, body, tags, frontmatter, format, entries } };
 }
 

@@ -162,6 +162,29 @@ export async function upsertWorkspace(tx: Transaction, config: WorkspaceConfig):
 }
 
 /**
+ * Moves a workspace to another slug, which must be free.
+ *
+ * @param db - The database.
+ * @param from - The slug it has.
+ * @param to - The slug it is to have.
+ */
+export async function moveWorkspace(db: Queries, from: string, to: string): Promise<void> {
+  await db.update(workspaces).set({ slug: to }).where(eq(workspaces.slug, from));
+}
+
+/**
+ * Finds a workspace's slug.
+ *
+ * @param db - The database.
+ * @param id - The workspace's id.
+ * @returns The slug, or null when no workspace has the id.
+ */
+export async function workspaceSlug(db: Queries, id: string): Promise<string | null> {
+  const [row] = await db.select({ slug: workspaces.slug }).from(workspaces).where(eq(workspaces.id, id));
+  return row?.slug ?? null;
+}
+
+/**
  * Deletes a workspace and its memberships.
  *
  * @param db - The database.

@@ -1,6 +1,6 @@
 import { hostname } from 'node:os';
 import { createAdvertiser } from '@cubicecho/mcp-discovery/mdns';
-import { buildApp } from './app.ts';
+import { createApp } from './app.ts';
 import { authDisabledByEnv, resolveAuth } from './auth.ts';
 import { ConfigStore } from './config/store.ts';
 import type { Database } from './db/database.ts';
@@ -63,7 +63,14 @@ export async function startServer(options: StartServerOptions): Promise<StartedS
   store.startAnnouncing();
 
   const sessions = new McpSessionManager();
-  const app = buildApp({ store, port, sessions, bridgeToken: options.bridgeToken, alwaysLive: isDaemon });
+  const app = createApp({
+    db: database.db,
+    store,
+    port,
+    sessions,
+    bridgeToken: options.bridgeToken,
+    alwaysLive: isDaemon,
+  });
   const httpServer = await new Promise<ReturnType<typeof app.listen>>((resolve, reject) => {
     const onListening = () => resolve(listening);
     const listening =

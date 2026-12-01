@@ -7,3 +7,4 @@ coverage/
 .env.local
 .DS_Store
 .claude/worktrees/
+__generated__/

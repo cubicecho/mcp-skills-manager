@@ -387,6 +387,12 @@ for that first start.
   per user. It warns when it finds an old `./data`; pass `--data-dir ./data` to keep using it.
 - **Going back** to an earlier version: restore the `*.imported` names. Changes made since are only in the database.
 - **A database a newer version has migrated is refused**, with nothing changed.
+- **The container runs as `node` (uid 1000)**, where it ran as root. A `./data` an older version made belongs to root, and
+  its `settings.json` can be read by root alone, so the first start stops, importing nothing, and says what it cannot
+  read. Give it the folder first: `sudo chown -R 1000:1000 data`. Nothing else needs it: with nothing to import, a
+  folder it cannot write to only stops `skills.js export` to it. SSH keys for git belong in `/home/node/.ssh`.
+- **Node 26 or later** is needed to run it without Docker.
+- **The Docker healthcheck** is `GET /healthz`, which answers 503 while Postgres does not answer. Point your own there.
 
 ### Network discovery
 
@@ -445,6 +451,23 @@ All routes require the bearer token (unless `SECURE_LOCAL_NET=true`).
 | `POST` | `/api/reload` | Re-read everything from the database |
 | `ALL` | `/mcp` | MCP endpoint — all skills |
 | `ALL` | `/mcp/w/:slug` | MCP endpoint — a workspace's skills |
+
+### GraphQL
+
+`POST /graphql` (JSON, the same bearer token) serves the same state. Reads are generated from the tables: `skills`,
+`skillVersions`, `workspaces`, `settings` and more, each filtered, ordered and paged (50 rows unless `limit` says
+otherwise, 500 at most). Every write is a mutation of its own, with the rules the REST API has, and names an existing
+skill or workspace by **id**. `subscription { stateChanged { skills workspaces settings } }` says over SSE what to fetch
+again. `npm run codegen` prints the schema to `server/__generated__/schema.graphql`.
+
+Errors carry `extensions.code` (`NOT_FOUND`, `BAD_USER_INPUT`, `CONFLICT`, `UNAUTHENTICATED`, `QUERY_TOO_COMPLEX`), and
+`extensions.reason` says `stale_edit` for an edit based on a version since changed. A body may be 5 MB.
+
+Files and downloads stay on plain HTTP, which carries bytes better: `POST /api/skills/import`,
+`PUT /api/skills/:name/files`, `GET /api/skills/:name/export` and `/api/transfer`. A REST call on an existing skill may
+add `?skillId=<id>`: it is then answered 404 when that skill is gone, even when another has its name.
+
+`GET /healthz` needs no token: `{ ok, version }`, and 503 while the database does not answer.
 
 ## Architecture
 

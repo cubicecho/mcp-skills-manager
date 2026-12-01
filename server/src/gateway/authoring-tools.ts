@@ -1,5 +1,5 @@
 import type { AuthoringToolName, Skill } from '@mcp-skills/shared';
-import { fileEncodingSchema, HttpStatus, skillFormatSchema, skillRelPathSchema, slugSchema } from '@mcp-skills/shared';
+import { fileEncodingSchema, skillFormatSchema, skillRelPathSchema, slugSchema } from '@mcp-skills/shared';
 import type { ToolAnnotations } from '@modelcontextprotocol/sdk/types.js';
 import { z } from 'zod';
 import type { ConfigStore } from '../config/store.ts';
@@ -347,16 +347,10 @@ export function buildAuthoringTools(deps: AuthoringDeps): AuthoringTool[] {
    */
   const editSupportingFile = async (name: string, relPath: string, replacements: Replacement[]): Promise<number> => {
     let count = 0;
-    await store.rewriteFile(name, relPath, (file) => {
-      if (file.binary) {
-        throw new HttpError(
-          HttpStatus.BadRequest,
-          `"${relPath}" is a binary file: replace it whole with write_skill_file`,
-        );
-      }
-      const { text, replaced } = applyReplacements(file.content, replacements);
+    await store.rewriteTextFile(name, relPath, (content) => {
+      const { text, replaced } = applyReplacements(content, replacements);
       count = replaced;
-      return Buffer.from(file.content.includes('\r\n') ? text.replaceAll('\n', '\r\n') : text, 'utf8');
+      return text;
     });
     return count;
   };

@@ -2,7 +2,7 @@ import type { ApiError } from '@mcp-skills/shared';
 import { HttpStatus } from '@mcp-skills/shared';
 import type { NextFunction, Request, Response } from 'express';
 import { ZodError } from 'zod';
-import { HttpError } from '../errors.ts';
+import { HttpError, loggableError } from '../errors.ts';
 
 /**
  * Renders every thrown error as the JSON envelope { error, detail?, code? }.
@@ -29,7 +29,7 @@ export function errorMiddleware(err: unknown, _req: Request, res: Response, _nex
     res.status(err.status).json(body);
     return;
   }
-  console.error('Unhandled API error:', err);
+  console.error('Unhandled API error:', loggableError(err));
   // The cause stays in the log: its message can name paths and internals the caller has no use for.
   res.status(HttpStatus.InternalServerError).json({ error: 'Internal server error' });
 }

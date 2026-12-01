@@ -1,7 +1,7 @@
 import { createHash, timingSafeEqual } from 'node:crypto';
 import type { SettingsFile } from '@mcp-skills/shared';
 import { HttpStatus } from '@mcp-skills/shared';
-import type { RequestHandler } from 'express';
+import type { RequestHandler, Response } from 'express';
 import { EnvVar } from './core/defaults.ts';
 import { sendError } from './errors.ts';
 
@@ -116,15 +116,19 @@ export function acceptBridgeToken(bridgeToken: string | undefined, guard: Reques
 }
 
 /**
- * Builds the bearer-token middleware for /api and /mcp.
+ * Builds the bearer-token middleware for /api, /graphql and /mcp.
  *
  * @param getAuth - Reads the auth state in force; called on every request, so a settings change applies at once.
+ * @param [refuse] - Answers a refused request; left out, with the standard error envelope.
  * @returns A handler that answers 401 unless the `Authorization: Bearer` header carries the token.
  *
  * @remarks
  * With auth off every request passes; with auth on and no token configured, every request is refused.
  */
-export function createAuthMiddleware(getAuth: () => AuthConfig): RequestHandler {
+export function createAuthMiddleware(
+  getAuth: () => AuthConfig,
+  refuse: (res: Response, message: string) => void = (res, message) => sendError(res, HttpStatus.Unauthorized, message),
+): RequestHandler {
   return (req, res, next) => {
     const { enabled, token } = getAuth();
     if (!enabled) {
@@ -132,13 +136,13 @@ export function createAuthMiddleware(getAuth: () => AuthConfig): RequestHandler 
       return;
     }
     if (!token) {
-      sendError(res, HttpStatus.Unauthorized, 'Auth is enabled but no token is configured');
+      refuse(res, 'Auth is enabled but no token is configured');
       return;
     }
     const header = req.headers.authorization;
     const provided = header?.match(/^Bearer\s+(.+)$/i)?.[1];
     if (!provided || !tokensEqual(provided, token)) {
-      sendError(res, HttpStatus.Unauthorized, 'Unauthorized');
+      refuse(res, 'Unauthorized');
       return;
     }
     next();

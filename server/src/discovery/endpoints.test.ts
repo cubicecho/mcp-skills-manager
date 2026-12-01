@@ -2,7 +2,7 @@ import path from 'node:path';
 import { cardConnection, parseAiCatalog, parseServerCard } from '@cubicecho/mcp-discovery';
 import request from 'supertest';
 import { describe, expect, it } from 'vitest';
-import { buildApp } from '../app.ts';
+import { createApp } from '../app.ts';
 import { useTempStore } from '../test/temp-store.ts';
 import { discoveryEndpoints } from './endpoints.ts';
 
@@ -14,7 +14,7 @@ describe('discovery documents', () => {
    * @returns The app, ready for supertest.
    */
   function app() {
-    return buildApp({ store: temp.store, port: 4321, appDistDir: path.join(temp.dir, 'no-app') });
+    return createApp({ db: temp.db, store: temp.store, port: 4321, appDistDir: path.join(temp.dir, 'no-app') });
   }
 
   it('serves the catalog without a token while /mcp still asks for one', async () => {

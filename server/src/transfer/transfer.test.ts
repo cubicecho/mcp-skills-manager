@@ -3,7 +3,7 @@ import type { Server } from 'node:http';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { buildApp } from '../app.ts';
+import { createApp } from '../app.ts';
 import { useTempStore } from '../test/temp-store.ts';
 import { parseTransfer, runTransfer, type TransferCommand } from './commands.ts';
 import { httpVault, isReachable, type SkillVault, storeVault } from './vault.ts';
@@ -32,7 +32,7 @@ describe('export and import', () => {
         { path: 'bin/run.sh', content: Buffer.from('echo'), executable: true },
       ],
     });
-    const app = buildApp({ store: temp.store, port: 1, bridgeToken: BRIDGE_TOKEN, appDistDir: dir });
+    const app = createApp({ db: temp.db, store: temp.store, port: 1, bridgeToken: BRIDGE_TOKEN, appDistDir: dir });
     server = await new Promise((resolve) => {
       const listening = app.listen(0, '127.0.0.1', () => resolve(listening));
     });

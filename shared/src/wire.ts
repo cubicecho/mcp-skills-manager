@@ -7,8 +7,10 @@ export const HttpStatus = {
   Unauthorized: 401,
   NotFound: 404,
   Conflict: 409,
+  UnsupportedMediaType: 415,
   InternalServerError: 500,
   BadGateway: 502,
+  ServiceUnavailable: 503,
   GatewayTimeout: 504,
 } as const;
 /** One of the {@link HttpStatus} codes. */

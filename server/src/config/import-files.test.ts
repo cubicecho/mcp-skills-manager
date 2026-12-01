@@ -6,7 +6,7 @@ import { drizzle } from 'drizzle-orm/pglite';
 import { migrate } from 'drizzle-orm/pglite/migrator';
 import request from 'supertest';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { buildApp } from '../app.ts';
+import { createApp } from '../app.ts';
 import { MIGRATIONS_FOLDER } from '../db/database.ts';
 import { openMemoryDatabase } from '../db/pglite.ts';
 import { useTestDb } from '../test/test-db.ts';
@@ -51,6 +51,18 @@ describe('the first start on an old data dir', () => {
 
   const at = (...parts: string[]) => path.join(dataDir, ...parts);
 
+  it.runIf(process.getuid?.() !== 0)('is refused, with nothing imported, while a file cannot be read', async () => {
+    const unreadable = at('skills', 'review', 'references', 'checklist.md');
+    await chmod(unreadable, 0);
+    await expect(start()).rejects.toThrow(`Cannot read ${unreadable} as user`);
+    await expect(start()).rejects.toThrow('chown -R');
+    expect(await readSettings(database.db)).toBeNull();
+    expect(existsSync(at('config', 'settings.json'))).toBe(true);
+    await chmod(unreadable, 0o644);
+    await start();
+    expect(store.getSkill('review')?.files.map((file) => file.path)).toContain('references/checklist.md');
+  });
+
   it('serves the same settings, workspaces, usage and skills, over the same token', async () => {
     await start();
     expect(store.getSettings()).toEqual({
@@ -78,7 +90,7 @@ describe('the first start on an old data dir', () => {
     expect(store.getUsage('release')).toEqual({ count: 2, lastUsedAt: null });
     expect(store.getSkills().map((skill) => skill.name)).toEqual(['release', 'review']);
 
-    const app = buildApp({ store, port: 4100, appDistDir: at('no-app') });
+    const app = createApp({ db: database.db, store, port: 4100, appDistDir: at('no-app') });
     expect((await request(app).get('/api/status')).status).toBe(401);
     const status = await request(app).get('/api/status').set('Authorization', 'Bearer fixture-token');
     expect(status.body).toMatchObject({ skillCount: 2, workspaceCount: 2 });

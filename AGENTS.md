@@ -124,7 +124,8 @@ npm run dev:server       # Express + MCP server only (port 3001, on ./data and t
 npm run dev:app          # Vite dev server only (port 3000, proxies /api + /mcp)
 
 # Quality — run before every commit
-npm run check            # biome check --write (fixes what it can) + tsc --noEmit; CI runs `biome ci`
+npm run codegen          # print the GraphQL schema to server/__generated__ (gitignored)
+npm run check            # codegen, then biome check --write (fixes what it can) + tsc --noEmit; CI runs `biome ci`
 npm run check:fix        # biome with auto-fix
 npm run lint / lint:fix  # biome lint only
 npm test                 # vitest run
@@ -149,11 +150,17 @@ npm run db:up / db:down  # a local Postgres (docker-compose.dev.yml)
 | **Biome** | Single formatter+linter on the org config: `useImportType`, `noUnusedImports`, `useBlockStatements`, `noMagicNumbers`, kebab-case filenames, and `no-negation.grit` (negate a logic check with `=== false`, not `!`). Vendored cubeui files are excluded |
 | **Express 5 + @modelcontextprotocol/sdk** | `StreamableHTTPServerTransport` (stateless) for `/mcp`; the CLI entry (`server/src/cli.ts`) bridges stdio to a local daemon's `/mcp` through `@cubicecho/mcp-daemon`. One `Server` per request/process exposing tools + resources |
 | **Drizzle `1.0.0-rc.5`** | Everything that is kept. Two entry points, never a fallback between them: `index.ts` (Docker) requires `DATABASE_URL`, Postgres 18+ (`db/postgres.ts`); `cli.ts` (the bin) opens PGlite in `DATA_DIR/pg` (`db/pglite.ts`), which no other module may import, and ignores `DATABASE_URL`, since an agent may run in a project that sets its own. PGlite is pinned: its Postgres major must equal compose's, as it holds users' data. Boot refuses a database with migrations it does not know |
-| **Node ≥22.18 type stripping** | Server dev runs `.ts` directly (`node --watch`), no build step; `tsc` with `rewriteRelativeImportExtensions` emits `dist/` for prod — so **use `.ts` extensions in all relative imports** in `server/` and `shared/` |
+| **graphql-yoga 6 + @vantreeseba/drizzle-graphql** | `/graphql`: reads generated from the tables, no generated write; every mutation is hand-written in `server/src/graphql/resolvers.ts` |
+| **Node ≥26 type stripping** | Server dev runs `.ts` directly (`node --watch`), no build step; `tsc` with `rewriteRelativeImportExtensions` emits `dist/` for prod — so **use `.ts` extensions in all relative imports** in `server/` and `shared/` |
 | **Vite + React 19 + shadcn/ui + TanStack Router/Query** | Same frontend stack as sibling repos — plain REST with shared zod DTOs; `react-markdown` + `remark-gfm` for the editor preview |
-| **Single bearer token auth** | `MCP_SKILLS_TOKEN` env or generated into the settings row; guards `/api/*` and `/mcp*`; `SECURE_LOCAL_NET=true` disables auth entirely (trusted-network escape hatch) |
+| **Single bearer token auth** | `MCP_SKILLS_TOKEN` env or generated into the settings row; guards `/api/*`, `/graphql` and `/mcp*`; `SECURE_LOCAL_NET=true` disables auth entirely (trusted-network escape hatch) |
 
 ## Key Conventions
+
+**One set of rules for the operator's writes.** `server/src/api/actions.ts` parses and checks every one; the REST routes
+and the GraphQL mutations only call it. Agents' tools have their own, narrower, guards. All of them write through
+`ConfigStore`, whose methods take a skill's name or `{ id }`. Never enable a generated GraphQL write: it would go around
+the store, and with it versions, guards, the copy in memory and live updates.
 
 **The `shared/` package is the contract.** Config-file shapes and REST DTOs are
 zod schemas in `shared/src/`. The server validates with them at every boundary
