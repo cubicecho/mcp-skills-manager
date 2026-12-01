@@ -130,7 +130,10 @@ npm run codegen          # print the GraphQL schema to server/__generated__, the
 npm run check            # codegen, then biome check --write (fixes what it can) + tsc --noEmit; CI runs `biome ci`
 npm run check:fix        # biome with auto-fix
 npm run lint / lint:fix  # biome lint only
-npm test                 # vitest run
+npm test                 # vitest run: server (node), app (jsdom), then the stories in Chromium
+npm run storybook        # Storybook dev server (port 6006)
+npm run build-storybook  # static Storybook into app/storybook-static
+npx playwright install chromium   # once per machine: the stories run in it
 
 # Build / deploy
 npm run build            # shared typecheck → server tsc → app vite build
@@ -209,6 +212,14 @@ holds each operation to the server's limits at the page sizes in `shared/src/def
 **Live updates:** `app/src/lib/live-updates.ts` follows the `stateChanged` subscription over SSE with `fetch`, as an
 `EventSource` can send no header and the token never goes in a URL. It reconnects, and while it is not connected the
 queries poll instead (`useIsLive`). It lets go of the stream while the page is hidden.
+
+**Stories are tests.** Every app-owned component in `components/domain/` and `components/layouts/`, and every route, has an
+`x.stories.tsx` beside it (none for `components/ui/` or the vendored shells in `components/*.tsx`). Each story is one
+state, has a `play` that asserts it by role and name, and must pass axe (`a11y.test: 'error'`). `parameters.api` is the
+story's server (`app/src/storybook/mock-api.ts`): each operation's `data` is run through the printed schema, and a wrong
+or forgotten answer fails the story. `parameters.route` renders the real route tree at that path. Rows come from
+`app/src/storybook/fixtures.ts`. Tests about behaviour rather than what is on screen stay in jsdom (`x.test.tsx`). One
+Chromium run at a time on a machine.
 
 ## Code Style
 

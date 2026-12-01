@@ -5,7 +5,7 @@ on:
     branches: [main]
   pull_request:
     # feat/graphql-db collects the move to the standard backend (#36).
-    branches: [main, feat/graphql-db]
+    branches: [main, feat/graphql-db, feat/graphql-app]
 
 jobs:
   test:
@@ -20,8 +20,11 @@ jobs:
       - run: npm run codegen
       - run: npx biome ci .
       - run: npm run check:types
+      - name: Install the browser the stories run in
+        run: npx playwright install --with-deps chromium
       - run: npm test
       - run: npm run build
+      - run: npm run build-storybook
 
   postgres:
     runs-on: ubuntu-latest
