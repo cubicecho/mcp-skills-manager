@@ -397,7 +397,8 @@ an agent may start it in a project that sets its own.
 While nobody has an account, anyone who reaches the server may pair a provider, for 15 minutes after it starts (a restart
 opens the window again). **The first person to sign in becomes the admin**, and from then on only the admin changes how
 people sign in. Everyone else who signs in may do everything else, and **everyone the provider vouches for can sign
-in**: use a provider you run or trust. A provider signs in to the account with the address it vouches for. Sessions last
+in**: use a provider you run or trust. A provider signs in to the account with the address it vouches for, so an account
+there needs an email address (heautou's first admin has none until you give it one). Sessions last
 30 days, are listed under **Settings → Your sessions**, and can be ended there. One that ends while you are editing is
 asked for over the page, and your edits stay.
 

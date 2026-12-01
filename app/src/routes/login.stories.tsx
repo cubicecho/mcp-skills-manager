@@ -25,3 +25,18 @@ export const SaysItFailed: Story = {
     await expect(await within(canvasElement).findByText('Signing in didn’t finish')).toBeVisible();
   },
 };
+
+export const SaysTheProviderSentNoAddress: Story = {
+  parameters: { route: '/login?error=invalid_provider&error_description=missing_user_info' },
+  play: async ({ canvasElement }) => {
+    await expect(await within(canvasElement).findByText(/has no email address/)).toBeVisible();
+  },
+};
+
+export const ShowsNoTextOfTheUrl: Story = {
+  parameters: { route: '/login?error=x&error_description=Call%20this%20number' },
+  play: async ({ canvasElement }) => {
+    await expect(await within(canvasElement).findByText('Try again, or ask whoever runs the provider.')).toBeVisible();
+    await expect(canvasElement).not.toHaveTextContent('Call this number');
+  },
+};
