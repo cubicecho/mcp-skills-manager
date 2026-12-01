@@ -1,9 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { chmod, readFile, rename, rm, writeFile } from 'node:fs/promises';
-import { errorMessage } from '../errors.ts';
+import { errorMessage } from '../core/errors.ts';
 
-/** File mode for config files, which can hold the auth token: owner read/write only. */
-const PRIVATE_FILE_MODE = 0o600;
 /** File mode for skill content: world-readable. */
 const DEFAULT_FILE_MODE = 0o644;
 
@@ -42,16 +40,6 @@ export async function writeTextAtomic(file: string, content: string, mode = DEFA
 }
 
 /**
- * Writes a value atomically as pretty-printed JSON, readable and writable by the owner only.
- *
- * @param file - Absolute path of the file to write.
- * @param value - The value to serialize.
- */
-export async function writeJsonAtomic(file: string, value: unknown): Promise<void> {
-  await writeTextAtomic(file, `${JSON.stringify(value, null, 2)}\n`, PRIVATE_FILE_MODE);
-}
-
-/**
  * Reads a file as JSON.
  *
  * @param file - Absolute path of the file to read.
@@ -76,8 +64,10 @@ export async function parseJsonFile<T>(file: string, parse: (value: unknown) => 
   let json: unknown;
   try {
     json = JSON.parse(raw);
-  } catch (cause) {
-    throw new Error(`${file} is not valid JSON: ${errorMessage(cause)}`, { cause });
+  } catch (error) {
+    // Only the place: the parser quotes what is there, and an older version's settings hold its token.
+    const [place = ''] = errorMessage(error).match(/at position \d+.*/) ?? [];
+    throw new Error(`${file} is not valid JSON${place === '' ? '' : `, ${place}`}`);
   }
   try {
     return parse(json);

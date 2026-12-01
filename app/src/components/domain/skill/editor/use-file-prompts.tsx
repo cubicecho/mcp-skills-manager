@@ -1,10 +1,12 @@
+import { ApiErrorCode } from '@mcp-skills/shared';
 import type { ReactNode } from 'react';
 import { useState } from 'react';
 import { isMarkdownPath } from '@/components/domain/skill/editor/skill-file-key';
+import { useFileErrors } from '@/components/domain/skill/editor/use-file-errors';
 import type { PathPrompt } from '@/components/domain/skill/path-prompt-dialog';
 import { Code } from '@/components/ui/code';
+import { failedWith, type SkillBase } from '@/lib/api';
 import { useCreateSkillFolder, useMoveSkillPath, useWriteSkillFile } from '@/lib/queries';
-import { reported } from '@/lib/reported';
 import { useToasts } from '@/lib/toast';
 import type { TreeEntry } from '@/lib/tree';
 
@@ -29,21 +31,43 @@ function pathHint(base: string): ReactNode {
  * Holds the path questions a skill's file list asks — new file, new folder, rename — and what each does
  * with its answer.
  *
- * @param skillName - The skill whose files are changed.
+ * @param skill - The skill whose files are changed. A question keeps the version it was asked at.
  * @param onSelect - Called with a file just created, to open it; `edit` asks for it in the editor.
  * @param onMove - Called with the old and new paths of a rename as it is asked for, before it has happened.
  * @returns The question now open (`null` for none), `close` to dismiss it, and one opener per question.
  */
 export function useFilePrompts(
-  skillName: string,
+  skill: SkillBase,
   onSelect: (path: string, options?: { edit?: boolean }) => void,
   onMove: (from: string, to: string) => void,
 ) {
   const toast = useToasts();
-  const writeFile = useWriteSkillFile(skillName);
-  const createFolder = useCreateSkillFolder(skillName);
-  const movePath = useMoveSkillPath(skillName);
+  const writeFile = useWriteSkillFile(skill.id);
+  const createFolder = useCreateSkillFolder(skill.id);
+  const movePath = useMoveSkillPath(skill.id);
+  const onFailure = useFileErrors(skill.id);
+  const { version: baseVersion } = skill;
   const [prompt, setPrompt] = useState<PathPrompt | null>(null);
+
+  /**
+   * Waits for a request, reporting a failure.
+   *
+   * @param request - The request.
+   * @returns True once it succeeded, and false when the file list was stale, which closes the question: it was asked
+   * about what is no longer there. Throws on another failure, which keeps it open.
+   */
+  const attempt = async (request: Promise<unknown>): Promise<boolean> => {
+    try {
+      await request;
+      return true;
+    } catch (error) {
+      onFailure(error);
+      if (failedWith(error, ApiErrorCode.StaleEdit)) {
+        return false;
+      }
+      throw error;
+    }
+  };
 
   const newFile = (base = '') =>
     setPrompt({
@@ -54,8 +78,9 @@ export function useFilePrompts(
       submitLabel: 'Create file',
       onSubmit: async (rel) => {
         const path = base ? `${base}/${rel}` : rel;
-        await reported(writeFile.mutateAsync({ path, content: '', encoding: 'utf8' }), toast.apiError);
-        onSelect(path, { edit: isMarkdownPath(path) });
+        if (await attempt(writeFile.mutateAsync({ path, content: '', baseVersion, mustBeNew: true }))) {
+          onSelect(path, { edit: isMarkdownPath(path) });
+        }
       },
     });
 
@@ -66,7 +91,7 @@ export function useFilePrompts(
       label: base ? 'Name' : 'Path',
       placeholder: base ? 'examples' : 'reference/examples',
       submitLabel: 'Create folder',
-      onSubmit: (rel) => reported(createFolder.mutateAsync({ path: base ? `${base}/${rel}` : rel }), toast.apiError),
+      onSubmit: (rel) => attempt(createFolder.mutateAsync({ path: base ? `${base}/${rel}` : rel, baseVersion })),
     });
 
   const rename = (entry: TreeEntry) =>
@@ -78,8 +103,9 @@ export function useFilePrompts(
       submitLabel: 'Rename',
       onSubmit: async (next) => {
         onMove(entry.path, next);
-        await reported(movePath.mutateAsync({ from: entry.path, to: next }), toast.apiError);
-        toast.success(`Renamed to ${next}`);
+        if (await attempt(movePath.mutateAsync({ from: entry.path, to: next, baseVersion }))) {
+          toast.success(`Renamed to ${next}`);
+        }
       },
     });
 

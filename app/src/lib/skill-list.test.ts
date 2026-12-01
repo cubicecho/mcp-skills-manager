@@ -1,18 +1,12 @@
-import { type SkillSummary, skillSummarySchema } from '@mcp-skills/shared';
 import { describe, expect, it } from 'vitest';
+import type { SkillSummary } from '@/lib/api';
+import { aSkill as aDetail } from '@/test/fixtures';
 import { collectTags, filterAndSort, isFiltering, NO_FILTERS } from './skill-list';
 
 /** A listed skill, with only what a test cares about spelled out. */
 function aSkill(name: string, overrides: Partial<SkillSummary> = {}): SkillSummary {
-  return skillSummarySchema.parse({
-    name,
-    description: '',
-    format: 'dir',
-    path: `${name}/SKILL.md`,
-    updatedAt: '2026-01-01T00:00:00.000Z',
-    files: [],
-    ...overrides,
-  });
+  const { body: _, ...summary } = aDetail({ name, ...overrides });
+  return summary;
 }
 
 const names = (skills: SkillSummary[]) => skills.map((skill) => skill.name);

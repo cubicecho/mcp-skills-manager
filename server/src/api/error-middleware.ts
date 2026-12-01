@@ -1,12 +1,26 @@
+import type { ApiError } from '@mcp-skills/shared';
 import { HttpStatus } from '@mcp-skills/shared';
 import type { NextFunction, Request, Response } from 'express';
-import { ZodError } from 'zod';
-import { HttpError } from '../errors.ts';
+import { ZodError, z } from 'zod';
+import { HttpError, loggableError } from '../core/errors.ts';
+
+/** What body-parser failed at, by the type it gives its error. */
+const BODY_FAILURES: Readonly<Record<string, string>> = Object.freeze({
+  'entity.too.large': 'The body is too large',
+  'entity.parse.failed': 'The body is not JSON',
+});
+
+/** The statuses it gives it. */
+const BODY_STATUSES = [HttpStatus.BadRequest, HttpStatus.PayloadTooLarge, HttpStatus.UnsupportedMediaType];
+
+/** What body-parser throws: an error that carries the body, or a part of it, beside its status. */
+const bodyErrorSchema = z.object({ type: z.string(), status: z.literal(BODY_STATUSES) });
 
 /**
- * Renders every thrown error as the JSON envelope { error, detail? }.
+ * Renders every thrown error as the JSON envelope { error, detail?, code? }.
  *
- * @param err - What a handler threw: a ZodError answers 400, an HttpError its own status, anything else 500.
+ * @param err - What was thrown: a ZodError answers 400, an HttpError and a body that cannot be read their own status,
+ * anything else 500.
  * @param _req - Unused.
  * @param res - The response to end.
  * @param _next - Unused; Express tells an error middleware by its four parameters.
@@ -20,10 +34,22 @@ export function errorMiddleware(err: unknown, _req: Request, res: Response, _nex
     return;
   }
   if (err instanceof HttpError) {
-    res.status(err.status).json({ error: err.message, ...(err.detail ? { detail: err.detail } : {}) });
+    const body: ApiError = {
+      error: err.message,
+      ...(err.detail ? { detail: err.detail } : {}),
+      ...(err.code === undefined ? {} : { code: err.code }),
+    };
+    res.status(err.status).json(body);
     return;
   }
-  console.error('Unhandled API error:', err);
+  const body = bodyErrorSchema.safeParse(err);
+  if (body.success) {
+    // Not logged, nor its message sent: either quotes the body.
+    const error = BODY_FAILURES[body.data.type] ?? 'The body could not be read';
+    res.status(body.data.status).json({ error });
+    return;
+  }
+  console.error('Unhandled API error:', loggableError(err));
   // The cause stays in the log: its message can name paths and internals the caller has no use for.
   res.status(HttpStatus.InternalServerError).json({ error: 'Internal server error' });
 }

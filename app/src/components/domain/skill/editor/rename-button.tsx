@@ -1,8 +1,9 @@
-import { type SkillDetail, slugSchema } from '@mcp-skills/shared';
+import { slugSchema } from '@mcp-skills/shared';
 import { useState } from 'react';
 import { PathPromptDialog } from '@/components/domain/skill/path-prompt-dialog';
 import { Button } from '@/components/ui/button';
 import { Pencil } from '@/components/ui/icons';
+import type { SkillDetail } from '@/lib/api';
 import { useUpdateSkill } from '@/lib/queries';
 import { reported } from '@/lib/reported';
 import { useToasts } from '@/lib/toast';
@@ -10,15 +11,12 @@ import { useToasts } from '@/lib/toast';
 /** The button that renames a skill through a prompt dialog. */
 export function RenameButton({
   skill,
-  onRenamed,
 }: {
   /** The skill to rename. */
   skill: SkillDetail;
-  /** Called with the new name once the rename has been saved. */
-  onRenamed: (name: string) => void;
 }) {
   const toast = useToasts();
-  const update = useUpdateSkill(skill.name);
+  const update = useUpdateSkill(skill.id);
   const [open, setOpen] = useState(false);
   return (
     <>
@@ -34,7 +32,7 @@ export function RenameButton({
           onClose={() => setOpen(false)}
           prompt={{
             title: 'Rename skill',
-            description: 'The id is the file or folder name on disk, and clients load the skill by it.',
+            description: 'Clients load the skill by its id, and an export names its file or folder after it.',
             label: 'Skill id',
             initial: skill.name,
             submitLabel: 'Rename',
@@ -43,9 +41,11 @@ export function RenameButton({
                 ? undefined
                 : 'Must be a lowercase slug (letters, digits, dots, dashes, underscores).',
             onSubmit: async (next) => {
-              const result = await reported(update.mutateAsync({ name: next }), toast.apiError);
+              const result = await reported(
+                update.mutateAsync({ name: next, baseVersion: skill.version }),
+                toast.apiError,
+              );
               toast.success(`Renamed to ${result.name}`);
-              onRenamed(result.name);
             },
           }}
         />

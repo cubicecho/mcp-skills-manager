@@ -8,6 +8,8 @@ data
 # Build outputs (rebuilt inside the image)
 dist
 **/dist
+**/storybook-static
+**/__generated__
 
 # VCS, tests, local config
 .git

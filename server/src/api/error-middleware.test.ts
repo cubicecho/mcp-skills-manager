@@ -2,7 +2,7 @@ import { HttpStatus } from '@mcp-skills/shared';
 import express from 'express';
 import request from 'supertest';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { HttpError } from '../errors.ts';
+import { HttpError } from '../core/errors.ts';
 import { errorMiddleware } from './error-middleware.ts';
 
 /**

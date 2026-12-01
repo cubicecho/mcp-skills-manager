@@ -1,7 +1,7 @@
 ---
 layout: base.njk
 title: Docs
-description: MCP Skills Manager documentation — skill formats, workspaces, configuration, REST API, and MCP endpoints.
+description: MCP Skills Manager documentation — skill formats, workspaces, configuration, API, and MCP endpoints.
 permalink: /docs/
 ---
 
@@ -11,11 +11,14 @@ permalink: /docs/
       <aside class="toc">
         <p class="toc-title">On this page</p>
         <nav>
-          <a href="#skills">Skills on disk</a>
+          <a href="#skills">Skills as files</a>
           <a href="#frontmatter">Frontmatter</a>
           <a href="#workspaces">Workspaces</a>
+          <a href="#versions">Version history</a>
+          <a href="#transfer">Export and import</a>
           <a href="#config">Configuration</a>
-          <a href="#api">REST API</a>
+          <a href="#sign-in">Signing in</a>
+          <a href="#api">API</a>
           <a href="#mcp">MCP endpoints</a>
           <a href="#tool-modes">Tool modes</a>
           <a href="#resources">Resources</a>
@@ -32,8 +35,9 @@ permalink: /docs/
           <a href="{{ site.repo }}/blob/main/README.md">README on GitHub</a>.
         </p>
 
-        <h2 id="skills">Skills on disk</h2>
-        <p>Skills live under <code>DATA_DIR/skills/</code> in either of two shapes. Both use YAML frontmatter
+        <h2 id="skills">Skills as files</h2>
+        <p>Skills are kept in the database, with their supporting files and earlier versions. As files — uploaded,
+          exported, imported, or in a git repo — a skill has one of two shapes. Both use YAML frontmatter
           (<code>name</code>, <code>description</code>) followed by the markdown body.</p>
 
         <h3>Flat file</h3>
@@ -49,13 +53,13 @@ description: Write clear, conventional git commit messages.
 
         <h3>Directory (Claude Code convention)</h3>
         <p>A <code>&lt;name&gt;/SKILL.md</code> plus any supporting files — reference docs, scripts, templates:</p>
-        <pre class="code"><code>skills/pdf-forms/
+        <pre class="code"><code>pdf-forms/
 ├── SKILL.md           <span class="cmt"># frontmatter + body</span>
 ├── reference.md       <span class="cmt"># supporting file</span>
 └── scripts/fill.py    <span class="cmt"># nested supporting file</span></code></pre>
         <p>Supporting files are listed on the skill and referenced in the rendered tool output, so the agent knows
-          they exist. Manage them from the web UI's file tree — create, upload, rename, delete, or export the whole
-          skill as a <code>.zip</code> — or edit them directly on disk.</p>
+          they exist. Manage them from the web UI's file tree — create, upload, move, rename, delete, or export the whole
+          skill as a <code>.zip</code>.</p>
 
         <h3 id="frontmatter">Frontmatter</h3>
         <p>The <code>name</code> must be a slug: lowercase letters, digits, <code>.</code>, <code>_</code>,
@@ -63,12 +67,12 @@ description: Write clear, conventional git commit messages.
           resource URI (<code>skill://&lt;name&gt;</code>). <code>description</code> is surfaced as the MCP
           tool/resource description. An optional <code>tags</code> key (a comma-separated string or a YAML list)
           organises skills and feeds the <code>search_skills</code> filter. <code>readonly: true</code> stops agents
-          from modifying the skill over MCP (the web UI and REST API can still edit it). Unknown frontmatter keys are
+          from modifying the skill over MCP (people and scripts still can). Unknown frontmatter keys are
           preserved across round-trips.</p>
 
         <h2 id="workspaces">Workspaces</h2>
         <p>A <strong>workspace</strong> is a named subset of skills served at its own <code>/mcp/w/&lt;slug&gt;</code>
-          endpoint. It is a JSON file at <code>DATA_DIR/config/workspaces/&lt;slug&gt;.json</code>:</p>
+          endpoint:</p>
         <pre class="code"><code>{
   "name": "Backend",
   "slug": "backend",
@@ -77,67 +81,80 @@ description: Write clear, conventional git commit messages.
   "skills": ["commit-messages", "pdf-forms"]
 }</code></pre>
         <p>Served at <code>/mcp/w/backend</code> over HTTP and via <code>--workspace backend</code> over stdio.
-          The slug is derived from the name and doubles as the filename. Manage workspaces from the
-          <strong>Workspaces</strong> page in the web UI, or edit the files directly — changes are picked up
-          automatically.</p>
+          The slug is derived from the name. Manage workspaces from the <strong>Workspaces</strong> page in the web UI,
+          or over GraphQL.</p>
+
+        <h2 id="versions">Version history</h2>
+        <p>Each save of a skill's content keeps the version before it, up to 100 of them. <strong>Version history</strong>
+          in the skill's toolbar compares one with the present and restores it, as a new version. An edit can carry the
+          version it was based on: it is refused when what it changes has changed since, and the web UI then shows both
+          sides to keep one.</p>
+
+        <h2 id="transfer">Export and import</h2>
+        <pre class="code"><code>mcp-skills export &lt;dir&gt;   <span class="cmt"># every skill as SKILL.md folders and .md files</span>
+mcp-skills import &lt;dir&gt;   <span class="cmt"># load such a folder; --replace overwrites what differs</span>
+
+<span class="cmt"># with Docker, whose server must be running</span>
+docker compose exec mcp-skills-manager node server/dist/skills.js export /data/export</code></pre>
+        <p>Neither deletes anything. An export is the way to back up readable skills, or to keep them in git.</p>
 
         <h2 id="config">Configuration</h2>
-        <p>Everything lives under <code>DATA_DIR</code> (default <code>./data</code> locally,
-          <code>/data</code> in Docker). Config files are written atomically with mode <code>0600</code>. Edits on
-          disk are watched (debounced) and hot-reloaded; you can also force a re-read:</p>
-        <pre class="code"><code>curl -X POST -H "Authorization: Bearer $MCP_SKILLS_TOKEN" \
-  http://localhost:3000/api/reload</code></pre>
-        <pre class="code"><code>data/
-├── config/
-│   ├── settings.json          <span class="cmt"># port, auth token, auth/authoring toggles, tool mode, httpLiveUpdates</span>
-│   └── workspaces/
-│       └── &lt;slug&gt;.json        <span class="cmt"># one file per workspace</span>
-└── skills/
-    ├── &lt;name&gt;.md              <span class="cmt"># flat-file skill</span>
-    └── &lt;name&gt;/                <span class="cmt"># directory-format skill</span>
-        ├── SKILL.md
-        └── &lt;supporting files&gt;</code></pre>
+        <p>Skills, workspaces, settings and usage are in the database. Nothing reads them from disk.</p>
+        <div class="table-scroll">
+          <table>
+            <thead><tr><th>How it runs</th><th>Database</th></tr></thead>
+            <tbody>
+              <tr><td>The server (Docker, <code>npm start</code>)</td><td>The Postgres 18 or later that <code>DATABASE_URL</code> names</td></tr>
+              <tr><td>The <code>mcp-skills</code> command</td><td>Its own, in <code>DATA_DIR/pg</code> (PGlite, nothing to install)</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <p>A 4.x data dir is imported on the first start; everything that breaks is under
+          <a href="{{ site.repo }}/blob/main/README.md#upgrading">Upgrading</a>.</p>
 
         <h3>Environment variables</h3>
         <div class="table-scroll">
           <table>
             <thead><tr><th>Variable</th><th>Default</th><th>Description</th></tr></thead>
             <tbody>
-              <tr><td><code>DATA_DIR</code></td><td><code>./data</code></td><td>Root directory for skills and config</td></tr>
-              <tr><td><code>PORT</code></td><td><code>3000</code></td><td>HTTP listen port (or <code>settings.json</code>)</td></tr>
-              <tr><td><code>MCP_SKILLS_TOKEN</code></td><td>—</td><td>Bearer token; overrides <code>settings.json</code></td></tr>
-              <tr><td><code>SECURE_LOCAL_NET</code></td><td><code>false</code></td><td><code>true</code> disables auth entirely (trusted networks only)</td></tr>
+              <tr><td><code>DATABASE_URL</code></td><td>—</td><td>Required by the server: a <code>postgres://</code> URL</td></tr>
+              <tr><td><code>BETTER_AUTH_SECRET</code></td><td>—</td><td>Required by the server: signs sessions, 32 random characters or more</td></tr>
+              <tr><td><code>APP_URL</code></td><td><code>http://localhost:&lt;port&gt;</code></td><td>Where people open the server. Pages of other origins are refused</td></tr>
+              <tr><td><code>OIDC_ISSUER</code>, <code>OIDC_CLIENT_ID</code>, <code>OIDC_CLIENT_SECRET</code></td><td>—</td><td>The provider people sign in with; or pair one on the sign-in page</td></tr>
+              <tr><td><code>SECURE_LOCAL_NET</code></td><td><code>false</code></td><td><code>true</code> signs in whoever opens the web UI and opens <code>/mcp</code> (trusted networks only)</td></tr>
+              <tr><td><code>PORT</code></td><td><code>3000</code></td><td>HTTP listen port</td></tr>
+              <tr><td><code>DATA_DIR</code></td><td><code>./data</code> for the server, <code>~/.local/share/mcp-skills-manager</code> for the command</td><td>Where an older version's files are imported from, and the command's database</td></tr>
+              <tr><td><code>TRUST_PROXY</code></td><td><code>false</code></td><td>How many reverse proxies in front may say who a client is, or their addresses</td></tr>
             </tbody>
           </table>
         </div>
-        <p>If no token is configured and <code>SECURE_LOCAL_NET</code> is not set, a random token is generated into
-          <code>settings.json</code> on first run and logged once.</p>
 
-        <h2 id="api">REST API</h2>
-        <p>Management API under <code>/api</code>, bearer auth, JSON in/out. Errors are non-2xx with
+        <h2 id="sign-in">Signing in</h2>
+        <p><strong>People</strong> sign in through an OpenID Connect provider: paste the setup URL it gives on the sign-in
+          page of a new server, within 15 minutes of its start, or name one with <code>OIDC_ISSUER</code> and the rest.
+          The first to sign in is the admin.</p>
+        <p><strong>Agents and scripts</strong> send an API key, made under <strong>Settings → API keys</strong> and shown
+          once. Revoking one cuts off whatever uses it at once.</p>
+        <p>On your own computer, <code>mcp-skills</code> and <code>mcp-skills serve</code> need neither: they listen on
+          127.0.0.1 alone, and opening the web UI signs you in.</p>
+
+        <h2 id="api">API</h2>
+        <p>Everything is at <code>POST /graphql</code>, with an API key or a session in <code>Authorization: Bearer</code>:
+          reads generated from the tables, and a mutation for every write.</p>
+        <pre class="code"><code>curl http://localhost:3000/graphql \
+  -H "Authorization: Bearer $API_KEY" -H "Content-Type: application/json" \
+  -d '{"query":"{ skills { id name version } }"}'</code></pre>
+        <p>Files go over plain HTTP, and address a skill by its id. Errors there are non-2xx with
           <code>{ "error": "...", "detail": "..." }</code>.</p>
         <div class="table-scroll">
           <table>
             <thead><tr><th>Method &amp; path</th><th>Purpose</th></tr></thead>
             <tbody>
-              <tr><td><code>GET /api/status</code></td><td>Version, uptime, skill/workspace counts, auth mode, port</td></tr>
-              <tr><td><code>GET /api/settings</code></td><td>Read auth/authoring toggles, tool mode, live updates</td></tr>
-              <tr><td><code>PATCH /api/settings</code></td><td>Update <code>authoringEnabled</code> / <code>disabledAuthoringTools</code> / <code>skillToolMode</code> / <code>httpLiveUpdates</code></td></tr>
-              <tr><td><code>GET /api/skills</code></td><td>List skills (summaries)</td></tr>
-              <tr><td><code>POST /api/skills</code></td><td>Create a skill</td></tr>
-              <tr><td><code>POST /api/skills/import</code></td><td>Import an uploaded <code>.md</code> / directory / zip</td></tr>
-              <tr><td><code>GET /api/skills/:name</code></td><td>Get a skill (with body)</td></tr>
-              <tr><td><code>PATCH /api/skills/:name</code></td><td>Update body/description/tags/global/readOnly, or rename</td></tr>
-              <tr><td><code>DELETE /api/skills/:name</code></td><td>Delete a skill</td></tr>
-              <tr><td><code>GET /api/skills/:name/export</code></td><td>Download the skill as a <code>.zip</code></td></tr>
-              <tr><td><code>GET /api/skills/:name/files/content?path=</code></td><td>Read one supporting file</td></tr>
-              <tr><td><code>PUT /api/skills/:name/files</code></td><td>Add/overwrite a supporting file (promotes to a dir)</td></tr>
-              <tr><td><code>POST /api/skills/:name/folders</code></td><td>Create an empty sub-folder</td></tr>
-              <tr><td><code>POST /api/skills/:name/files/move</code></td><td>Rename / move a file or folder</td></tr>
-              <tr><td><code>DELETE /api/skills/:name/files?path=</code></td><td>Delete a file or folder</td></tr>
-              <tr><td><code>GET/POST /api/workspaces</code></td><td>List / create workspaces</td></tr>
-              <tr><td><code>GET/PATCH/DELETE /api/workspaces/:slug</code></td><td>Get / update / delete a workspace</td></tr>
-              <tr><td><code>POST /api/reload</code></td><td>Re-read all config from disk</td></tr>
+              <tr><td><code>POST /api/skills/import</code></td><td>Create a skill from an uploaded <code>.md</code>, folder or zip, or replace one</td></tr>
+              <tr><td><code>PUT /api/skills/:id/files</code></td><td>Add or overwrite a supporting file</td></tr>
+              <tr><td><code>GET /api/skills/:id/files/content?path=</code></td><td>Read a supporting file</td></tr>
+              <tr><td><code>GET /api/skills/:id/export</code></td><td>Download the skill as a <code>.zip</code></td></tr>
+              <tr><td><code>GET /healthz</code></td><td><code>{ ok, version }</code>, and 503 while the database does not answer. No key needed</td></tr>
             </tbody>
           </table>
         </div>
@@ -149,12 +166,12 @@ description: Write clear, conventional git commit messages.
             <tbody>
               <tr><td><code>ALL /mcp</code></td><td>Every skill — each as a tool and a <code>skill://</code> resource</td></tr>
               <tr><td><code>ALL /mcp/w/&lt;slug&gt;</code></td><td>A workspace's skills only</td></tr>
-              <tr><td><code>mcp-skills-stdio</code></td><td>stdio transport; <code>--data-dir</code>, optional <code>--workspace &lt;slug&gt;</code></td></tr>
+              <tr><td><code>mcp-skills</code></td><td>stdio transport; <code>--workspace &lt;slug&gt;</code>, <code>--data-dir</code>, or <code>--url</code> and <code>--key</code> for a server elsewhere</td></tr>
             </tbody>
           </table>
         </div>
-        <p>The HTTP endpoints speak streamable HTTP and require the bearer token (unless <code>authEnabled</code> is
-          false). Disabled workspaces return 404; auth failures return 401 before any MCP handling.</p>
+        <p>The HTTP endpoints speak streamable HTTP and require an API key (unless <code>SECURE_LOCAL_NET</code> is
+          on). Disabled workspaces return 404; auth failures return 401 before any MCP handling.</p>
 
         <h3 id="list-skills">Discovering skills</h3>
         <p>Every endpoint exposes two discovery meta-tools. <code>list_skills</code> returns a text catalogue of the
@@ -183,8 +200,7 @@ description: Write clear, conventional git commit messages.
           over skill names and file paths, and <code>resources/list</code> is <strong>paginated</strong> with opaque
           cursors.</p>
         <p>Clients that <code>subscribe</code> receive <strong>live updates</strong>
-          (<code>notifications/resources/list_changed</code> and <code>resources/updated</code>) when skills change on
-          disk. This is always on over stdio. Over HTTP it needs <strong>stateful sessions</strong> — enable
+          (<code>notifications/resources/list_changed</code> and <code>resources/updated</code>) when skills change. This is always on over stdio. Over HTTP it needs <strong>stateful sessions</strong> — enable
           <code>httpLiveUpdates</code> in settings and the server keeps a session per client (via
           <code>Mcp-Session-Id</code>) and pushes over SSE; otherwise HTTP stays stateless and clients re-poll
           <code>resources/list</code>.</p>
@@ -194,7 +210,7 @@ description: Write clear, conventional git commit messages.
           their own skills — <code>create_skill</code>, <code>update_skill</code>, <code>edit_skill</code>,
           <code>rename_skill</code>, <code>delete_skill</code>, and supporting-file tools (<code>write_skill_file</code>,
           <code>read_skill_file</code>, <code>create_skill_folder</code>, <code>move_skill_file</code>,
-          <code>delete_skill_file</code>). A skill authored through a workspace endpoint is scoped to that workspace by
+          <code>delete_skill_file</code>), and <code>sync_skill</code> for one linked to git. A skill authored through a workspace endpoint is scoped to that workspace by
           default; skills authored at the root <code>/mcp</code> are global. <code>edit_skill</code> swaps exact passages of a
           skill's body, or of a supporting file, so a small change does not resend the whole text; its edits are all
           written or none is. Toggle the whole feature with <code>authoringEnabled</code> in settings, leave single
@@ -204,11 +220,9 @@ description: Write clear, conventional git commit messages.
 
         <h2 id="security">Security notes</h2>
         <ul class="notes">
-          <li><strong>The auth token is plaintext</strong> in <code>settings.json</code>. Files are mode
-            <code>0600</code>, but anyone with read access to <code>DATA_DIR</code> can read it. Protect the
-            directory.</li>
-          <li><strong>One bearer token guards everything.</strong> Treat it like a password. Set it via
-            <code>MCP_SKILLS_TOKEN</code>.</li>
+          <li><strong>Give each agent a key of its own</strong>, so one can be revoked without the others. Only a key's hash
+            is kept.</li>
+          <li><strong>Everyone your provider vouches for can sign in.</strong> Use one you run or trust.</li>
           <li><strong>Don't expose the server directly to the internet</strong> — it speaks plain HTTP. Put it
             behind a TLS-terminating reverse proxy, or bind to localhost / a private network.</li>
           <li><strong>Skills are content, not code</strong> — the server serves markdown; it doesn't execute

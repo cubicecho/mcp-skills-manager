@@ -1,0 +1,63 @@
+{
+  "type": "diff",
+  "version": "9",
+  "dialect": "postgres",
+  "id": "357a12e5-9a7e-43a0-890a-687ceab82cfe",
+  "prevIds": ["51ef3c65-a0e7-4bc1-aac7-42368ae760c7"],
+  "footprints": [
+    {
+      "statementType": "add_column",
+      "statementTarget": ["column", "public", "skill_files", "executable"],
+      "writes": [
+        "s|col|public.skill_files.executable",
+        "n|col|public.skill_files.executable",
+        "e|col|public.skill_files.executable"
+      ],
+      "reads": ["n|tbl|public.skill_files", "n|sch|public"]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": ["column", "public", "skill_version_files", "executable"],
+      "writes": [
+        "s|col|public.skill_version_files.executable",
+        "n|col|public.skill_version_files.executable",
+        "e|col|public.skill_version_files.executable"
+      ],
+      "reads": ["n|tbl|public.skill_version_files", "n|sch|public"]
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "skill_files",
+        "name": "executable",
+        "type": "boolean",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "false",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "skill_version_files",
+        "name": "executable",
+        "type": "boolean",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "false",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    }
+  ]
+}

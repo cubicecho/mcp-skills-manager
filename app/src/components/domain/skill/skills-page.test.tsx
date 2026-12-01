@@ -1,5 +1,5 @@
 // Beside the page's parts and not its route: the router plugin reads every file under routes/ as a route.
-import type { SkillSummary } from '@mcp-skills/shared';
+
 import {
   createMemoryHistory,
   createRootRoute,
@@ -10,6 +10,7 @@ import {
 import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import type { SkillSummary } from '@/lib/api';
 import { Route as SkillsRoute } from '@/routes/index';
 import { A_SOURCE, aSkill } from '@/test/fixtures';
 
@@ -19,6 +20,7 @@ const updateSkill = vi.fn();
 vi.mock('@/lib/queries', () => ({
   useSkills: () => ({ data: skills, isPending: false, isError: false, error: null, refetch: vi.fn() }),
   useServerStatus: () => ({ data: { port: 3001 } }),
+  useSignInOptions: () => ({ data: undefined }),
   useDeleteSkill: () => ({ mutate: vi.fn(), isPending: false }),
   useUpdateSkill: () => ({ mutate: updateSkill, isPending: false }),
 }));
@@ -96,7 +98,7 @@ describe('the skills page', () => {
 
     await userEvent.click(screen.getByRole('switch', { name: 'Serve "review" on the root /mcp endpoint' }));
 
-    expect(updateSkill.mock.calls[0]?.[0]).toEqual({ global: true });
+    expect(updateSkill.mock.calls[0]?.[0]).toEqual({ global: true, baseVersion: 1 });
   });
 
   it('asks for a first skill when there are none, without filters or an endpoint', async () => {

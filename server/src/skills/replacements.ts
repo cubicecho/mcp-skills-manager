@@ -1,5 +1,5 @@
 import { HttpStatus } from '@mcp-skills/shared';
-import { HttpError } from '../errors.ts';
+import { HttpError } from '../core/errors.ts';
 
 /** One change to part of a text: an exact passage, and the text that takes its place. */
 export interface Replacement {

@@ -1,8 +1,8 @@
 import type { Dirent } from 'node:fs';
-import { readdir, rm } from 'node:fs/promises';
+import { readdir } from 'node:fs/promises';
 import path from 'node:path';
 import { HttpStatus } from '@mcp-skills/shared';
-import { HttpError } from '../errors.ts';
+import { HttpError } from '../core/errors.ts';
 
 /**
  * Normalizes an OS-native path (which may use `\` on Windows) to POSIX separators.
@@ -47,7 +47,8 @@ export function safeRelPath(relPath: string): string {
   const full = path.resolve(skillDir, cleaned);
   const rel = path.relative(skillDir, full);
   const leavesSkillDir = rel === '..' || rel.startsWith(`..${path.sep}`);
-  const escapesSkillDir = rel === '' || leavesSkillDir || path.isAbsolute(rel);
+  const hasNul = rel.includes('\0');
+  const escapesSkillDir = hasNul || rel === '' || leavesSkillDir || path.isAbsolute(rel);
   if (escapesSkillDir) {
     throw new HttpError(
       HttpStatus.BadRequest,
@@ -56,25 +57,6 @@ export function safeRelPath(relPath: string): string {
     );
   }
   return toPosix(rel);
-}
-
-/**
- * Removes now-empty directories, walking up from `dir` until one still holds something.
- *
- * @param dir - Absolute path of the first directory to check.
- * @param stopAt - Absolute path of the ancestor to stop below; it is never removed.
- */
-export async function pruneEmptyDirs(dir: string, stopAt: string): Promise<void> {
-  const isBelowStop = (candidate: string): boolean => candidate !== stopAt && candidate.startsWith(stopAt + path.sep);
-  let current = dir;
-  while (isBelowStop(current)) {
-    const remaining = await readdir(current);
-    if (remaining.length > 0) {
-      break;
-    }
-    await rm(current, { recursive: true, force: true });
-    current = path.dirname(current);
-  }
 }
 
 /** One entry found while walking a directory tree. */

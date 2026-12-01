@@ -15,10 +15,10 @@ import {
   UnsubscribeRequestSchema,
 } from '@modelcontextprotocol/sdk/types.js';
 import { z } from 'zod';
-import { errorMessage } from '../errors.ts';
+import { errorMessage } from '../core/errors.ts';
+import { SERVER_VERSION } from '../core/version.ts';
 import { SkillSearchIndex } from '../skills/search-index.ts';
 import { bundledFiles, skillToolNames } from '../skills/skill-view.ts';
-import { SERVER_VERSION } from '../version.ts';
 import type { AuthoringDeps, AuthoringTool } from './authoring-tools.ts';
 import { buildAuthoringTools, issueSummary } from './authoring-tools.ts';
 import {
@@ -126,14 +126,14 @@ export interface SkillServerDeps {
    * With it, a skill's files are `skill://<name>/<path>` resources whether or not the authoring tools are enabled,
    * and its `prompts/*.md` files are served as MCP prompts.
    */
-  readSupportingFile?: (skillName: string, relPath: string) => Promise<SkillFileRead>;
+  readSupportingFile?: (skillName: string, relPath: string) => Promise<Omit<SkillFileRead, 'version'>>;
   /**
    * Called with a skill's name whenever its body is loaded through a tool (its own or `load_skill`), for usage
    * analytics; it must not throw.
    */
   onSkillLoaded?: (skillName: string) => void;
   /**
-   * Registers a listener fired whenever the served skill set changes on disk, and returns its unsubscribe function.
+   * Registers a listener fired whenever the served skill set changes, and returns its unsubscribe function.
    *
    * @remarks
    * When present, the server advertises `listChanged` for resources and prompts plus resource `subscribe`, and
@@ -419,7 +419,7 @@ function registerResourceHandlers(server: Server, deps: SkillServerDeps): void {
     if (canReadFile === false) {
       throw resourceNotFound(uri);
     }
-    let file: SkillFileRead;
+    let file: Awaited<ReturnType<NonNullable<SkillServerDeps['readSupportingFile']>>>;
     try {
       file = await readSupportingFile(skillName, relPath);
     } catch (err) {
@@ -587,7 +587,7 @@ function notifyQuietly(method: string, sent: Promise<void>): void {
 }
 
 /**
- * Registers resource subscriptions, and pushes notifications when the served skill set changes on disk.
+ * Registers resource subscriptions, and pushes notifications when the served skill set changes.
  *
  * @param server - The MCP server to register the handlers on.
  * @param onSkillsChanged - Registers a change listener and returns its unsubscribe function.
@@ -612,7 +612,7 @@ function registerLiveUpdates(
     return {};
   });
 
-  // A disk change may touch any skill, so say the list moved and nudge every subscribed URI. Over-notifying
+  // A change may touch any skill, so say the list moved and nudge every subscribed URI. Over-notifying
   // beats diffing: the client re-reads, and the content is authoritative either way.
   const unsubscribe = onSkillsChanged(() => {
     notifyQuietly('resources/list_changed', server.sendResourceListChanged());

@@ -1,0 +1,1821 @@
+{
+  "type": "diff",
+  "version": "9",
+  "dialect": "postgres",
+  "id": "51ef3c65-a0e7-4bc1-aac7-42368ae760c7",
+  "prevIds": ["4354b622-ba5f-41c2-8331-9b65a80df26e"],
+  "footprints": [
+    {
+      "statementType": "create_table",
+      "statementTarget": ["table", "public", "file_blobs"],
+      "writes": [
+        "s|tbl|public.file_blobs",
+        "n|tbl|public.file_blobs",
+        "e|tbl|public.file_blobs",
+        "n|rel|public.file_blobs",
+        "n|type|public.file_blobs",
+        "n|rel|public.file_blobs_pkey"
+      ],
+      "reads": ["n|sch|public"]
+    },
+    {
+      "statementType": "create_table",
+      "statementTarget": ["table", "public", "skill_files"],
+      "writes": [
+        "s|tbl|public.skill_files",
+        "n|tbl|public.skill_files",
+        "e|tbl|public.skill_files",
+        "n|rel|public.skill_files",
+        "n|type|public.skill_files",
+        "n|rel|public.skill_files_pkey"
+      ],
+      "reads": ["n|sch|public"]
+    },
+    {
+      "statementType": "create_table",
+      "statementTarget": ["table", "public", "skill_sources"],
+      "writes": [
+        "s|tbl|public.skill_sources",
+        "n|tbl|public.skill_sources",
+        "e|tbl|public.skill_sources",
+        "n|rel|public.skill_sources",
+        "n|type|public.skill_sources",
+        "n|rel|public.skill_sources_pkey"
+      ],
+      "reads": ["n|sch|public"]
+    },
+    {
+      "statementType": "create_table",
+      "statementTarget": ["table", "public", "skill_version_files"],
+      "writes": [
+        "s|tbl|public.skill_version_files",
+        "n|tbl|public.skill_version_files",
+        "e|tbl|public.skill_version_files",
+        "n|rel|public.skill_version_files",
+        "n|type|public.skill_version_files",
+        "n|rel|public.skill_version_files_pkey"
+      ],
+      "reads": ["n|sch|public"]
+    },
+    {
+      "statementType": "create_table",
+      "statementTarget": ["table", "public", "skill_versions"],
+      "writes": [
+        "s|tbl|public.skill_versions",
+        "n|tbl|public.skill_versions",
+        "e|tbl|public.skill_versions",
+        "n|rel|public.skill_versions",
+        "n|type|public.skill_versions",
+        "n|rel|public.skill_versions_pkey"
+      ],
+      "reads": ["n|sch|public"]
+    },
+    {
+      "statementType": "create_table",
+      "statementTarget": ["table", "public", "skills"],
+      "writes": [
+        "s|tbl|public.skills",
+        "n|tbl|public.skills",
+        "e|tbl|public.skills",
+        "n|rel|public.skills",
+        "n|type|public.skills",
+        "n|rel|public.skills_pkey"
+      ],
+      "reads": ["n|sch|public"]
+    },
+    {
+      "statementType": "drop_index",
+      "statementTarget": ["index", "public", "skill_usage", "uq_skill_usage_skill_name"],
+      "writes": [
+        "s|idx|public.uq_skill_usage_skill_name",
+        "n|idx|public.uq_skill_usage_skill_name",
+        "e|idx|public.uq_skill_usage_skill_name",
+        "n|rel|public.uq_skill_usage_skill_name"
+      ],
+      "reads": ["n|tbl|public.skill_usage", "n|sch|public", "e|col|public.skill_usage.skill_name"],
+      "sharedWrites": ["e|uniqueness|public.skill_usage.skill_name"]
+    },
+    {
+      "statementType": "drop_index",
+      "statementTarget": ["index", "public", "workspace_skills", "uq_workspace_skills_workspace_id_skill_name"],
+      "writes": [
+        "s|idx|public.uq_workspace_skills_workspace_id_skill_name",
+        "n|idx|public.uq_workspace_skills_workspace_id_skill_name",
+        "e|idx|public.uq_workspace_skills_workspace_id_skill_name",
+        "n|rel|public.uq_workspace_skills_workspace_id_skill_name"
+      ],
+      "reads": [
+        "n|tbl|public.workspace_skills",
+        "n|sch|public",
+        "e|col|public.workspace_skills.workspace_id",
+        "e|col|public.workspace_skills.skill_name"
+      ],
+      "sharedWrites": ["e|uniqueness|public.workspace_skills.skill_name.workspace_id"]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": ["column", "public", "settings", "skills_imported_at"],
+      "writes": [
+        "s|col|public.settings.skills_imported_at",
+        "n|col|public.settings.skills_imported_at",
+        "e|col|public.settings.skills_imported_at"
+      ],
+      "reads": ["n|tbl|public.settings", "n|sch|public"]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": ["column", "public", "skill_usage", "skill_id"],
+      "writes": [
+        "s|col|public.skill_usage.skill_id",
+        "n|col|public.skill_usage.skill_id",
+        "e|col|public.skill_usage.skill_id"
+      ],
+      "reads": ["n|tbl|public.skill_usage", "n|sch|public"]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": ["column", "public", "workspace_skills", "skill_id"],
+      "writes": [
+        "s|col|public.workspace_skills.skill_id",
+        "n|col|public.workspace_skills.skill_id",
+        "e|col|public.workspace_skills.skill_id"
+      ],
+      "reads": ["n|tbl|public.workspace_skills", "n|sch|public"]
+    },
+    {
+      "statementType": "drop_column",
+      "statementTarget": ["column", "public", "skill_usage", "skill_name"],
+      "writes": [
+        "s|col|public.skill_usage.skill_name",
+        "n|col|public.skill_usage.skill_name",
+        "e|col|public.skill_usage.skill_name"
+      ],
+      "reads": ["n|tbl|public.skill_usage", "n|sch|public"]
+    },
+    {
+      "statementType": "drop_column",
+      "statementTarget": ["column", "public", "workspace_skills", "skill_name"],
+      "writes": [
+        "s|col|public.workspace_skills.skill_name",
+        "n|col|public.workspace_skills.skill_name",
+        "e|col|public.workspace_skills.skill_name"
+      ],
+      "reads": ["n|tbl|public.workspace_skills", "n|sch|public"]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": ["index", "public", "file_blobs", "uq_file_blobs_sha256"],
+      "writes": [
+        "s|idx|public.uq_file_blobs_sha256",
+        "n|idx|public.uq_file_blobs_sha256",
+        "e|idx|public.uq_file_blobs_sha256",
+        "n|rel|public.uq_file_blobs_sha256"
+      ],
+      "reads": ["n|tbl|public.file_blobs", "n|sch|public", "n|col|public.file_blobs.sha256"]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": ["index", "public", "skill_files", "uq_skill_files_skill_id_path"],
+      "writes": [
+        "s|idx|public.uq_skill_files_skill_id_path",
+        "n|idx|public.uq_skill_files_skill_id_path",
+        "e|idx|public.uq_skill_files_skill_id_path",
+        "n|rel|public.uq_skill_files_skill_id_path"
+      ],
+      "reads": [
+        "n|tbl|public.skill_files",
+        "n|sch|public",
+        "n|col|public.skill_files.skill_id",
+        "n|col|public.skill_files.path"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": ["index", "public", "skill_files", "idx_skill_files_blob_id"],
+      "writes": [
+        "s|idx|public.idx_skill_files_blob_id",
+        "n|idx|public.idx_skill_files_blob_id",
+        "e|idx|public.idx_skill_files_blob_id",
+        "n|rel|public.idx_skill_files_blob_id"
+      ],
+      "reads": ["n|tbl|public.skill_files", "n|sch|public", "n|col|public.skill_files.blob_id"]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": ["index", "public", "skill_sources", "uq_skill_sources_skill_id"],
+      "writes": [
+        "s|idx|public.uq_skill_sources_skill_id",
+        "n|idx|public.uq_skill_sources_skill_id",
+        "e|idx|public.uq_skill_sources_skill_id",
+        "n|rel|public.uq_skill_sources_skill_id"
+      ],
+      "reads": ["n|tbl|public.skill_sources", "n|sch|public", "n|col|public.skill_sources.skill_id"]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": ["index", "public", "skill_usage", "uq_skill_usage_skill_id"],
+      "writes": [
+        "s|idx|public.uq_skill_usage_skill_id",
+        "n|idx|public.uq_skill_usage_skill_id",
+        "e|idx|public.uq_skill_usage_skill_id",
+        "n|rel|public.uq_skill_usage_skill_id"
+      ],
+      "reads": ["n|tbl|public.skill_usage", "n|sch|public", "n|col|public.skill_usage.skill_id"]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": ["index", "public", "skill_version_files", "uq_skill_version_files_version_id_path"],
+      "writes": [
+        "s|idx|public.uq_skill_version_files_version_id_path",
+        "n|idx|public.uq_skill_version_files_version_id_path",
+        "e|idx|public.uq_skill_version_files_version_id_path",
+        "n|rel|public.uq_skill_version_files_version_id_path"
+      ],
+      "reads": [
+        "n|tbl|public.skill_version_files",
+        "n|sch|public",
+        "n|col|public.skill_version_files.version_id",
+        "n|col|public.skill_version_files.path"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": ["index", "public", "skill_version_files", "idx_skill_version_files_blob_id"],
+      "writes": [
+        "s|idx|public.idx_skill_version_files_blob_id",
+        "n|idx|public.idx_skill_version_files_blob_id",
+        "e|idx|public.idx_skill_version_files_blob_id",
+        "n|rel|public.idx_skill_version_files_blob_id"
+      ],
+      "reads": ["n|tbl|public.skill_version_files", "n|sch|public", "n|col|public.skill_version_files.blob_id"]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": ["index", "public", "skill_versions", "uq_skill_versions_skill_id_version"],
+      "writes": [
+        "s|idx|public.uq_skill_versions_skill_id_version",
+        "n|idx|public.uq_skill_versions_skill_id_version",
+        "e|idx|public.uq_skill_versions_skill_id_version",
+        "n|rel|public.uq_skill_versions_skill_id_version"
+      ],
+      "reads": [
+        "n|tbl|public.skill_versions",
+        "n|sch|public",
+        "n|col|public.skill_versions.skill_id",
+        "n|col|public.skill_versions.version"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": ["index", "public", "skills", "uq_skills_name"],
+      "writes": [
+        "s|idx|public.uq_skills_name",
+        "n|idx|public.uq_skills_name",
+        "e|idx|public.uq_skills_name",
+        "n|rel|public.uq_skills_name"
+      ],
+      "reads": ["n|tbl|public.skills", "n|sch|public", "n|col|public.skills.name"]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": ["index", "public", "workspace_skills", "uq_workspace_skills_workspace_id_skill_id"],
+      "writes": [
+        "s|idx|public.uq_workspace_skills_workspace_id_skill_id",
+        "n|idx|public.uq_workspace_skills_workspace_id_skill_id",
+        "e|idx|public.uq_workspace_skills_workspace_id_skill_id",
+        "n|rel|public.uq_workspace_skills_workspace_id_skill_id"
+      ],
+      "reads": [
+        "n|tbl|public.workspace_skills",
+        "n|sch|public",
+        "n|col|public.workspace_skills.workspace_id",
+        "n|col|public.workspace_skills.skill_id"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": ["index", "public", "workspace_skills", "idx_workspace_skills_skill_id"],
+      "writes": [
+        "s|idx|public.idx_workspace_skills_skill_id",
+        "n|idx|public.idx_workspace_skills_skill_id",
+        "e|idx|public.idx_workspace_skills_skill_id",
+        "n|rel|public.idx_workspace_skills_skill_id"
+      ],
+      "reads": ["n|tbl|public.workspace_skills", "n|sch|public", "n|col|public.workspace_skills.skill_id"]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": ["table", "public", "skill_files"],
+      "writes": [
+        "s|fk|public.skill_files.skill_files_skill_id_skills_id_fkey",
+        "n|fk|public.skill_files.skill_files_skill_id_skills_id_fkey",
+        "e|fk|public.skill_files.skill_files_skill_id_skills_id_fkey",
+        "n|con|public.skill_files.skill_files_skill_id_skills_id_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.skill_files",
+        "n|sch|public",
+        "n|tbl|public.skills",
+        "n|sch|public",
+        "n|col|public.skill_files.skill_id",
+        "n|col|public.skills.id",
+        "e|uniqueness|public.skills.id"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": ["table", "public", "skill_files"],
+      "writes": [
+        "s|fk|public.skill_files.skill_files_blob_id_file_blobs_id_fkey",
+        "n|fk|public.skill_files.skill_files_blob_id_file_blobs_id_fkey",
+        "e|fk|public.skill_files.skill_files_blob_id_file_blobs_id_fkey",
+        "n|con|public.skill_files.skill_files_blob_id_file_blobs_id_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.skill_files",
+        "n|sch|public",
+        "n|tbl|public.file_blobs",
+        "n|sch|public",
+        "n|col|public.skill_files.blob_id",
+        "n|col|public.file_blobs.id",
+        "e|uniqueness|public.file_blobs.id"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": ["table", "public", "skill_sources"],
+      "writes": [
+        "s|fk|public.skill_sources.skill_sources_skill_id_skills_id_fkey",
+        "n|fk|public.skill_sources.skill_sources_skill_id_skills_id_fkey",
+        "e|fk|public.skill_sources.skill_sources_skill_id_skills_id_fkey",
+        "n|con|public.skill_sources.skill_sources_skill_id_skills_id_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.skill_sources",
+        "n|sch|public",
+        "n|tbl|public.skills",
+        "n|sch|public",
+        "n|col|public.skill_sources.skill_id",
+        "n|col|public.skills.id",
+        "e|uniqueness|public.skills.id"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": ["table", "public", "skill_usage"],
+      "writes": [
+        "s|fk|public.skill_usage.skill_usage_skill_id_skills_id_fkey",
+        "n|fk|public.skill_usage.skill_usage_skill_id_skills_id_fkey",
+        "e|fk|public.skill_usage.skill_usage_skill_id_skills_id_fkey",
+        "n|con|public.skill_usage.skill_usage_skill_id_skills_id_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.skill_usage",
+        "n|sch|public",
+        "n|tbl|public.skills",
+        "n|sch|public",
+        "n|col|public.skill_usage.skill_id",
+        "n|col|public.skills.id",
+        "e|uniqueness|public.skills.id"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": ["table", "public", "skill_version_files"],
+      "writes": [
+        "s|fk|public.skill_version_files.skill_version_files_version_id_skill_versions_id_fkey",
+        "n|fk|public.skill_version_files.skill_version_files_version_id_skill_versions_id_fkey",
+        "e|fk|public.skill_version_files.skill_version_files_version_id_skill_versions_id_fkey",
+        "n|con|public.skill_version_files.skill_version_files_version_id_skill_versions_id_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.skill_version_files",
+        "n|sch|public",
+        "n|tbl|public.skill_versions",
+        "n|sch|public",
+        "n|col|public.skill_version_files.version_id",
+        "n|col|public.skill_versions.id",
+        "e|uniqueness|public.skill_versions.id"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": ["table", "public", "skill_version_files"],
+      "writes": [
+        "s|fk|public.skill_version_files.skill_version_files_blob_id_file_blobs_id_fkey",
+        "n|fk|public.skill_version_files.skill_version_files_blob_id_file_blobs_id_fkey",
+        "e|fk|public.skill_version_files.skill_version_files_blob_id_file_blobs_id_fkey",
+        "n|con|public.skill_version_files.skill_version_files_blob_id_file_blobs_id_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.skill_version_files",
+        "n|sch|public",
+        "n|tbl|public.file_blobs",
+        "n|sch|public",
+        "n|col|public.skill_version_files.blob_id",
+        "n|col|public.file_blobs.id",
+        "e|uniqueness|public.file_blobs.id"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": ["table", "public", "skill_versions"],
+      "writes": [
+        "s|fk|public.skill_versions.skill_versions_skill_id_skills_id_fkey",
+        "n|fk|public.skill_versions.skill_versions_skill_id_skills_id_fkey",
+        "e|fk|public.skill_versions.skill_versions_skill_id_skills_id_fkey",
+        "n|con|public.skill_versions.skill_versions_skill_id_skills_id_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.skill_versions",
+        "n|sch|public",
+        "n|tbl|public.skills",
+        "n|sch|public",
+        "n|col|public.skill_versions.skill_id",
+        "n|col|public.skills.id",
+        "e|uniqueness|public.skills.id"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": ["table", "public", "workspace_skills"],
+      "writes": [
+        "s|fk|public.workspace_skills.workspace_skills_skill_id_skills_id_fkey",
+        "n|fk|public.workspace_skills.workspace_skills_skill_id_skills_id_fkey",
+        "e|fk|public.workspace_skills.workspace_skills_skill_id_skills_id_fkey",
+        "n|con|public.workspace_skills.workspace_skills_skill_id_skills_id_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.workspace_skills",
+        "n|sch|public",
+        "n|tbl|public.skills",
+        "n|sch|public",
+        "n|col|public.workspace_skills.skill_id",
+        "n|col|public.skills.id",
+        "e|uniqueness|public.skills.id"
+      ]
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "name": "file_blobs",
+        "isRlsEnabled": false,
+        "entityType": "tables"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "name": "skill_files",
+        "isRlsEnabled": false,
+        "entityType": "tables"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "name": "skill_sources",
+        "isRlsEnabled": false,
+        "entityType": "tables"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "name": "skill_version_files",
+        "isRlsEnabled": false,
+        "entityType": "tables"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "name": "skill_versions",
+        "isRlsEnabled": false,
+        "entityType": "tables"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "name": "skills",
+        "isRlsEnabled": false,
+        "entityType": "tables"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "file_blobs",
+        "name": "id",
+        "type": "uuid",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "uuidv7()",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "file_blobs",
+        "name": "sha256",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "file_blobs",
+        "name": "content",
+        "type": "bytea",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "file_blobs",
+        "name": "size",
+        "type": "integer",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "file_blobs",
+        "name": "created_at",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "now()",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "settings",
+        "name": "skills_imported_at",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "skill_files",
+        "name": "id",
+        "type": "uuid",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "uuidv7()",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "skill_files",
+        "name": "skill_id",
+        "type": "uuid",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "skill_files",
+        "name": "path",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "skill_files",
+        "name": "blob_id",
+        "type": "uuid",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "skill_sources",
+        "name": "id",
+        "type": "uuid",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "uuidv7()",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "skill_sources",
+        "name": "skill_id",
+        "type": "uuid",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "skill_sources",
+        "name": "repo",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "skill_sources",
+        "name": "ref",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "skill_sources",
+        "name": "path",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "skill_sources",
+        "name": "commit",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "skill_sources",
+        "name": "synced_at",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "skill_sources",
+        "name": "created_at",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "now()",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "skill_sources",
+        "name": "updated_at",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "now()",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "skill_usage",
+        "name": "skill_id",
+        "type": "uuid",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "skill_version_files",
+        "name": "id",
+        "type": "uuid",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "uuidv7()",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "skill_version_files",
+        "name": "version_id",
+        "type": "uuid",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "skill_version_files",
+        "name": "path",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "skill_version_files",
+        "name": "blob_id",
+        "type": "uuid",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "skill_versions",
+        "name": "id",
+        "type": "uuid",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "uuidv7()",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "skill_versions",
+        "name": "skill_id",
+        "type": "uuid",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "skill_versions",
+        "name": "version",
+        "type": "integer",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "skill_versions",
+        "name": "format",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "skill_versions",
+        "name": "description",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "skill_versions",
+        "name": "body",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "skill_versions",
+        "name": "tags",
+        "type": "jsonb",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "skill_versions",
+        "name": "frontmatter",
+        "type": "json",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "skill_versions",
+        "name": "change",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "skill_versions",
+        "name": "saved_at",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "skills",
+        "name": "id",
+        "type": "uuid",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "uuidv7()",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "skills",
+        "name": "name",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "skills",
+        "name": "format",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "'file'",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "skills",
+        "name": "description",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "''",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "skills",
+        "name": "body",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "''",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "skills",
+        "name": "tags",
+        "type": "jsonb",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "'[]'",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "skills",
+        "name": "frontmatter",
+        "type": "json",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "'{}'",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "skills",
+        "name": "global",
+        "type": "boolean",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "true",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "skills",
+        "name": "read_only",
+        "type": "boolean",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "false",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "skills",
+        "name": "version",
+        "type": "integer",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "1",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "skills",
+        "name": "change",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "'created'",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "skills",
+        "name": "saved_at",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "now()",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "skills",
+        "name": "created_at",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "now()",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "skills",
+        "name": "updated_at",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "now()",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "workspace_skills",
+        "name": "skill_id",
+        "type": "uuid",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "file_blobs",
+        "name": "uq_file_blobs_sha256",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "sha256",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": true,
+        "where": null,
+        "with": "",
+        "method": "btree",
+        "concurrently": false,
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "skill_files",
+        "name": "uq_skill_files_skill_id_path",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "skill_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          },
+          {
+            "value": "path",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": true,
+        "where": null,
+        "with": "",
+        "method": "btree",
+        "concurrently": false,
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "skill_files",
+        "name": "idx_skill_files_blob_id",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "blob_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": null,
+        "with": "",
+        "method": "btree",
+        "concurrently": false,
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "skill_sources",
+        "name": "uq_skill_sources_skill_id",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "skill_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": true,
+        "where": null,
+        "with": "",
+        "method": "btree",
+        "concurrently": false,
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "skill_usage",
+        "name": "uq_skill_usage_skill_id",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "skill_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": true,
+        "where": null,
+        "with": "",
+        "method": "btree",
+        "concurrently": false,
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "skill_version_files",
+        "name": "uq_skill_version_files_version_id_path",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "version_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          },
+          {
+            "value": "path",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": true,
+        "where": null,
+        "with": "",
+        "method": "btree",
+        "concurrently": false,
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "skill_version_files",
+        "name": "idx_skill_version_files_blob_id",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "blob_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": null,
+        "with": "",
+        "method": "btree",
+        "concurrently": false,
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "skill_versions",
+        "name": "uq_skill_versions_skill_id_version",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "skill_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          },
+          {
+            "value": "version",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": true,
+        "where": null,
+        "with": "",
+        "method": "btree",
+        "concurrently": false,
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "skills",
+        "name": "uq_skills_name",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "name",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": true,
+        "where": null,
+        "with": "",
+        "method": "btree",
+        "concurrently": false,
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "workspace_skills",
+        "name": "uq_workspace_skills_workspace_id_skill_id",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "workspace_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          },
+          {
+            "value": "skill_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": true,
+        "where": null,
+        "with": "",
+        "method": "btree",
+        "concurrently": false,
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "workspace_skills",
+        "name": "idx_workspace_skills_skill_id",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "skill_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": null,
+        "with": "",
+        "method": "btree",
+        "concurrently": false,
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "skill_files",
+        "name": "skill_files_skill_id_skills_id_fkey",
+        "nameExplicit": false,
+        "columns": ["skill_id"],
+        "schemaTo": "public",
+        "tableTo": "skills",
+        "columnsTo": ["id"],
+        "onUpdate": "NO ACTION",
+        "onDelete": "CASCADE",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "skill_files",
+        "name": "skill_files_blob_id_file_blobs_id_fkey",
+        "nameExplicit": false,
+        "columns": ["blob_id"],
+        "schemaTo": "public",
+        "tableTo": "file_blobs",
+        "columnsTo": ["id"],
+        "onUpdate": "NO ACTION",
+        "onDelete": "NO ACTION",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "skill_sources",
+        "name": "skill_sources_skill_id_skills_id_fkey",
+        "nameExplicit": false,
+        "columns": ["skill_id"],
+        "schemaTo": "public",
+        "tableTo": "skills",
+        "columnsTo": ["id"],
+        "onUpdate": "NO ACTION",
+        "onDelete": "CASCADE",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "skill_usage",
+        "name": "skill_usage_skill_id_skills_id_fkey",
+        "nameExplicit": false,
+        "columns": ["skill_id"],
+        "schemaTo": "public",
+        "tableTo": "skills",
+        "columnsTo": ["id"],
+        "onUpdate": "NO ACTION",
+        "onDelete": "CASCADE",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "skill_version_files",
+        "name": "skill_version_files_version_id_skill_versions_id_fkey",
+        "nameExplicit": false,
+        "columns": ["version_id"],
+        "schemaTo": "public",
+        "tableTo": "skill_versions",
+        "columnsTo": ["id"],
+        "onUpdate": "NO ACTION",
+        "onDelete": "CASCADE",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "skill_version_files",
+        "name": "skill_version_files_blob_id_file_blobs_id_fkey",
+        "nameExplicit": false,
+        "columns": ["blob_id"],
+        "schemaTo": "public",
+        "tableTo": "file_blobs",
+        "columnsTo": ["id"],
+        "onUpdate": "NO ACTION",
+        "onDelete": "NO ACTION",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "skill_versions",
+        "name": "skill_versions_skill_id_skills_id_fkey",
+        "nameExplicit": false,
+        "columns": ["skill_id"],
+        "schemaTo": "public",
+        "tableTo": "skills",
+        "columnsTo": ["id"],
+        "onUpdate": "NO ACTION",
+        "onDelete": "CASCADE",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "workspace_skills",
+        "name": "workspace_skills_skill_id_skills_id_fkey",
+        "nameExplicit": false,
+        "columns": ["skill_id"],
+        "schemaTo": "public",
+        "tableTo": "skills",
+        "columnsTo": ["id"],
+        "onUpdate": "NO ACTION",
+        "onDelete": "CASCADE",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "file_blobs",
+        "name": "file_blobs_pkey",
+        "columns": ["id"],
+        "nameExplicit": false,
+        "entityType": "pks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "skill_files",
+        "name": "skill_files_pkey",
+        "columns": ["id"],
+        "nameExplicit": false,
+        "entityType": "pks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "skill_sources",
+        "name": "skill_sources_pkey",
+        "columns": ["id"],
+        "nameExplicit": false,
+        "entityType": "pks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "skill_version_files",
+        "name": "skill_version_files_pkey",
+        "columns": ["id"],
+        "nameExplicit": false,
+        "entityType": "pks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "skill_versions",
+        "name": "skill_versions_pkey",
+        "columns": ["id"],
+        "nameExplicit": false,
+        "entityType": "pks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "skills",
+        "name": "skills_pkey",
+        "columns": ["id"],
+        "nameExplicit": false,
+        "entityType": "pks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "skill_versions",
+        "name": "ck_skill_versions_format",
+        "value": "\"format\" in ('file', 'dir')",
+        "entityType": "checks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "skills",
+        "name": "ck_skills_format",
+        "value": "\"format\" in ('file', 'dir')",
+        "entityType": "checks"
+      }
+    },
+    {
+      "op": "drop",
+      "key": "columns\u0000[\"public\",\"skill_usage\",\"skill_name\"]"
+    },
+    {
+      "op": "drop",
+      "key": "columns\u0000[\"public\",\"workspace_skills\",\"skill_name\"]"
+    },
+    {
+      "op": "drop",
+      "key": "indexes\u0000[\"public\",\"uq_skill_usage_skill_name\"]"
+    },
+    {
+      "op": "drop",
+      "key": "indexes\u0000[\"public\",\"uq_workspace_skills_workspace_id_skill_name\"]"
+    }
+  ]
+}

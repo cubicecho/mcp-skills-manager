@@ -39,7 +39,7 @@ title: false
     <h2>See it</h2>
     <p class="section-lede">
       A React web UI for authoring skills and grouping them into workspaces — a live split-pane markdown editor,
-      full CRUD, and a file manager for directory-format skills. Shown here in dark mode.
+      version history, and a file manager for directory-format skills. Shown here in dark mode.
     </p>
 
     <figure class="shot shot-wide">
@@ -103,7 +103,7 @@ title: false
         <h3>Skills as resources</h3>
         <p>The same content is served as an MCP resource at <code>skill://&lt;name&gt;</code>, for clients that
           browse and attach resources rather than call tools — with templates, argument completion, pagination,
-          and live-update subscriptions when skills change on disk.</p>
+          and live-update subscriptions when skills change.</p>
       </div>
       <div class="feature">
         <div class="feature-icon">🧩</div>
@@ -114,7 +114,7 @@ title: false
       <div class="feature">
         <div class="feature-icon">📝</div>
         <h3>Web editor</h3>
-        <p>A React web UI with a live split-pane markdown editor, full skill CRUD, and a file/folder manager for
+        <p>A React web UI with a live split-pane markdown editor, and a file/folder manager for
           directory-format skills — create, rename, upload, and export as a <code>.zip</code>.</p>
       </div>
       <div class="feature">
@@ -127,19 +127,32 @@ title: false
         <div class="feature-icon">🔌</div>
         <h3>HTTP &amp; stdio</h3>
         <p>Serve over streamable HTTP for networked clients, or over stdio for local ones with the
-          <code>mcp-skills-stdio</code> binary — optionally scoped to a single workspace.</p>
+          <code>mcp-skills</code> command — optionally scoped to a single workspace.</p>
       </div>
       <div class="feature">
         <div class="feature-icon">🗃️</div>
-        <h3>Flat-file config</h3>
-        <p>Skills and workspaces are plain files on disk under <code>DATA_DIR</code> — hand-editable, watched, and
-          hot-reloaded. The web UI and the filesystem are two views of the same source of truth.</p>
+        <h3>In a database</h3>
+        <p>The server keeps skills, their files and workspaces in <strong>Postgres</strong>. The
+          <code>mcp-skills</code> command keeps them in a local database of its own, with nothing to install. An older
+          version's files are imported on the first start.</p>
+      </div>
+      <div class="feature">
+        <div class="feature-icon">🕓</div>
+        <h3>Version history</h3>
+        <p>Every save keeps the version before it, to compare and restore. An edit based on a version someone has since
+          changed is refused, and you choose between the two.</p>
+      </div>
+      <div class="feature">
+        <div class="feature-icon">📦</div>
+        <h3>Export and import</h3>
+        <p><code>export</code> writes every skill to ordinary <code>SKILL.md</code> folders, for a backup or a git repo,
+          and <code>import</code> loads such a folder.</p>
       </div>
       <div class="feature">
         <div class="feature-icon">🔐</div>
-        <h3>One token, one door</h3>
-        <p>A single bearer token guards the management API and every MCP endpoint. Disable it for trusted local
-          networks with <code>SECURE_LOCAL_NET=true</code>.</p>
+        <h3>Sign-in and API keys</h3>
+        <p>People sign in through your OpenID Connect provider, and each agent has a key of its own that can be
+          revoked. On a trusted network, <code>SECURE_LOCAL_NET=true</code> asks nobody.</p>
       </div>
     </div>
   </div>
@@ -160,12 +173,12 @@ title: false
       </div>
       <div class="flow-arrow">→</div>
       <div class="flow-node flow-servers">
-        <strong>Skill files</strong>
-        <span>markdown on disk under <code>DATA_DIR/skills</code></span>
+        <strong>Skills</strong>
+        <span>in Postgres, with their files and versions</span>
       </div>
     </div>
     <p class="flow-caption">
-      The server validates the bearer token, then exposes every skill (or a workspace's subset) as an MCP tool and a
+      The server checks the agent's API key, then exposes every skill (or a workspace's subset) as an MCP tool and a
       <code>skill://</code> resource. Calling a skill's tool returns its markdown body; directory-format skills also
       list their bundled supporting files so the agent knows they exist.
     </p>
@@ -176,33 +189,24 @@ title: false
   <div class="wrap">
     <h2>Quickstart</h2>
 
-    <h3>Docker <span class="pill">recommended · no clone</span></h3>
-    <p>Pull the prebuilt image and run it — nothing to build:</p>
-    <pre class="code"><code>docker run -d -p 3000:3000 -v ./data:/data \
-  -e MCP_SKILLS_TOKEN=your-secret-token \
-  {{ site.dockerImage }}:latest</code></pre>
-    <p>Open <code>http://localhost:3000</code>, enter your token, and start writing skills. All state lives in
-      <code>./data</code>, bind-mounted to <code>/data</code> in the container — delete the container anytime;
-      your skills and config stay on the host. Every release is published to
+    <h3>Docker Compose <span class="pill">recommended</span></h3>
+    <p>Brings up the server and its Postgres 18:</p>
+    <pre class="code"><code>git clone https://github.com/cubicecho/mcp-skills-manager &amp;&amp; cd mcp-skills-manager
+echo "BETTER_AUTH_SECRET=$(openssl rand -hex 32)" &gt;&gt; .env   <span class="cmt"># once; keep it</span>
+docker compose up -d</code></pre>
+    <p>Open <code>http://localhost:3000</code> and pair the OpenID Connect provider people sign in with: the first to
+      sign in is the admin. Then make an API key for each agent under <strong>Settings</strong>. On a private network,
+      <code>SECURE_LOCAL_NET=true</code> needs neither. Every release is published to
       <a href="{{ site.dockerHub }}">Docker Hub (<code>{{ site.dockerImage }}</code>)</a> and GHCR
       (<code>{{ site.ghcrImage }}</code>), tagged <code>latest</code> and the semver version.</p>
 
-    <h3>Docker Compose</h3>
-    <p>Prefer Compose, or want to build from source and tweak it? Clone the repo and bring it up:</p>
-    <pre class="code"><code>git clone https://github.com/cubicecho/mcp-skills-manager &amp;&amp; cd mcp-skills-manager
-cp .env.example .env      <span class="cmt"># set a real MCP_SKILLS_TOKEN</span>
-docker compose up -d</code></pre>
-    <p>The bundled <code>docker-compose.yml</code> mounts <code>./data</code> at <code>/data</code> and serves on
-      <code>:3000</code>.</p>
-
-    <h3>Bare Node <span class="pill">Node ≥ 22.18</span></h3>
+    <h3>Bare Node <span class="pill">Node ≥ 26</span></h3>
     <pre class="code"><code>npm install
 npm run build    <span class="cmt"># shared → server → app</span>
-MCP_SKILLS_TOKEN=your-secret-token npm start</code></pre>
+npm start        <span class="cmt"># needs DATABASE_URL (Postgres 18+) and BETTER_AUTH_SECRET</span></code></pre>
     <p>Listens on port 3000 (override with <code>PORT</code>) and serves the built web UI alongside the MCP and
-      management endpoints. For development, <code>npm run dev</code> runs the server on <code>:3001</code> and the
-      Vite UI on <code>:3000</code>; on first run a token is generated into
-      <code>data/config/settings.json</code> and logged.</p>
+      GraphQL endpoints. For development, <code>npm run dev</code> runs the server on <code>:3001</code> and the
+      Vite UI on <code>:3000</code>, on a database of its own, and opening it on your computer signs you in.</p>
   </div>
 </section>
 
@@ -211,18 +215,19 @@ MCP_SKILLS_TOKEN=your-secret-token npm start</code></pre>
     <h2>Connect a client</h2>
     <p>Point <strong>Claude Code</strong> at the aggregate endpoint — every skill, as a tool and a resource:</p>
     <pre class="code"><code>claude mcp add --transport http skills http://localhost:3000/mcp \
-  --header "Authorization: Bearer &lt;token&gt;"</code></pre>
+  --header "Authorization: Bearer &lt;API key&gt;"</code></pre>
 
     <p>Or a <strong>workspace</strong> — just the skills that client should see:</p>
     <pre class="code"><code>claude mcp add --transport http backend http://localhost:3000/mcp/w/backend \
-  --header "Authorization: Bearer &lt;token&gt;"</code></pre>
+  --header "Authorization: Bearer &lt;API key&gt;"</code></pre>
 
-    <p>Or run it locally over <strong>stdio</strong> with the packaged binary:</p>
+    <p>Or run it locally over <strong>stdio</strong>, with no server, key or sign-in to set up (Node ≥ 26, from a
+      checkout: <code>npm install &amp;&amp; npm run build &amp;&amp; npm install -g .</code>):</p>
     <pre class="code"><code>{
   "mcpServers": {
     "skills": {
-      "command": "mcp-skills-stdio",
-      "args": ["--data-dir", "/path/to/data", "--workspace", "backend"]
+      "command": "mcp-skills",
+      "args": ["--workspace", "backend"]
     }
   }
 }</code></pre>
@@ -232,7 +237,7 @@ MCP_SKILLS_TOKEN=your-secret-token npm start</code></pre>
 <section class="section cta-final">
   <div class="wrap">
     <h2>Write skills once. Serve them everywhere.</h2>
-    <p>Read the full configuration and API reference, or grab the source.</p>
+    <p>Read the configuration and API reference, or grab the source.</p>
     <div class="cta-row">
       <a class="btn btn-primary" href="{{ '/docs/' | url }}">Read the docs</a>
       <a class="btn btn-ghost" href="{{ site.repo }}">GitHub ↗</a>

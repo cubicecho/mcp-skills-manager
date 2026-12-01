@@ -17,12 +17,12 @@ export function shortCommit(commit: string): string {
 /**
  * Syncs a linked skill from its git source on request, toasting what came of it.
  *
- * @param name - The skill's slug.
+ * @param id - The skill's id.
  * @returns `sync` to start it (ignored while one runs), and `pending` while it runs.
  */
-export function useSyncNow(name: string): { sync: () => void; pending: boolean } {
+export function useSyncNow(id: string): { sync: () => void; pending: boolean } {
   const toast = useToasts();
-  const syncSkill = useSyncSkill(name);
+  const syncSkill = useSyncSkill(id);
   const sync = () => {
     if (syncSkill.isPending) {
       return;

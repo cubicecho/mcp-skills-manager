@@ -1,20 +1,21 @@
 import type { AuthoringToolName, Skill } from '@mcp-skills/shared';
-import { fileEncodingSchema, HttpStatus, skillFormatSchema, skillRelPathSchema, slugSchema } from '@mcp-skills/shared';
+import { fileEncodingSchema, skillFormatSchema, skillRelPathSchema, slugSchema } from '@mcp-skills/shared';
 import type { ToolAnnotations } from '@modelcontextprotocol/sdk/types.js';
 import { z } from 'zod';
-import type { ConfigStore } from '../config/store.ts';
-import { errorDetailMessage, HttpError } from '../errors.ts';
+import type { ConfigStore, SkillRef } from '../config/store.ts';
+import { errorDetailMessage, HttpError } from '../core/errors.ts';
 import { applyReplacements, type Replacement } from '../skills/replacements.ts';
 import { resolveSkillName } from '../skills/skill-name.ts';
 import { bundledFiles, skillToolName, skillToolNames } from '../skills/skill-view.ts';
 import { READ_ONLY_HINTS } from './meta-tools.ts';
+import { versionNote } from './skill-render.ts';
 
 /**
  * MCP tools that let an agent author and maintain skills over the endpoint it reads them from.
  *
  * @remarks
- * Every tool delegates to the ConfigStore mutators, so validation and atomic writes are shared with the REST
- * layer. A workspace endpoint scopes a new skill to its workspace by default and reaches only the skills it
+ * Every tool delegates to the ConfigStore mutators, so validation and versions are shared with the
+ * operator's actions. A workspace endpoint scopes a new skill to its workspace by default and reaches only the skills it
  * serves, while the root endpoint reaches them all. A read-only or git-linked skill is refused by every tool
  * that would change it, and no tool here can lift either. The one exception is sync_skill, which pulls a linked
  * skill's newest copy from the source a human linked it to; it cannot change that source or the content.
@@ -24,6 +25,27 @@ import { READ_ONLY_HINTS } from './meta-tools.ts';
 const JSON_STRING = { type: 'string' } as const;
 /** JSON Schema of a list-of-strings argument. */
 const JSON_STRING_ARRAY = { type: 'array', items: { type: 'string' } } as const;
+
+/** JSON Schema of the version a change was based on. */
+const JSON_BASE_VERSION = {
+  type: 'integer',
+  minimum: 1,
+  description:
+    'The skill version your change is based on, as list_skills or your last write answered it. When given, the call is ' +
+    'refused if what it replaces has changed since, so you do not undo someone else’s edit.',
+} as const;
+
+/** JSON Schema of the id of the skill a call means. */
+const JSON_SKILL_ID = {
+  type: 'string',
+  format: 'uuid',
+  description:
+    'The skill’s id, as list_skills or your last write answered it. When given, the call is refused if another skill ' +
+    'has the name by now.',
+} as const;
+
+/** The id of the skill a call means, as every tool that addresses one reads it. */
+const skillIdArgs = z.object({ skill_id: z.uuid().optional() });
 
 /** One authoring tool: its advertised MCP definition plus the handler that runs it. */
 export interface AuthoringTool {
@@ -57,13 +79,19 @@ interface ToolSpec<T> {
   definition: AuthoringTool['definition'];
   /** Schema the call's arguments are parsed with. */
   args: z.ZodType<T>;
-  /**
-   * The existing skill a call addresses, and how: `read` only reads it, `write` changes its content, and `sync`
-   * replaces it from its git source. Left out by a tool that addresses none.
-   */
-  target?: { skill: (input: T) => string; access: 'read' | 'write' | 'sync' };
-  /** Does the work, once the arguments are parsed and the addressed skill is cleared. */
+  /** Does the work, once the arguments are parsed. */
   run: (input: T) => Promise<string>;
+}
+
+/** How a tool addresses an existing skill. */
+type SkillAccess = 'read' | 'write' | 'sync';
+
+/** A tool that addresses an existing skill, built from one definition, one argument schema and one handler. */
+interface SkillToolSpec<T> extends Omit<ToolSpec<T>, 'run'> {
+  /** The skill, and how: `read` only reads it, `write` changes its content, and `sync` replaces it from its git source. */
+  target: { skill: (input: T) => string; access: SkillAccess };
+  /** Does the work on the skill, once the arguments are parsed and it is cleared. */
+  run: (input: T, ref: SkillRef) => Promise<string>;
 }
 
 /** What the authoring tools need from the endpoint that exposes them. */
@@ -166,8 +194,11 @@ const createArgs = z.object({
   global: z.boolean().optional(),
   tags: z.array(z.string()).optional(),
 });
+/** The version a change was based on, as every tool that takes one reads it. */
+const baseVersionArg = z.number().int().positive().optional();
 const updateArgs = z.object({
   name: z.string(),
+  base_version: baseVersionArg,
   description: z.string().optional(),
   body: z.string().optional(),
   global: z.boolean().optional(),
@@ -187,6 +218,7 @@ const writeFileArgs = z.object({
   path: skillRelPathSchema,
   content: z.string(),
   encoding: fileEncodingSchema.optional(),
+  base_version: baseVersionArg,
 });
 /** Arguments of every tool that addresses one path inside a skill's folder. */
 const skillPathArgs = z.object({ skill: z.string(), path: skillRelPathSchema });
@@ -310,66 +342,98 @@ export function buildAuthoringTools(deps: AuthoringDeps): AuthoringTool[] {
   /**
    * Swaps passages of a skill's Markdown body, leaving its frontmatter as it is.
    *
-   * @param name - Slug of the skill.
+   * @param ref - The skill.
    * @param replacements - The passages to swap, in order.
    * @returns How many passages were swapped.
    */
-  const editBody = async (name: string, replacements: Replacement[]): Promise<number> => {
-    const skill = store.requireSkill(name);
-    const { text, replaced } = applyReplacements(skill.body, replacements);
-    await store.updateSkill(name, { body: text });
-    return replaced;
+  const editBody = async (ref: SkillRef, replacements: Replacement[]): Promise<number> => {
+    let count = 0;
+    await store.rewriteBody(ref, (body) => {
+      const { text, replaced } = applyReplacements(body, replacements);
+      count = replaced;
+      return text;
+    });
+    return count;
   };
 
   /**
    * Swaps passages of one of a skill's supporting files, keeping the CRLF line endings of a file that has them.
    *
-   * @param name - Slug of the skill.
+   * @param ref - The skill.
    * @param relPath - The file's path, relative to the skill directory; a binary file is refused.
    * @param replacements - The passages to swap, in order.
    * @returns How many passages were swapped.
    */
-  const editSupportingFile = async (name: string, relPath: string, replacements: Replacement[]): Promise<number> => {
-    const file = await store.readSupportingFile(name, relPath);
-    if (file.binary) {
-      throw new HttpError(
-        HttpStatus.BadRequest,
-        `"${relPath}" is a binary file: replace it whole with write_skill_file`,
-      );
-    }
-    const { text, replaced } = applyReplacements(file.content, replacements);
-    const stored = file.content.includes('\r\n') ? text.replaceAll('\n', '\r\n') : text;
-    await store.writeSupportingFile(name, relPath, Buffer.from(stored, 'utf8'));
-    return replaced;
+  const editSupportingFile = async (ref: SkillRef, relPath: string, replacements: Replacement[]): Promise<number> => {
+    let count = 0;
+    await store.rewriteTextFile(ref, relPath, (content) => {
+      const { text, replaced } = applyReplacements(content, replacements);
+      count = replaced;
+      return text;
+    });
+    return count;
+  };
+
+  /** Checks a skill against this endpoint's reach, and against being changed or synced when that is what a tool does. */
+  const clear: Record<SkillAccess, (name: string) => void> = {
+    read: requireServed,
+    write: requireWritable,
+    sync: requireSyncable,
   };
 
   /**
-   * Turns one row of the table into a served tool.
+   * Says which skill a call means, by id, so one of the same name made while the call waits is not meant.
+   *
+   * @param name - The name it gave.
+   * @param skillId - The id it gave, if any.
+   * @returns The skill, or the name when no skill has it.
+   * @throws When the skill of that name has another id.
+   */
+  const addressed = (name: string, skillId: string | undefined): SkillRef => {
+    const found = store.getSkill(name);
+    const isAnother = skillId !== undefined && found?.id !== skillId;
+    if (isAnother) {
+      throw new Error(
+        `No skill named "${name}" has the id ${skillId}: yours was deleted or renamed, and the name may be another ` +
+          'skill’s now. List the skills, and load the one you mean again before changing it.',
+      );
+    }
+    return found === undefined ? name : { id: found.id };
+  };
+
+  /**
+   * Turns a row for a tool that addresses no existing skill into a served tool.
    *
    * @typeParam T - The tool's parsed arguments.
    * @param spec - The row.
    * @returns The tool, as the skill server dispatches it.
-   *
-   * @remarks
-   * A call's arguments are parsed, then the skill it addresses is checked for this endpoint's reach, and for
-   * being writable when the tool changes it, before the row runs.
    */
   const tool = <T>(spec: ToolSpec<T>): AuthoringTool => ({
     definition: spec.definition,
-    run: async (args) => {
-      const input = parseArgs(spec.args, args);
-      if (spec.target?.access === 'write') {
-        requireWritable(spec.target.skill(input));
-      }
-      if (spec.target?.access === 'read') {
-        requireServed(spec.target.skill(input));
-      }
-      if (spec.target?.access === 'sync') {
-        requireSyncable(spec.target.skill(input));
-      }
-      return spec.run(input);
-    },
+    run: async (args) => spec.run(parseArgs(spec.args, args)),
   });
+
+  /**
+   * Turns a row for a tool that addresses an existing skill into a served tool, which also takes the skill's id.
+   *
+   * @typeParam T - The tool's parsed arguments.
+   * @param spec - The row.
+   * @returns The tool. The skill is cleared, and held to the id when one is given, before the row runs.
+   */
+  const skillTool = <T>(spec: SkillToolSpec<T>): AuthoringTool => {
+    const { definition, target } = spec;
+    const { inputSchema } = definition;
+    const properties = { ...inputSchema.properties, skill_id: JSON_SKILL_ID };
+    return {
+      definition: { ...definition, inputSchema: { ...inputSchema, properties } },
+      run: async (args) => {
+        const input = parseArgs(spec.args, args);
+        const name = target.skill(input);
+        clear[target.access](name);
+        return spec.run(input, addressed(name, parseArgs(skillIdArgs, args).skill_id));
+      },
+    };
+  };
 
   return [
     tool({
@@ -395,7 +459,7 @@ export function buildAuthoringTools(deps: AuthoringDeps): AuthoringTool[] {
             format: {
               type: 'string',
               enum: ['dir', 'file'],
-              description: 'On-disk layout. `dir` → <name>/SKILL.md (default, supports ref files); `file` → <name>.md.',
+              description: 'Layout. `dir` → <name>/SKILL.md (default, supports ref files); `file` → <name>.md.',
             },
             global: {
               type: 'boolean',
@@ -435,10 +499,10 @@ export function buildAuthoringTools(deps: AuthoringDeps): AuthoringTool[] {
         if (workspaceSlug) {
           await guard(() => store.addSkillToWorkspace(workspaceSlug, name));
         }
-        return `Created skill "${skill.name}" (${skill.format}). ${whereVisible(skill, workspaceSlug, toolNameOf(skill))}`;
+        return `Created skill "${skill.name}" (${skill.format}; ${versionNote(skill)}). ${whereVisible(skill, workspaceSlug, toolNameOf(skill))}`;
       },
     }),
-    tool({
+    skillTool({
       definition: {
         name: 'update_skill',
         description:
@@ -464,6 +528,7 @@ export function buildAuthoringTools(deps: AuthoringDeps): AuthoringTool[] {
               ...JSON_STRING_ARRAY,
               description: 'Replace the skill tags/categories (empty list clears them). Omit to leave unchanged.',
             },
+            base_version: JSON_BASE_VERSION,
           },
           required: ['name'],
           additionalProperties: false,
@@ -473,19 +538,20 @@ export function buildAuthoringTools(deps: AuthoringDeps): AuthoringTool[] {
       },
       args: updateArgs,
       target: { skill: (input) => input.name, access: 'write' },
-      run: async (input) => {
+      run: async (input, ref) => {
         const skill = await guard(() =>
-          store.updateSkill(input.name, {
+          store.updateSkill(ref, {
             description: input.description,
             body: input.body,
             global: input.global,
             tags: input.tags,
+            baseVersion: input.base_version,
           }),
         );
-        return `Updated skill "${skill.name}". ${whereVisible(skill, workspaceSlug, toolNameOf(skill))} ${fileSummary(skill)}`;
+        return `Updated skill "${skill.name}" (${versionNote(skill)}). ${whereVisible(skill, workspaceSlug, toolNameOf(skill))} ${fileSummary(skill)}`;
       },
     }),
-    tool({
+    skillTool({
       definition: {
         name: 'edit_skill',
         description:
@@ -531,7 +597,7 @@ export function buildAuthoringTools(deps: AuthoringDeps): AuthoringTool[] {
       },
       args: editArgs,
       target: { skill: (input) => input.name, access: 'write' },
-      run: async (input) => {
+      run: async (input, ref) => {
         const replacements = input.edits.map((edit) => ({
           oldText: edit.old_text,
           newText: edit.new_text,
@@ -539,17 +605,17 @@ export function buildAuthoringTools(deps: AuthoringDeps): AuthoringTool[] {
         }));
         const { path: relPath } = input;
         if (relPath === undefined) {
-          const replaced = await guard(() => editBody(input.name, replacements));
-          return `Edited skill "${input.name}" (replaced ${replaced}).`;
+          const replaced = await guard(() => editBody(ref, replacements));
+          return `Edited skill "${input.name}" (replaced ${replaced}; ${versionNote(store.requireSkill(ref))}).`;
         }
-        const replaced = await guard(() => editSupportingFile(input.name, relPath, replacements));
-        return `Edited "${relPath}" in skill "${input.name}" (replaced ${replaced}).`;
+        const replaced = await guard(() => editSupportingFile(ref, relPath, replacements));
+        return `Edited "${relPath}" in skill "${input.name}" (replaced ${replaced}; ${versionNote(store.requireSkill(ref))}).`;
       },
     }),
-    tool({
+    skillTool({
       definition: {
         name: 'rename_skill',
-        description: 'Rename a skill, moving its file/directory on disk. Fails if the new slug is already taken.',
+        description: 'Rename a skill. Fails if the new slug is already taken.',
         inputSchema: {
           type: 'object',
           properties: {
@@ -563,20 +629,20 @@ export function buildAuthoringTools(deps: AuthoringDeps): AuthoringTool[] {
       },
       args: renameArgs,
       target: { skill: (input) => input.name, access: 'write' },
-      run: async (input) => {
+      run: async (input, ref) => {
         const target = slugSchema.safeParse(input.new_name);
         if (!target.success) {
           throw new Error(`Invalid skill name "${input.new_name}"`);
         }
         // The store points every workspace that listed the skill at its new name.
-        const skill = await guard(() => store.renameSkill(input.name, target.data));
+        const skill = await guard(() => store.renameSkill(ref, target.data));
         return `Renamed skill "${input.name}" to "${skill.name}". ${whereVisible(skill, workspaceSlug, toolNameOf(skill))}`;
       },
     }),
-    tool({
+    skillTool({
       definition: {
         name: 'delete_skill',
-        description: 'Delete a skill and all its supporting files. This cannot be undone.',
+        description: 'Delete a skill with its supporting files and version history. This cannot be undone.',
         inputSchema: {
           type: 'object',
           properties: { name: { ...JSON_STRING, description: 'Slug of the skill to delete.' } },
@@ -587,13 +653,13 @@ export function buildAuthoringTools(deps: AuthoringDeps): AuthoringTool[] {
       },
       args: deleteArgs,
       target: { skill: (input) => input.name, access: 'write' },
-      run: async (input) => {
+      run: async (input, ref) => {
         // The store drops the skill from every workspace that listed it.
-        await guard(() => store.deleteSkill(input.name));
+        await guard(() => store.deleteSkill(ref));
         return `Deleted skill "${input.name}".`;
       },
     }),
-    tool({
+    skillTool({
       definition: {
         name: 'write_skill_file',
         description:
@@ -606,6 +672,7 @@ export function buildAuthoringTools(deps: AuthoringDeps): AuthoringTool[] {
             path: { ...JSON_STRING, description: 'Path relative to the skill directory, e.g. "scripts/run.py".' },
             content: { ...JSON_STRING, description: 'File contents (text, or base64 when encoding is base64).' },
             encoding: { type: 'string', enum: ['utf8', 'base64'], description: 'Encoding of `content`. Default utf8.' },
+            base_version: JSON_BASE_VERSION,
           },
           required: ['skill', 'path', 'content'],
           additionalProperties: false,
@@ -615,14 +682,16 @@ export function buildAuthoringTools(deps: AuthoringDeps): AuthoringTool[] {
       },
       args: writeFileArgs,
       target: { skill: (input) => input.skill, access: 'write' },
-      run: async (input) => {
+      run: async (input, ref) => {
         const skill = await guard(() =>
-          store.writeSupportingFile(input.skill, input.path, Buffer.from(input.content, input.encoding ?? 'utf8')),
+          store.writeSupportingFile(ref, input.path, Buffer.from(input.content, input.encoding ?? 'utf8'), {
+            baseVersion: input.base_version,
+          }),
         );
-        return `Wrote "${input.path}" to skill "${skill.name}". ${fileSummary(skill)}`;
+        return `Wrote "${input.path}" to skill "${skill.name}" (${versionNote(skill)}). ${fileSummary(skill)}`;
       },
     }),
-    tool({
+    skillTool({
       definition: {
         name: 'read_skill_file',
         description:
@@ -640,15 +709,15 @@ export function buildAuthoringTools(deps: AuthoringDeps): AuthoringTool[] {
       },
       args: skillPathArgs,
       target: { skill: (input) => input.skill, access: 'read' },
-      run: async (input) => {
-        const file = await guard(() => store.readSupportingFile(input.skill, input.path));
+      run: async (input, ref) => {
+        const file = await guard(() => store.readSupportingFile(ref, input.path));
         if (file.binary) {
           return `${input.path} (${file.size} bytes, binary, base64):\n${file.content}`;
         }
         return file.content;
       },
     }),
-    tool({
+    skillTool({
       definition: {
         name: 'create_skill_folder',
         description: 'Create an empty sub-directory inside a skill (promotes a `file` skill to a directory).',
@@ -668,12 +737,12 @@ export function buildAuthoringTools(deps: AuthoringDeps): AuthoringTool[] {
       },
       args: skillPathArgs,
       target: { skill: (input) => input.skill, access: 'write' },
-      run: async (input) => {
-        const skill = await guard(() => store.createSupportingFolder(input.skill, input.path));
+      run: async (input, ref) => {
+        const skill = await guard(() => store.createSupportingFolder(ref, input.path));
         return `Created folder "${input.path}" in skill "${skill.name}".`;
       },
     }),
-    tool({
+    skillTool({
       definition: {
         name: 'move_skill_file',
         description: 'Rename or move a supporting file or folder within a skill.',
@@ -691,12 +760,12 @@ export function buildAuthoringTools(deps: AuthoringDeps): AuthoringTool[] {
       },
       args: moveArgs,
       target: { skill: (input) => input.skill, access: 'write' },
-      run: async (input) => {
-        const skill = await guard(() => store.moveSupportingPath(input.skill, input.from, input.to));
+      run: async (input, ref) => {
+        const skill = await guard(() => store.moveSupportingPath(ref, input.from, input.to));
         return `Moved "${input.from}" to "${input.to}" in skill "${skill.name}".`;
       },
     }),
-    tool({
+    skillTool({
       definition: {
         name: 'delete_skill_file',
         description: 'Delete a supporting file or folder (folders recursively) from a skill.',
@@ -713,12 +782,12 @@ export function buildAuthoringTools(deps: AuthoringDeps): AuthoringTool[] {
       },
       args: skillPathArgs,
       target: { skill: (input) => input.skill, access: 'write' },
-      run: async (input) => {
-        const skill = await guard(() => store.deleteSupportingFile(input.skill, input.path));
+      run: async (input, ref) => {
+        const skill = await guard(() => store.deleteSupportingFile(ref, input.path));
         return `Deleted "${input.path}" from skill "${skill.name}". ${fileSummary(skill)}`;
       },
     }),
-    tool({
+    skillTool({
       definition: {
         name: 'sync_skill',
         description:
@@ -737,8 +806,8 @@ export function buildAuthoringTools(deps: AuthoringDeps): AuthoringTool[] {
       },
       args: syncArgs,
       target: { skill: (input) => input.name, access: 'sync' },
-      run: async (input) => {
-        const { skill, changed } = await guard(() => store.syncSkill(input.name));
+      run: async (_input, ref) => {
+        const { skill, changed } = await guard(() => store.syncSkill(ref));
         const commit = skill.source?.commit ? ` at commit ${skill.source.commit}` : '';
         const what = changed
           ? `Synced skill "${skill.name}" to the newest copy${commit}.`

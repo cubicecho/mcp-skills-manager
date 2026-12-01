@@ -91,7 +91,7 @@ exports[`skill-server advertised tools with authoring on > pins every tool defin
           "type": "string",
         },
         "format": {
-          "description": "On-disk layout. \`dir\` → <name>/SKILL.md (default, supports ref files); \`file\` → <name>.md.",
+          "description": "Layout. \`dir\` → <name>/SKILL.md (default, supports ref files); \`file\` → <name>.md.",
           "enum": [
             "dir",
             "file",
@@ -134,6 +134,11 @@ exports[`skill-server advertised tools with authoring on > pins every tool defin
     "inputSchema": {
       "additionalProperties": false,
       "properties": {
+        "base_version": {
+          "description": "The skill version your change is based on, as list_skills or your last write answered it. When given, the call is refused if what it replaces has changed since, so you do not undo someone else’s edit.",
+          "minimum": 1,
+          "type": "integer",
+        },
         "body": {
           "description": "New full Markdown body (omit to keep the current one).",
           "type": "string",
@@ -148,6 +153,11 @@ exports[`skill-server advertised tools with authoring on > pins every tool defin
         },
         "name": {
           "description": "Slug of the skill to update.",
+          "type": "string",
+        },
+        "skill_id": {
+          "description": "The skill’s id, as list_skills or your last write answered it. When given, the call is refused if another skill has the name by now.",
+          "format": "uuid",
           "type": "string",
         },
         "tags": {
@@ -210,6 +220,11 @@ exports[`skill-server advertised tools with authoring on > pins every tool defin
           "description": "Supporting file to edit, relative to the skill directory, e.g. "reference.md". Omit to edit the skill body.",
           "type": "string",
         },
+        "skill_id": {
+          "description": "The skill’s id, as list_skills or your last write answered it. When given, the call is refused if another skill has the name by now.",
+          "format": "uuid",
+          "type": "string",
+        },
       },
       "required": [
         "name",
@@ -226,7 +241,7 @@ exports[`skill-server advertised tools with authoring on > pins every tool defin
       "openWorldHint": false,
       "readOnlyHint": false,
     },
-    "description": "Rename a skill, moving its file/directory on disk. Fails if the new slug is already taken.",
+    "description": "Rename a skill. Fails if the new slug is already taken.",
     "inputSchema": {
       "additionalProperties": false,
       "properties": {
@@ -236,6 +251,11 @@ exports[`skill-server advertised tools with authoring on > pins every tool defin
         },
         "new_name": {
           "description": "New slug (lowercase alphanumerics, dots, dashes, underscores).",
+          "type": "string",
+        },
+        "skill_id": {
+          "description": "The skill’s id, as list_skills or your last write answered it. When given, the call is refused if another skill has the name by now.",
+          "format": "uuid",
           "type": "string",
         },
       },
@@ -254,12 +274,17 @@ exports[`skill-server advertised tools with authoring on > pins every tool defin
       "openWorldHint": false,
       "readOnlyHint": false,
     },
-    "description": "Delete a skill and all its supporting files. This cannot be undone.",
+    "description": "Delete a skill with its supporting files and version history. This cannot be undone.",
     "inputSchema": {
       "additionalProperties": false,
       "properties": {
         "name": {
           "description": "Slug of the skill to delete.",
+          "type": "string",
+        },
+        "skill_id": {
+          "description": "The skill’s id, as list_skills or your last write answered it. When given, the call is refused if another skill has the name by now.",
+          "format": "uuid",
           "type": "string",
         },
       },
@@ -281,6 +306,11 @@ exports[`skill-server advertised tools with authoring on > pins every tool defin
     "inputSchema": {
       "additionalProperties": false,
       "properties": {
+        "base_version": {
+          "description": "The skill version your change is based on, as list_skills or your last write answered it. When given, the call is refused if what it replaces has changed since, so you do not undo someone else’s edit.",
+          "minimum": 1,
+          "type": "integer",
+        },
         "content": {
           "description": "File contents (text, or base64 when encoding is base64).",
           "type": "string",
@@ -299,6 +329,11 @@ exports[`skill-server advertised tools with authoring on > pins every tool defin
         },
         "skill": {
           "description": "Slug of the skill to attach the file to.",
+          "type": "string",
+        },
+        "skill_id": {
+          "description": "The skill’s id, as list_skills or your last write answered it. When given, the call is refused if another skill has the name by now.",
+          "format": "uuid",
           "type": "string",
         },
       },
@@ -326,6 +361,11 @@ exports[`skill-server advertised tools with authoring on > pins every tool defin
         },
         "skill": {
           "description": "Slug of the skill.",
+          "type": "string",
+        },
+        "skill_id": {
+          "description": "The skill’s id, as list_skills or your last write answered it. When given, the call is refused if another skill has the name by now.",
+          "format": "uuid",
           "type": "string",
         },
       },
@@ -356,6 +396,11 @@ exports[`skill-server advertised tools with authoring on > pins every tool defin
           "description": "Slug of the skill.",
           "type": "string",
         },
+        "skill_id": {
+          "description": "The skill’s id, as list_skills or your last write answered it. When given, the call is refused if another skill has the name by now.",
+          "format": "uuid",
+          "type": "string",
+        },
       },
       "required": [
         "skill",
@@ -382,6 +427,11 @@ exports[`skill-server advertised tools with authoring on > pins every tool defin
         },
         "skill": {
           "description": "Slug of the skill.",
+          "type": "string",
+        },
+        "skill_id": {
+          "description": "The skill’s id, as list_skills or your last write answered it. When given, the call is refused if another skill has the name by now.",
+          "format": "uuid",
           "type": "string",
         },
         "to": {
@@ -417,6 +467,11 @@ exports[`skill-server advertised tools with authoring on > pins every tool defin
           "description": "Slug of the skill.",
           "type": "string",
         },
+        "skill_id": {
+          "description": "The skill’s id, as list_skills or your last write answered it. When given, the call is refused if another skill has the name by now.",
+          "format": "uuid",
+          "type": "string",
+        },
       },
       "required": [
         "skill",
@@ -439,6 +494,11 @@ exports[`skill-server advertised tools with authoring on > pins every tool defin
       "properties": {
         "name": {
           "description": "Slug of the linked skill to sync.",
+          "type": "string",
+        },
+        "skill_id": {
+          "description": "The skill’s id, as list_skills or your last write answered it. When given, the call is refused if another skill has the name by now.",
+          "format": "uuid",
           "type": "string",
         },
       },
@@ -522,7 +582,7 @@ exports[`skill-server advertised tools with authoring on > pins every tool defin
           "type": "string",
         },
         "format": {
-          "description": "On-disk layout. \`dir\` → <name>/SKILL.md (default, supports ref files); \`file\` → <name>.md.",
+          "description": "Layout. \`dir\` → <name>/SKILL.md (default, supports ref files); \`file\` → <name>.md.",
           "enum": [
             "dir",
             "file",
@@ -565,6 +625,11 @@ exports[`skill-server advertised tools with authoring on > pins every tool defin
     "inputSchema": {
       "additionalProperties": false,
       "properties": {
+        "base_version": {
+          "description": "The skill version your change is based on, as list_skills or your last write answered it. When given, the call is refused if what it replaces has changed since, so you do not undo someone else’s edit.",
+          "minimum": 1,
+          "type": "integer",
+        },
         "body": {
           "description": "New full Markdown body (omit to keep the current one).",
           "type": "string",
@@ -579,6 +644,11 @@ exports[`skill-server advertised tools with authoring on > pins every tool defin
         },
         "name": {
           "description": "Slug of the skill to update.",
+          "type": "string",
+        },
+        "skill_id": {
+          "description": "The skill’s id, as list_skills or your last write answered it. When given, the call is refused if another skill has the name by now.",
+          "format": "uuid",
           "type": "string",
         },
         "tags": {
@@ -641,6 +711,11 @@ exports[`skill-server advertised tools with authoring on > pins every tool defin
           "description": "Supporting file to edit, relative to the skill directory, e.g. "reference.md". Omit to edit the skill body.",
           "type": "string",
         },
+        "skill_id": {
+          "description": "The skill’s id, as list_skills or your last write answered it. When given, the call is refused if another skill has the name by now.",
+          "format": "uuid",
+          "type": "string",
+        },
       },
       "required": [
         "name",
@@ -657,7 +732,7 @@ exports[`skill-server advertised tools with authoring on > pins every tool defin
       "openWorldHint": false,
       "readOnlyHint": false,
     },
-    "description": "Rename a skill, moving its file/directory on disk. Fails if the new slug is already taken.",
+    "description": "Rename a skill. Fails if the new slug is already taken.",
     "inputSchema": {
       "additionalProperties": false,
       "properties": {
@@ -667,6 +742,11 @@ exports[`skill-server advertised tools with authoring on > pins every tool defin
         },
         "new_name": {
           "description": "New slug (lowercase alphanumerics, dots, dashes, underscores).",
+          "type": "string",
+        },
+        "skill_id": {
+          "description": "The skill’s id, as list_skills or your last write answered it. When given, the call is refused if another skill has the name by now.",
+          "format": "uuid",
           "type": "string",
         },
       },
@@ -685,12 +765,17 @@ exports[`skill-server advertised tools with authoring on > pins every tool defin
       "openWorldHint": false,
       "readOnlyHint": false,
     },
-    "description": "Delete a skill and all its supporting files. This cannot be undone.",
+    "description": "Delete a skill with its supporting files and version history. This cannot be undone.",
     "inputSchema": {
       "additionalProperties": false,
       "properties": {
         "name": {
           "description": "Slug of the skill to delete.",
+          "type": "string",
+        },
+        "skill_id": {
+          "description": "The skill’s id, as list_skills or your last write answered it. When given, the call is refused if another skill has the name by now.",
+          "format": "uuid",
           "type": "string",
         },
       },
@@ -712,6 +797,11 @@ exports[`skill-server advertised tools with authoring on > pins every tool defin
     "inputSchema": {
       "additionalProperties": false,
       "properties": {
+        "base_version": {
+          "description": "The skill version your change is based on, as list_skills or your last write answered it. When given, the call is refused if what it replaces has changed since, so you do not undo someone else’s edit.",
+          "minimum": 1,
+          "type": "integer",
+        },
         "content": {
           "description": "File contents (text, or base64 when encoding is base64).",
           "type": "string",
@@ -730,6 +820,11 @@ exports[`skill-server advertised tools with authoring on > pins every tool defin
         },
         "skill": {
           "description": "Slug of the skill to attach the file to.",
+          "type": "string",
+        },
+        "skill_id": {
+          "description": "The skill’s id, as list_skills or your last write answered it. When given, the call is refused if another skill has the name by now.",
+          "format": "uuid",
           "type": "string",
         },
       },
@@ -757,6 +852,11 @@ exports[`skill-server advertised tools with authoring on > pins every tool defin
         },
         "skill": {
           "description": "Slug of the skill.",
+          "type": "string",
+        },
+        "skill_id": {
+          "description": "The skill’s id, as list_skills or your last write answered it. When given, the call is refused if another skill has the name by now.",
+          "format": "uuid",
           "type": "string",
         },
       },
@@ -787,6 +887,11 @@ exports[`skill-server advertised tools with authoring on > pins every tool defin
           "description": "Slug of the skill.",
           "type": "string",
         },
+        "skill_id": {
+          "description": "The skill’s id, as list_skills or your last write answered it. When given, the call is refused if another skill has the name by now.",
+          "format": "uuid",
+          "type": "string",
+        },
       },
       "required": [
         "skill",
@@ -813,6 +918,11 @@ exports[`skill-server advertised tools with authoring on > pins every tool defin
         },
         "skill": {
           "description": "Slug of the skill.",
+          "type": "string",
+        },
+        "skill_id": {
+          "description": "The skill’s id, as list_skills or your last write answered it. When given, the call is refused if another skill has the name by now.",
+          "format": "uuid",
           "type": "string",
         },
         "to": {
@@ -848,6 +958,11 @@ exports[`skill-server advertised tools with authoring on > pins every tool defin
           "description": "Slug of the skill.",
           "type": "string",
         },
+        "skill_id": {
+          "description": "The skill’s id, as list_skills or your last write answered it. When given, the call is refused if another skill has the name by now.",
+          "format": "uuid",
+          "type": "string",
+        },
       },
       "required": [
         "skill",
@@ -870,6 +985,11 @@ exports[`skill-server advertised tools with authoring on > pins every tool defin
       "properties": {
         "name": {
           "description": "Slug of the linked skill to sync.",
+          "type": "string",
+        },
+        "skill_id": {
+          "description": "The skill’s id, as list_skills or your last write answered it. When given, the call is refused if another skill has the name by now.",
+          "format": "uuid",
           "type": "string",
         },
       },
@@ -979,7 +1099,7 @@ exports[`skill-server advertised tools with authoring on > pins the authoring to
           "type": "string",
         },
         "format": {
-          "description": "On-disk layout. \`dir\` → <name>/SKILL.md (default, supports ref files); \`file\` → <name>.md.",
+          "description": "Layout. \`dir\` → <name>/SKILL.md (default, supports ref files); \`file\` → <name>.md.",
           "enum": [
             "dir",
             "file",
@@ -1022,6 +1142,11 @@ exports[`skill-server advertised tools with authoring on > pins the authoring to
     "inputSchema": {
       "additionalProperties": false,
       "properties": {
+        "base_version": {
+          "description": "The skill version your change is based on, as list_skills or your last write answered it. When given, the call is refused if what it replaces has changed since, so you do not undo someone else’s edit.",
+          "minimum": 1,
+          "type": "integer",
+        },
         "body": {
           "description": "New full Markdown body (omit to keep the current one).",
           "type": "string",
@@ -1036,6 +1161,11 @@ exports[`skill-server advertised tools with authoring on > pins the authoring to
         },
         "name": {
           "description": "Slug of the skill to update.",
+          "type": "string",
+        },
+        "skill_id": {
+          "description": "The skill’s id, as list_skills or your last write answered it. When given, the call is refused if another skill has the name by now.",
+          "format": "uuid",
           "type": "string",
         },
         "tags": {
@@ -1098,6 +1228,11 @@ exports[`skill-server advertised tools with authoring on > pins the authoring to
           "description": "Supporting file to edit, relative to the skill directory, e.g. "reference.md". Omit to edit the skill body.",
           "type": "string",
         },
+        "skill_id": {
+          "description": "The skill’s id, as list_skills or your last write answered it. When given, the call is refused if another skill has the name by now.",
+          "format": "uuid",
+          "type": "string",
+        },
       },
       "required": [
         "name",
@@ -1114,7 +1249,7 @@ exports[`skill-server advertised tools with authoring on > pins the authoring to
       "openWorldHint": false,
       "readOnlyHint": false,
     },
-    "description": "Rename a skill, moving its file/directory on disk. Fails if the new slug is already taken.",
+    "description": "Rename a skill. Fails if the new slug is already taken.",
     "inputSchema": {
       "additionalProperties": false,
       "properties": {
@@ -1124,6 +1259,11 @@ exports[`skill-server advertised tools with authoring on > pins the authoring to
         },
         "new_name": {
           "description": "New slug (lowercase alphanumerics, dots, dashes, underscores).",
+          "type": "string",
+        },
+        "skill_id": {
+          "description": "The skill’s id, as list_skills or your last write answered it. When given, the call is refused if another skill has the name by now.",
+          "format": "uuid",
           "type": "string",
         },
       },
@@ -1142,12 +1282,17 @@ exports[`skill-server advertised tools with authoring on > pins the authoring to
       "openWorldHint": false,
       "readOnlyHint": false,
     },
-    "description": "Delete a skill and all its supporting files. This cannot be undone.",
+    "description": "Delete a skill with its supporting files and version history. This cannot be undone.",
     "inputSchema": {
       "additionalProperties": false,
       "properties": {
         "name": {
           "description": "Slug of the skill to delete.",
+          "type": "string",
+        },
+        "skill_id": {
+          "description": "The skill’s id, as list_skills or your last write answered it. When given, the call is refused if another skill has the name by now.",
+          "format": "uuid",
           "type": "string",
         },
       },
@@ -1169,6 +1314,11 @@ exports[`skill-server advertised tools with authoring on > pins the authoring to
     "inputSchema": {
       "additionalProperties": false,
       "properties": {
+        "base_version": {
+          "description": "The skill version your change is based on, as list_skills or your last write answered it. When given, the call is refused if what it replaces has changed since, so you do not undo someone else’s edit.",
+          "minimum": 1,
+          "type": "integer",
+        },
         "content": {
           "description": "File contents (text, or base64 when encoding is base64).",
           "type": "string",
@@ -1187,6 +1337,11 @@ exports[`skill-server advertised tools with authoring on > pins the authoring to
         },
         "skill": {
           "description": "Slug of the skill to attach the file to.",
+          "type": "string",
+        },
+        "skill_id": {
+          "description": "The skill’s id, as list_skills or your last write answered it. When given, the call is refused if another skill has the name by now.",
+          "format": "uuid",
           "type": "string",
         },
       },
@@ -1214,6 +1369,11 @@ exports[`skill-server advertised tools with authoring on > pins the authoring to
         },
         "skill": {
           "description": "Slug of the skill.",
+          "type": "string",
+        },
+        "skill_id": {
+          "description": "The skill’s id, as list_skills or your last write answered it. When given, the call is refused if another skill has the name by now.",
+          "format": "uuid",
           "type": "string",
         },
       },
@@ -1244,6 +1404,11 @@ exports[`skill-server advertised tools with authoring on > pins the authoring to
           "description": "Slug of the skill.",
           "type": "string",
         },
+        "skill_id": {
+          "description": "The skill’s id, as list_skills or your last write answered it. When given, the call is refused if another skill has the name by now.",
+          "format": "uuid",
+          "type": "string",
+        },
       },
       "required": [
         "skill",
@@ -1270,6 +1435,11 @@ exports[`skill-server advertised tools with authoring on > pins the authoring to
         },
         "skill": {
           "description": "Slug of the skill.",
+          "type": "string",
+        },
+        "skill_id": {
+          "description": "The skill’s id, as list_skills or your last write answered it. When given, the call is refused if another skill has the name by now.",
+          "format": "uuid",
           "type": "string",
         },
         "to": {
@@ -1305,6 +1475,11 @@ exports[`skill-server advertised tools with authoring on > pins the authoring to
           "description": "Slug of the skill.",
           "type": "string",
         },
+        "skill_id": {
+          "description": "The skill’s id, as list_skills or your last write answered it. When given, the call is refused if another skill has the name by now.",
+          "format": "uuid",
+          "type": "string",
+        },
       },
       "required": [
         "skill",
@@ -1327,6 +1502,11 @@ exports[`skill-server advertised tools with authoring on > pins the authoring to
       "properties": {
         "name": {
           "description": "Slug of the linked skill to sync.",
+          "type": "string",
+        },
+        "skill_id": {
+          "description": "The skill’s id, as list_skills or your last write answered it. When given, the call is refused if another skill has the name by now.",
+          "format": "uuid",
           "type": "string",
         },
       },

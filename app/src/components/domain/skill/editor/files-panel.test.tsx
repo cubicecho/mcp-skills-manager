@@ -1,25 +1,31 @@
-import type { SkillDetail } from '@mcp-skills/shared';
+import { ApiErrorCode } from '@mcp-skills/shared';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { A_SOURCE, aSkill } from '@/test/fixtures';
+import type { SkillDetail } from '@/lib/api';
+import { ApiRequestError } from '@/lib/api';
+import { A_SKILL_ID, A_SOURCE, aSkill } from '@/test/fixtures';
 import { toasts } from '@/test/toasts';
 import { FilesPanel } from './files-panel';
 import { SKILL_MD_KEY } from './skill-file-key';
 
-type MutateOptions = { onSuccess?: () => void };
+type MutateOptions = { onSuccess?: () => void; onError?: (error: unknown) => void };
 const writeFile = vi.fn(async (_input: unknown) => ({}));
+const uploadFiles = vi.fn();
 const createFolder = vi.fn(async (_input: unknown) => ({}));
 const movePath = vi.fn(async (_input: unknown) => ({}));
-const deleteFile = vi.fn((_path: string, options?: MutateOptions) => options?.onSuccess?.());
+const deleteFile = vi.fn((_input: unknown, options?: MutateOptions) => options?.onSuccess?.());
+const fetchSkill = vi.fn(async () => ({}));
 const syncSkill = vi.fn();
 const exportSkill = vi.fn();
 
 vi.mock('@/lib/queries', () => ({
   useWriteSkillFile: () => ({ mutateAsync: writeFile, isPending: false }),
+  useUploadSkillFiles: () => ({ mutate: uploadFiles, isPending: false }),
   useCreateSkillFolder: () => ({ mutateAsync: createFolder, isPending: false }),
   useMoveSkillPath: () => ({ mutateAsync: movePath, isPending: false }),
   useDeleteSkillFile: () => ({ mutate: deleteFile, isPending: false }),
+  useFetchSkill: () => fetchSkill,
   useSyncSkill: () => ({ mutate: syncSkill, isPending: false }),
   useLinkSkillSource: () => ({ mutate: vi.fn(), isPending: false }),
   useUpdateSkill: () => ({ mutate: vi.fn(), mutateAsync: vi.fn(), isPending: false }),
@@ -27,7 +33,7 @@ vi.mock('@/lib/queries', () => ({
 
 vi.mock('@/lib/api', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/api')>()),
-  exportSkill: (name: string) => exportSkill(name),
+  exportSkill: (id: string) => exportSkill(id),
 }));
 
 vi.mock('@/lib/toast', async () => (await import('@/test/toasts')).mockToasts());
@@ -50,9 +56,7 @@ const onSelect = vi.fn();
 const onMove = vi.fn();
 
 function renderPanel(skill: SkillDetail = SKILL, selected: string = SKILL_MD_KEY) {
-  return render(
-    <FilesPanel skill={skill} selected={selected} onSelect={onSelect} onMove={onMove} onRenamed={() => {}} />,
-  );
+  return render(<FilesPanel skill={skill} selected={selected} onSelect={onSelect} onMove={onMove} />);
 }
 
 const button = (name: string | RegExp) => screen.getByRole('button', { name });
@@ -159,7 +163,7 @@ describe('FilesPanel', () => {
     await answerPrompt('Path', '/guides/intro.md/', 'Create file');
 
     await waitFor(() => expect(onSelect).toHaveBeenCalledWith('guides/intro.md', { edit: true }));
-    expect(writeFile).toHaveBeenCalledWith({ path: 'guides/intro.md', content: '', encoding: 'utf8' });
+    expect(writeFile).toHaveBeenCalledWith({ path: 'guides/intro.md', content: '', baseVersion: 1, mustBeNew: true });
   });
 
   it('opens a new file that is not Markdown as a preview', async () => {
@@ -190,12 +194,12 @@ describe('FilesPanel', () => {
     expect(screen.getByText(/Created under/)).toHaveTextContent('Created under docs/.');
     await answerPrompt('Path', 'intro.md', 'Create file');
     await waitFor(() =>
-      expect(writeFile).toHaveBeenCalledWith({ path: 'docs/intro.md', content: '', encoding: 'utf8' }),
+      expect(writeFile).toHaveBeenCalledWith({ path: 'docs/intro.md', content: '', baseVersion: 1, mustBeNew: true }),
     );
 
     await chooseAction('docs', 'New folder');
     await answerPrompt('Name', 'examples', 'Create folder');
-    await waitFor(() => expect(createFolder).toHaveBeenCalledWith({ path: 'docs/examples' }));
+    await waitFor(() => expect(createFolder).toHaveBeenCalledWith({ path: 'docs/examples', baseVersion: 1 }));
   });
 
   it('creates a folder at the skill root', async () => {
@@ -204,7 +208,7 @@ describe('FilesPanel', () => {
     await userEvent.click(button('New folder'));
     await answerPrompt('Path', 'reference/examples', 'Create folder');
 
-    await waitFor(() => expect(createFolder).toHaveBeenCalledWith({ path: 'reference/examples' }));
+    await waitFor(() => expect(createFolder).toHaveBeenCalledWith({ path: 'reference/examples', baseVersion: 1 }));
   });
 
   it('offers a file only Rename and Delete', async () => {
@@ -224,7 +228,7 @@ describe('FilesPanel', () => {
     await answerPrompt('Path', 'reference/notes.md', 'Rename');
 
     await waitFor(() => expect(toasts.success).toHaveBeenCalledWith('Renamed to reference/notes.md'));
-    expect(movePath).toHaveBeenCalledWith({ from: 'docs/notes.md', to: 'reference/notes.md' });
+    expect(movePath).toHaveBeenCalledWith({ from: 'docs/notes.md', to: 'reference/notes.md', baseVersion: 1 });
     expect(onMove).toHaveBeenCalledWith('docs/notes.md', 'reference/notes.md');
   });
 
@@ -234,7 +238,7 @@ describe('FilesPanel', () => {
     dragOnto(/^logo\.png/, /^docs/);
 
     await waitFor(() => expect(toasts.success).toHaveBeenCalledWith('Moved to docs/logo.png'));
-    expect(movePath).toHaveBeenCalledWith({ from: 'logo.png', to: 'docs/logo.png' });
+    expect(movePath).toHaveBeenCalledWith({ from: 'logo.png', to: 'docs/logo.png', baseVersion: 1 });
     expect(onMove).toHaveBeenCalledWith('logo.png', 'docs/logo.png');
   });
 
@@ -243,7 +247,9 @@ describe('FilesPanel', () => {
 
     dragOnto(/^notes\.md/);
 
-    await waitFor(() => expect(movePath).toHaveBeenCalledWith({ from: 'docs/notes.md', to: 'notes.md' }));
+    await waitFor(() =>
+      expect(movePath).toHaveBeenCalledWith({ from: 'docs/notes.md', to: 'notes.md', baseVersion: 1 }),
+    );
   });
 
   it('reports a move that fails', async () => {
@@ -275,7 +281,7 @@ describe('FilesPanel', () => {
     expect(deleteFile).not.toHaveBeenCalled();
 
     await userEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Delete' }));
-    expect(deleteFile.mock.calls[0]?.[0]).toBe('logo.png');
+    expect(deleteFile.mock.calls[0]?.[0]).toEqual({ path: 'logo.png', baseVersion: 1 });
     expect(toasts.success).toHaveBeenCalledWith('Deleted logo.png');
   });
 
@@ -302,7 +308,7 @@ describe('FilesPanel', () => {
     await userEvent.click(button('Export .zip'));
 
     await waitFor(() => expect(downloads).toEqual(['pdf-forms.zip']));
-    expect(exportSkill).toHaveBeenCalledWith('pdf-forms');
+    expect(exportSkill).toHaveBeenCalledWith(A_SKILL_ID);
     click.mockRestore();
   });
 
@@ -314,5 +320,69 @@ describe('FilesPanel', () => {
     await userEvent.click(button('Export .zip'));
 
     await waitFor(() => expect(toasts.apiError).toHaveBeenCalledWith(failure));
+  });
+
+  describe('when someone else has changed what an action is on', () => {
+    const stale = new ApiRequestError(409, 'changed', undefined, ApiErrorCode.StaleEdit);
+
+    /** The action changed nothing, the reader is told, and the list is fetched again. */
+    function expectRefreshed() {
+      expect(toasts.error).toHaveBeenCalledWith(expect.stringContaining('someone else has changed this'));
+      expect(fetchSkill).toHaveBeenCalledTimes(1);
+      expect(toasts.success).not.toHaveBeenCalled();
+    }
+
+    it.each([
+      ['a move', () => movePath.mockRejectedValueOnce(stale), async () => dragOnto(/^logo\.png/, /^docs/)],
+      [
+        'a rename',
+        () => movePath.mockRejectedValueOnce(stale),
+        async () => {
+          await chooseAction('logo.png', 'Rename');
+          await answerPrompt('Path', 'new.png', 'Rename');
+        },
+      ],
+      [
+        'a new folder',
+        () => createFolder.mockRejectedValueOnce(stale),
+        async () => {
+          await userEvent.click(button('New folder'));
+          await answerPrompt('Path', 'examples', 'Create folder');
+        },
+      ],
+      [
+        'a delete',
+        () => deleteFile.mockImplementationOnce((_input, options) => options?.onError?.(stale)),
+        async () => {
+          await chooseAction('logo.png', 'Delete');
+          await userEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Delete' }));
+        },
+      ],
+    ])('refreshes the list after %s, and closes the question', async (_what, refuse, act) => {
+      refuse();
+      renderPanel();
+      await act();
+      await waitFor(expectRefreshed);
+      await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    });
+
+    it('opens no file that was not created', async () => {
+      writeFile.mockRejectedValueOnce(stale);
+      renderPanel();
+      await userEvent.click(button('New file'));
+      await answerPrompt('Path', 'a.md', 'Create file');
+      await waitFor(expectRefreshed);
+      expect(onSelect).not.toHaveBeenCalled();
+    });
+  });
+
+  it('deletes from the version the question was asked at', async () => {
+    const view = renderPanel();
+    await chooseAction('logo.png', 'Delete');
+    view.rerender(
+      <FilesPanel skill={{ ...SKILL, version: 9 }} selected={SKILL_MD_KEY} onSelect={onSelect} onMove={onMove} />,
+    );
+    await userEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Delete' }));
+    expect(deleteFile.mock.calls[0]?.[0]).toEqual({ path: 'logo.png', baseVersion: 1 });
   });
 });

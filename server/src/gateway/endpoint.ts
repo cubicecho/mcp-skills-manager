@@ -60,7 +60,7 @@ export function endpointDeps(store: ConfigStore, options: EndpointOptions): Skil
     return workspace ? store.getSkillToolModeForWorkspace(workspace) : store.getSkillToolMode();
   };
 
-  // Push resources/list_changed + updated when the store reloads after an on-disk edit.
+  // Push resources/list_changed + updated when the store says something changed.
   const onSkillsChanged: SkillServerDeps['onSkillsChanged'] = (listener) => {
     store.on('change', listener);
     return () => store.off('change', listener);

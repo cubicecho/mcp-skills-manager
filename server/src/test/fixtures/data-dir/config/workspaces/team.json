@@ -1,0 +1,9 @@
+{
+  "name": "Team",
+  "slug": "team",
+  "enabled": true,
+  "description": "The team’s skills",
+  "skills": ["review", "ghost", "release", "review"],
+  "skillToolMode": "per-skill",
+  "owner": "a key only a person reads"
+}

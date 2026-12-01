@@ -1,6 +1,5 @@
-import type { SkillDetail } from '@mcp-skills/shared';
 import { useBlocker } from '@tanstack/react-router';
-import { useEffect, useRef, useState } from 'react';
+import { type RefObject, useCallback, useEffect, useRef, useState } from 'react';
 import type { EditorHandle } from '@/components/domain/skill/editor/editor-frame';
 import { FilePreview } from '@/components/domain/skill/editor/file-preview';
 import { FilesPanel } from '@/components/domain/skill/editor/files-panel';
@@ -15,6 +14,17 @@ import { SupportingFileEditor } from '@/components/domain/skill/editor/supportin
 import { HeaderContentFooter } from '@/components/header-content-footer';
 import { SidebarLayout } from '@/components/split-layout';
 import { UnsavedChangesDialog, useUnsavedChangesGuard } from '@/components/unsaved-changes-guard';
+import type { SkillDetail } from '@/lib/api';
+
+/**
+ * Asks the open editor whether it has unsaved edits.
+ *
+ * @param editor - The editor; none may be open.
+ * @returns True when there is one and it has.
+ */
+function editorHasEdits(editor: RefObject<EditorHandle | null>): boolean {
+  return editor.current?.hasUnsavedChanges() ?? false;
+}
 
 /**
  * One skill: its files in a list, and the selected one beside it.
@@ -29,7 +39,6 @@ export function SkillWorkspace({
   startEditing,
   onSelect,
   onEditStarted,
-  onRenamed,
 }: {
   /** The skill on screen. */
   skill: SkillDetail;
@@ -41,12 +50,16 @@ export function SkillWorkspace({
   onSelect: (path: string | undefined, options?: { edit?: boolean }) => void;
   /** Called once `startEditing` has been acted on, so the caller can drop it. */
   onEditStarted: () => void;
-  /** Called with the skill's new name once a rename has been saved. */
-  onRenamed: (name: string) => void;
 }) {
+  // The path on screen, as of the last render.
+  const openPath = useRef<string>(undefined);
   const isFile = (candidate: string) => skill.files.some((f) => f.type === 'file' && f.path === candidate);
   const exists = selected !== undefined && isFile(selected);
-  const path = exists ? selected : SKILL_MD_KEY;
+  const editor = useRef<EditorHandle>(null);
+  // A file deleted by someone else stays open while the editor holds edits to it, which would be lost with it.
+  const isHeld = selected !== undefined && openPath.current === selected && editorHasEdits(editor);
+  const path = exists || isHeld ? selected : SKILL_MD_KEY;
+  openPath.current = path;
   // The move last asked of the file list, kept until the open file is found gone.
   const lastMove = useRef<PathMove | null>(null);
 
@@ -56,9 +69,15 @@ export function SkillWorkspace({
       return;
     }
     const moved = lastMove.current ? pathAfterMove(selected, lastMove.current) : undefined;
+    const isMoved = moved !== undefined && isFile(moved);
+    if (isHeld && isMoved === false) {
+      return;
+    }
     lastMove.current = null;
-    onSelect(moved !== undefined && isFile(moved) ? moved : undefined);
+    onSelect(isMoved ? moved : undefined);
   });
+
+  const leaveFile = useCallback(() => onSelect(undefined), [onSelect]);
 
   return (
     <SidebarLayout
@@ -75,11 +94,18 @@ export function SkillWorkspace({
           onMove={(from, to) => {
             lastMove.current = { from, to };
           }}
-          onRenamed={onRenamed}
         />
       }
       contentSlot={
-        <FilePane key={path} skill={skill} path={path} startEditing={startEditing} onEditStarted={onEditStarted} />
+        <FilePane
+          key={path}
+          skill={skill}
+          path={path}
+          editor={editor}
+          startEditing={startEditing}
+          onEditStarted={onEditStarted}
+          onGone={leaveFile}
+        />
       }
     />
   );
@@ -89,22 +115,27 @@ export function SkillWorkspace({
 function FilePane({
   skill,
   path,
+  editor,
   startEditing,
   onEditStarted,
+  onGone,
 }: {
   /** The skill the file belongs to. */
   skill: SkillDetail;
   /** The file's path relative to the skill root, or `SKILL_MD_KEY` for the skill's own Markdown. */
   path: string;
+  /** Where the open editor says whether it has unsaved edits. */
+  editor: RefObject<EditorHandle | null>;
   /** Starts in the editor rather than the preview, when the file can be edited here. */
   startEditing: boolean;
   /** Called once `startEditing` has been seen, so the caller can drop it. */
   onEditStarted: () => void;
+  /** Called when the reader leaves a file someone else has deleted. */
+  onGone: () => void;
 }) {
   // A skill linked to a git source is read here, never edited: its content is the repo's.
   const editable = !skill.source && (path === SKILL_MD_KEY || isMarkdownPath(path));
   const [editing, setEditing] = useState(startEditing && editable);
-  const editor = useRef<EditorHandle>(null);
 
   useEffect(() => {
     if (startEditing) {
@@ -113,7 +144,7 @@ function FilePane({
   }, [startEditing, onEditStarted]);
 
   // Asked when the reader leaves: by Close, by opening another file, skill or page, or by closing the tab.
-  const hasUnsavedChanges = () => editor.current?.hasUnsavedChanges() ?? false;
+  const hasUnsavedChanges = () => editorHasEdits(editor);
   const blocker = useBlocker({ shouldBlockFn: hasUnsavedChanges, enableBeforeUnload: false, withResolver: true });
   // Only an open editor can hold edits, and the guard listens for the tab closing only while one is open.
   const guard = useUnsavedChangesGuard({
@@ -121,7 +152,14 @@ function FilePane({
     blocker,
   });
 
-  const close = () => guard.leave(() => setEditing(false));
+  const isGone = path !== SKILL_MD_KEY && skill.files.every((file) => file.path !== path);
+  const close = () =>
+    guard.leave(() => {
+      setEditing(false);
+      if (isGone) {
+        onGone();
+      }
+    });
 
   return (
     <>
@@ -142,7 +180,7 @@ function FilePane({
             path === SKILL_MD_KEY ? (
               <SkillBodyEditor ref={editor} skill={skill} onClose={close} />
             ) : (
-              <SupportingFileEditor ref={editor} skillName={skill.name} path={path} onClose={close} />
+              <SupportingFileEditor ref={editor} skillId={skill.id} path={path} onClose={close} onGone={onGone} />
             )
           }
         />

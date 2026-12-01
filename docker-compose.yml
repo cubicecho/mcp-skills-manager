@@ -2,33 +2,66 @@ services:
   mcp-skills-manager:
     build: .
     image: mcp-skills-manager
+    depends_on:
+      postgres: { condition: service_healthy }
     ports:
       - '3000:3000'
     # To advertise on the LAN over mDNS (Settings → Network discovery), multicast
     # has to reach the host's network, which the default bridge network drops.
     # Replace `ports` with:
     # network_mode: host
+    # (and reach Postgres on a published port, since host networking leaves the
+    # compose network).
     volumes:
-      # Skills, workspaces, and settings — hand-editable on the host; edits are
-      # picked up automatically (or force a re-read with POST /api/reload).
+      # Everything is in Postgres. What an older version kept here, skills included, is
+      # imported on the first start and kept as *.imported. A folder the export and
+      # import commands can use: docker compose exec mcp-skills-manager node
+      # server/dist/skills.js export /data/export
       - ./data:/data
     environment:
-      # Set a bearer token, OR set SECURE_LOCAL_NET=true to disable auth on a
-      # trusted local network. If neither is set, a token is generated into
-      # data/config/settings.json on first run and printed to the logs.
-      MCP_SKILLS_TOKEN: ${MCP_SKILLS_TOKEN:-}
+      # Required: the server refuses to start without it.
+      DATABASE_URL: postgres://mcp_skills:${POSTGRES_PASSWORD:-mcp_skills}@postgres:5432/mcp_skills
+      # Required: signs sessions. Put it in .env once, and keep it.
+      BETTER_AUTH_SECRET: ${BETTER_AUTH_SECRET:?BETTER_AUTH_SECRET is required. Generate one with `openssl rand -hex 32`}
+      # Where people open the server.
+      APP_URL: ${APP_URL:-http://localhost:3000}
+      # The provider people sign in with. Left out, paste a setup URL on the sign-in page.
+      OIDC_ISSUER: ${OIDC_ISSUER:-}
+      OIDC_CLIENT_ID: ${OIDC_CLIENT_ID:-}
+      OIDC_CLIENT_SECRET: ${OIDC_CLIENT_SECRET:-}
+      OIDC_CLIENT_AUTH: ${OIDC_CLIENT_AUTH:-}
+      OIDC_NAME: ${OIDC_NAME:-}
+      # true signs in whoever opens the web UI, and opens /mcp. Trusted networks only.
       SECURE_LOCAL_NET: ${SECURE_LOCAL_NET:-}
+      TRUST_PROXY: ${TRUST_PROXY:-}
+      # Ignored since sign-in. Passed on so the server can say so.
+      MCP_SKILLS_TOKEN: ${MCP_SKILLS_TOKEN:-}
     restart: unless-stopped
     healthcheck:
-      # 200 (auth off) and 401 (auth on) both mean the server is up.
       test:
         [
           'CMD',
           'node',
           '-e',
-          'fetch("http://localhost:" + (process.env.PORT || 3000) + "/api/status").then((r) => process.exit(r.status < 500 ? 0 : 1)).catch(() => process.exit(1))',
+          'fetch("http://localhost:" + (process.env.PORT || 3000) + "/healthz").then((r) => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))',
         ]
       interval: 30s
       timeout: 5s
       start_period: 15s
       retries: 3
+  postgres:
+    image: postgres:18-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: mcp_skills
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-mcp_skills}
+      POSTGRES_DB: mcp_skills
+    # No `ports`: the database is for the server beside it.
+    volumes: [mcp_skills_pgdata:/var/lib/postgresql]
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U mcp_skills -d mcp_skills']
+      interval: 5s
+      timeout: 5s
+      retries: 10
+volumes:
+  mcp_skills_pgdata:

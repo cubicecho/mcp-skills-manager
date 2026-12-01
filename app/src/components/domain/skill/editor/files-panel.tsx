@@ -1,8 +1,8 @@
-import type { SkillDetail, SkillFile } from '@mcp-skills/shared';
 import { useState } from 'react';
 import { FilePlus, FolderPlus } from '@/components/app-icons';
 import { SKILL_MD_KEY } from '@/components/domain/skill/editor/skill-file-key';
 import { SkillToolbar } from '@/components/domain/skill/editor/skill-toolbar';
+import { useFileErrors } from '@/components/domain/skill/editor/use-file-errors';
 import { useFilePrompts } from '@/components/domain/skill/editor/use-file-prompts';
 import { PathPromptDialog } from '@/components/domain/skill/path-prompt-dialog';
 import { FileTree } from '@/components/file-tree';
@@ -14,6 +14,7 @@ import { Code } from '@/components/ui/code';
 import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { Ellipsis, FileText, Folder, Pencil, Trash2 } from '@/components/ui/icons';
 import { Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger } from '@/components/ui/menu';
+import type { SkillDetail, SkillFile } from '@/lib/api';
 import { formatBytes, formatCount } from '@/lib/format';
 import { useDeleteSkillFile, useMoveSkillPath } from '@/lib/queries';
 import { reported } from '@/lib/reported';
@@ -23,6 +24,12 @@ import type { TreeNode } from '@/lib/tree';
 
 /** A row of the file tree: a supporting file or folder, or the skill's own Markdown pinned above them. */
 type FileEntry = SkillFile & { main?: boolean };
+
+/** A file or folder to delete, and the version the question about it was asked at. */
+interface Deletion {
+  node: TreeNode<FileEntry>;
+  baseVersion: number;
+}
 
 /**
  * The skill's file list and its toolbar: the skill's own Markdown (first, un-renamable) plus every
@@ -36,7 +43,6 @@ export function FilesPanel({
   selected,
   onSelect,
   onMove,
-  onRenamed,
 }: {
   /** The skill whose files are listed. */
   skill: SkillDetail;
@@ -46,15 +52,14 @@ export function FilesPanel({
   onSelect: (path: string, options?: { edit?: boolean }) => void;
   /** Called with a file's or folder's old and new paths as its move is asked for, before it has happened. */
   onMove: (from: string, to: string) => void;
-  /** Called with the skill's new name once a rename has been saved. */
-  onRenamed: (name: string) => void;
 }) {
   const toast = useToasts();
-  const movePath = useMoveSkillPath(skill.name);
-  const deleteEntry = useDeleteSkillFile(skill.name);
-  const prompts = useFilePrompts(skill.name, onSelect, onMove);
+  const movePath = useMoveSkillPath(skill.id);
+  const deleteEntry = useDeleteSkillFile(skill.id);
+  const onFailure = useFileErrors(skill.id);
+  const prompts = useFilePrompts(skill, onSelect, onMove);
   // The file or folder whose Delete was chosen, until the question about it is answered.
-  const [deleting, setDeleting] = useState<TreeNode<FileEntry> | null>(null);
+  const [deleting, setDeleting] = useState<Deletion | null>(null);
 
   // A linked skill's content is the repo's: nothing here may add to it, rename in it or delete from it.
   const linked = skill.source !== undefined;
@@ -72,15 +77,15 @@ export function FilesPanel({
     const name = from.slice(from.lastIndexOf('/') + 1);
     const to = into ? `${into}/${name}` : name;
     onMove(from, to);
-    await reported(movePath.mutateAsync({ from, to }), toast.apiError);
+    await reported(movePath.mutateAsync({ from, to, baseVersion: skill.version }), onFailure);
     toast.success(`Moved to ${to}`);
   };
 
-  const remove = (node: TreeNode<FileEntry>) => {
-    deleteEntry.mutate(node.path, {
-      onSuccess: () => toast.success(`Deleted ${node.path}`),
-      onError: toast.apiError,
-    });
+  const remove = ({ node, baseVersion }: Deletion) => {
+    deleteEntry.mutate(
+      { path: node.path, baseVersion },
+      { onSuccess: () => toast.success(`Deleted ${node.path}`), onError: onFailure },
+    );
   };
 
   return (
@@ -101,12 +106,7 @@ export function FilesPanel({
             </>
           }
           actionSlot={
-            <SkillToolbar
-              skill={skill}
-              onNewFile={() => prompts.newFile()}
-              onNewFolder={() => prompts.newFolder()}
-              onRenamed={onRenamed}
-            />
+            <SkillToolbar skill={skill} onNewFile={() => prompts.newFile()} onNewFolder={() => prompts.newFolder()} />
           }
         />
       }
@@ -135,7 +135,7 @@ export function FilesPanel({
                   onNewFile={prompts.newFile}
                   onNewFolder={prompts.newFolder}
                   onRename={prompts.rename}
-                  onDelete={setDeleting}
+                  onDelete={(target) => setDeleting({ node: target, baseVersion: skill.version })}
                 />
               )
             }
@@ -149,11 +149,11 @@ export function FilesPanel({
                   setDeleting(null);
                 }
               }}
-              title={`Delete ${deleting.type === 'dir' ? 'folder' : 'file'} "${deleting.path}"?`}
+              title={`Delete ${deleting.node.type === 'dir' ? 'folder' : 'file'} "${deleting.node.path}"?`}
               description={
-                deleting.type === 'dir'
-                  ? 'Every file inside the folder is deleted with it, on disk as well as here.'
-                  : 'The file is deleted from the skill on disk, and anything linking to it breaks.'
+                deleting.node.type === 'dir'
+                  ? 'Every file inside the folder is deleted with it. The version history keeps them.'
+                  : 'Anything linking to the file breaks. The version history keeps it.'
               }
               confirmLabel="Delete"
               onConfirm={() => {

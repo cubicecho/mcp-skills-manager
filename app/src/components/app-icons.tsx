@@ -4,6 +4,7 @@ import {
   FilePlus as FilePlusSource,
   FolderPlus as FolderPlusSource,
   FolderUp as FolderUpSource,
+  History as HistorySource,
   Save as SaveSource,
   Unlink as UnlinkSource,
 } from 'lucide-react';
@@ -15,5 +16,6 @@ export const FileArchive = icon(FileArchiveSource);
 export const FilePlus = icon(FilePlusSource);
 export const FolderPlus = icon(FolderPlusSource);
 export const FolderUp = icon(FolderUpSource);
+export const History = icon(HistorySource);
 export const Save = icon(SaveSource);
 export const Unlink = icon(UnlinkSource);

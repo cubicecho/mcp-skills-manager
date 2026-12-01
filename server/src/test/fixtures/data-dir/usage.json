@@ -1,0 +1,5 @@
+{
+  "review": { "count": 7, "lastUsedAt": "2026-11-01T10:00:00.000Z" },
+  "release": { "count": 2, "lastUsedAt": null },
+  "malformed": { "count": "many" }
+}

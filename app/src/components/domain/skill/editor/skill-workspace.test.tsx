@@ -1,4 +1,3 @@
-import type { SkillDetail } from '@mcp-skills/shared';
 import {
   createMemoryHistory,
   createRootRoute,
@@ -12,6 +11,7 @@ import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useState } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import type { SkillDetail } from '@/lib/api';
 import { A_SOURCE, aSkill } from '@/test/fixtures';
 import { SKILL_MD_KEY } from './skill-file-key';
 import { SkillWorkspace } from './skill-workspace';
@@ -20,12 +20,14 @@ const onSelect = vi.fn();
 
 vi.mock('@/lib/queries', () => ({
   useSkills: () => ({ data: [] }),
+  useFetchSkill: () => vi.fn(),
   useUpdateSkill: () => ({ mutate: vi.fn(), isPending: false }),
+  useUploadSkillFiles: () => ({ mutate: vi.fn(), isPending: false }),
   useWriteSkillFile: () => ({ mutate: vi.fn(), isPending: false }),
   useUnlinkSkillSource: () => ({ mutate: vi.fn(), isPending: false }),
   useSyncSkill: () => ({ mutate: vi.fn(), isPending: false }),
   useSkillFileContent: () => ({
-    data: { content: '# Notes', binary: false, size: 7 },
+    data: { content: '# Notes', binary: false, size: 7, version: 1 },
     isPending: false,
     error: null,
     refetch: vi.fn(),
@@ -106,7 +108,6 @@ function Harness({ skill: first, initial }: { skill: SkillDetail; initial: strin
           setSelected(path);
         }}
         onEditStarted={() => {}}
-        onRenamed={() => {}}
       />
     </>
   );
@@ -274,6 +275,20 @@ describe('SkillWorkspace', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Ask to move docs' }));
     await userEvent.click(screen.getByRole('button', { name: 'Files deleted' }));
 
+    await waitFor(() => expect(screen.getByText(`Open file: ${SKILL_MD_KEY}`)).toBeInTheDocument());
+  });
+
+  it('keeps a deleted file open while there are unsaved edits to it, and leaves it once they are discarded', async () => {
+    await renderWorkspace(SKILL, 'docs/notes.md');
+    await userEvent.click(screen.getByRole('button', { name: 'Edit' }));
+    await userEvent.type(screen.getByRole('textbox', { name: 'docs/notes.md' }), '!');
+
+    await userEvent.click(screen.getByRole('button', { name: 'Files deleted' }));
+    expect(screen.getByRole('textbox', { name: 'docs/notes.md' })).toHaveValue('# Notes!');
+    expect(onSelect).not.toHaveBeenCalled();
+
+    await userEvent.click(screen.getByRole('button', { name: /Close/ }));
+    await userEvent.click(screen.getByRole('button', { name: 'Discard' }));
     await waitFor(() => expect(screen.getByText(`Open file: ${SKILL_MD_KEY}`)).toBeInTheDocument());
   });
 });

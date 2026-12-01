@@ -1,31 +1,29 @@
-import type {
-  CreateSkillFolderRequest,
-  CreateSkillRequest,
-  CreateWorkspaceRequest,
-  GitSource,
-  ImportGitSkillRequest,
-  ImportSkillRequest,
-  MoveSkillPathRequest,
-  SkillDetail,
-  UpdateSettingsRequest,
-  UpdateSkillRequest,
-  UpdateWorkspaceRequest,
-  WriteSkillFileRequest,
-} from '@mcp-skills/shared';
-import { type QueryClient, type QueryKey, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import type { GitSource, ImportSkillRequest, SkillFileContent } from '@mcp-skills/shared';
+import {
+  type QueryClient,
+  type QueryKey,
+  skipToken,
+  useMutation,
+  useQuery,
+  useQueryClient,
+} from '@tanstack/react-query';
+import { useEffect, useState } from 'react';
+import type { CreateWorkspaceInput, UpdateSettingsInput, UpdateWorkspaceInput } from '@/__generated__/graphql';
 import * as api from './api';
 import { POLLING_DEFAULTS } from './defaults';
+import { useIsLive } from './live-updates';
+import { queryKeys } from './query-keys';
+import { forgetSession, startSession } from './session';
 
-/** TanStack Query keys for every cached API resource. */
-export const queryKeys = {
-  status: ['status'] as const,
-  settings: ['settings'] as const,
-  skills: ['skills'] as const,
-  skill: (name: string) => ['skills', name] as const,
-  skillFile: (name: string, filePath: string | null) => ['skills', name, 'file', filePath] as const,
-  workspaces: ['workspaces'] as const,
-  workspace: (slug: string) => ['workspaces', slug] as const,
-};
+/**
+ * Says how often a list polls.
+ *
+ * @returns The interval in ms, or false while the server says when something changes.
+ */
+function usePolling(): number | false {
+  const isLive = useIsLive();
+  return isLive ? false : POLLING_DEFAULTS.fallbackMs;
+}
 
 /**
  * Caches a just-created skill and refreshes the lists and counts that now include it.
@@ -33,9 +31,9 @@ export const queryKeys = {
  * @param queryClient - The query client holding the cache.
  * @param skill - The skill the server returned.
  */
-function cacheNewSkill(queryClient: QueryClient, skill: SkillDetail): void {
-  queryClient.invalidateQueries({ queryKey: queryKeys.skills });
-  queryClient.setQueryData(queryKeys.skill(skill.name), skill);
+function cacheNewSkill(queryClient: QueryClient, skill: api.SkillDetail): void {
+  queryClient.setQueryData(queryKeys.skill(skill.id), skill);
+  queryClient.invalidateQueries({ queryKey: queryKeys.skillList });
   queryClient.invalidateQueries({ queryKey: queryKeys.status });
 }
 
@@ -43,50 +41,39 @@ function cacheNewSkill(queryClient: QueryClient, skill: SkillDetail): void {
  * Tells whether a query holds a file the skill no longer has, which the server would answer with a 404.
  *
  * @param key - The query's key.
- * @param name - The slug the skill is cached under.
  * @param skill - The skill as the server last returned it.
  * @returns True for a file-content query of this skill whose path is not among the skill's files.
  */
-function isGoneFile(key: QueryKey, name: string, skill: SkillDetail): boolean {
-  const [, owner, kind, filePath] = key;
-  return owner === name && kind === 'file' && skill.files.some((file) => file.path === filePath) === false;
+function isGoneFile(key: QueryKey, skill: api.SkillDetail): boolean {
+  const [, kind, owner, filePath] = key;
+  return kind === 'file' && owner === skill.id && skill.files.some((file) => file.path === filePath) === false;
 }
 
 /**
- * Caches a skill whose supporting files changed, and refreshes its open files and the skill list, which
- * shows file counts.
+ * Caches a skill that was changed, and refreshes the lists, its open files and its versions.
  *
  * @remarks
- * A file the change moved or deleted may still be on screen for a moment; it is left alone, not refetched.
+ * A file the change moved or deleted may still be on screen for a moment; it is left alone, not refetched. So is the
+ * skill itself, which the server has just returned.
  *
  * @param queryClient - The query client holding the cache.
- * @param name - The slug the skill is cached under.
  * @param skill - The skill the server returned.
  */
-function cacheSkillAfterFileChange(queryClient: QueryClient, name: string, skill: SkillDetail): void {
-  queryClient.setQueryData(queryKeys.skill(name), skill);
+function cacheChangedSkill(queryClient: QueryClient, skill: api.SkillDetail): void {
+  queryClient.setQueryData(queryKeys.skill(skill.id), skill);
   queryClient.invalidateQueries({
     queryKey: queryKeys.skills,
-    predicate: (query) => isGoneFile(query.queryKey, name, skill) === false,
+    predicate: ({ queryKey }) => {
+      const isFresh = queryKey[1] === 'one' && queryKey[2] === skill.id;
+      return isFresh === false && isGoneFile(queryKey, skill) === false;
+    },
   });
+  // Workspaces name their members.
+  queryClient.invalidateQueries({ queryKey: queryKeys.workspaces });
 }
 
 /**
- * Caches a skill whose whole folder was replaced from (or cut loose from) its git source: every
- * cached file of it is stale, and the lists show its link.
- *
- * @param queryClient - The query client holding the cache.
- * @param name - The slug the skill is cached under.
- * @param skill - The skill the server returned.
- */
-function cacheSkillAfterSourceChange(queryClient: QueryClient, name: string, skill: SkillDetail): void {
-  queryClient.setQueryData(queryKeys.skill(name), skill);
-  queryClient.invalidateQueries({ queryKey: queryKeys.skill(name) });
-  queryClient.invalidateQueries({ queryKey: queryKeys.skills });
-}
-
-/**
- * Polls the server status every 15 seconds.
+ * Reads the server status, every 15 seconds.
  *
  * @returns The status query.
  */
@@ -99,7 +86,7 @@ export function useServerStatus() {
 }
 
 /**
- * Reads the token-free settings.
+ * Reads the settings.
  *
  * @returns The settings query.
  */
@@ -111,51 +98,166 @@ export function useSettings() {
 }
 
 /**
- * Polls the skill list every 10 seconds.
+ * Lists the skills.
  *
  * @returns The skill-summaries query.
  */
 export function useSkills() {
   return useQuery({
-    queryKey: queryKeys.skills,
+    queryKey: queryKeys.skillList,
     queryFn: api.listSkills,
-    refetchInterval: POLLING_DEFAULTS.listMs,
+    refetchInterval: usePolling(),
   });
 }
 
+/** A skill a page has open. */
+interface OpenSkill {
+  /** The name in the URL it was opened by. */
+  name: string;
+  id: string;
+}
+
 /**
- * Reads one skill with its body.
+ * Reads the skill a page is for. The name finds it once; from then on it is that skill, whatever it is called, until the
+ * page is for another name.
  *
- * @param name - Skill slug.
- * @returns The skill-detail query.
+ * @param name - The name in the URL.
+ * @returns `skill`, with the name it has now; `error`, beside the skill when it could not be read again; and `reopen`,
+ * which finds the name again.
  */
-export function useSkill(name: string) {
-  return useQuery({
-    queryKey: queryKeys.skill(name),
-    queryFn: () => api.getSkill(name),
+export function useOpenSkill(name: string) {
+  const queryClient = useQueryClient();
+  const refetchInterval = usePolling();
+  const [opened, setOpened] = useState<OpenSkill>();
+
+  const own = useQuery({
+    queryKey: queryKeys.skill(opened?.id),
+    queryFn: opened === undefined ? skipToken : () => api.getSkill(opened.id),
+    // Finding it has just fetched it, and what changes it says so.
+    staleTime: Number.POSITIVE_INFINITY,
+    refetchInterval,
   });
+  // Another page's skill is let go of. This one's may have been renamed, before the URL follows it.
+  const isOpened = opened !== undefined && (opened.name === name || own.data?.name === name);
+
+  const named = useQuery({
+    queryKey: queryKeys.skillNamed(name),
+    queryFn: async () => {
+      const skill = await api.getSkillNamed(name);
+      queryClient.setQueryData(queryKeys.skill(skill.id), skill);
+      return skill.id;
+    },
+    enabled: isOpened === false,
+    staleTime: 0,
+    gcTime: 0,
+  });
+  const foundId = named.isFetching ? undefined : named.data;
+
+  useEffect(() => {
+    if (isOpened && opened.name !== name) {
+      setOpened({ id: opened.id, name });
+    }
+    if (isOpened === false && foundId !== undefined) {
+      setOpened({ id: foundId, name });
+    }
+  }, [isOpened, opened, name, foundId]);
+
+  return {
+    skill: isOpened ? own.data : undefined,
+    error: isOpened ? own.error : named.error,
+    reopen: () => {
+      setOpened(undefined);
+      void named.refetch();
+    },
+  };
 }
 
 /**
  * Reads one supporting file's content, uncached, so it is fetched afresh each time it is opened.
  *
- * @param name - Skill slug.
+ * @param id - The skill's id.
  * @param filePath - File path relative to the skill root; null leaves the query disabled.
  * @returns The file-content query.
  */
-export function useSkillFileContent(name: string, filePath: string | null) {
+export function useSkillFileContent(id: string, filePath: string | null) {
   return useQuery({
-    queryKey: queryKeys.skillFile(name, filePath),
-    // Only runs once a path is selected (`enabled`).
-    queryFn: () => api.readSkillFile(name, filePath ?? ''),
-    enabled: filePath != null,
+    queryKey: queryKeys.skillFile(id, filePath),
+    queryFn: filePath === null ? skipToken : () => api.readSkillFile(id, filePath),
     staleTime: 0,
     gcTime: 0,
   });
 }
 
 /**
- * Polls the workspace list every 10 seconds.
+ * Fetches a skill afresh, for what another editor saved meanwhile.
+ *
+ * @param id - The skill's id.
+ * @returns A function that fetches it, caches it and resolves to it.
+ */
+export function useFetchSkill(id: string) {
+  const queryClient = useQueryClient();
+  return () => queryClient.fetchQuery({ queryKey: queryKeys.skill(id), queryFn: () => api.getSkill(id), staleTime: 0 });
+}
+
+/**
+ * Finds the skill that has a name now.
+ *
+ * @returns A function that fetches it and resolves to it. It throws 404 when no skill has the name.
+ */
+export function useFindSkill() {
+  const queryClient = useQueryClient();
+  return async (name: string) => {
+    const skill = await api.getSkillNamed(name);
+    queryClient.setQueryData(queryKeys.skill(skill.id), skill);
+    return skill;
+  };
+}
+
+/**
+ * Lists a skill's earlier versions, uncached, so it is fetched afresh each time it is opened.
+ *
+ * @param id - The skill's id.
+ * @returns The versions query.
+ */
+export function useSkillVersions(id: string) {
+  return useQuery({
+    queryKey: queryKeys.skillVersions(id),
+    queryFn: () => api.listSkillVersions(id),
+    staleTime: 0,
+    gcTime: 0,
+  });
+}
+
+/**
+ * Reads one earlier version of a skill.
+ *
+ * @param id - The skill's id.
+ * @param version - The version; null leaves the query disabled.
+ * @returns The version query.
+ */
+export function useSkillVersion(id: string, version: number | null) {
+  return useQuery({
+    queryKey: queryKeys.skillVersion(id, version),
+    queryFn: version === null ? skipToken : () => api.getSkillVersion(id, version),
+  });
+}
+
+/**
+ * Puts an earlier version's content back.
+ *
+ * @returns The mutation.
+ */
+export function useRestoreSkillVersion() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ skill, version }: { skill: api.SkillBase; version: number }) =>
+      api.restoreSkillVersion(skill, version),
+    onSuccess: (skill) => cacheChangedSkill(queryClient, skill),
+  });
+}
+
+/**
+ * Lists the workspaces.
  *
  * @returns The workspaces query.
  */
@@ -163,7 +265,7 @@ export function useWorkspaces() {
   return useQuery({
     queryKey: queryKeys.workspaces,
     queryFn: api.listWorkspaces,
-    refetchInterval: POLLING_DEFAULTS.listMs,
+    refetchInterval: usePolling(),
   });
 }
 
@@ -175,7 +277,7 @@ export function useWorkspaces() {
 export function useUpdateSettings() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: (body: UpdateSettingsRequest) => api.updateSettings(body),
+    mutationFn: (input: UpdateSettingsInput) => api.updateSettings(input),
     onSuccess: (settings) => {
       queryClient.setQueryData(queryKeys.settings, settings);
       queryClient.invalidateQueries({ queryKey: queryKeys.status });
@@ -184,9 +286,9 @@ export function useUpdateSettings() {
 }
 
 /**
- * Asks the server to re-read its files, then marks every cached resource stale: a reload can change any of them.
+ * Asks the server to re-read its database, then marks every cached resource stale: a reload can change any of them.
  *
- * @returns The mutation, resolving to the reloaded skill and workspace counts.
+ * @returns The mutation, resolving to the status with the reloaded skill and workspace counts.
  */
 export function useReloadConfig() {
   const queryClient = useQueryClient();
@@ -206,13 +308,13 @@ export function useReloadConfig() {
 export function useCreateSkill() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: (body: CreateSkillRequest) => api.createSkill(body),
+    mutationFn: api.createSkill,
     onSuccess: (skill) => cacheNewSkill(queryClient, skill),
   });
 }
 
 /**
- * Imports an uploaded skill and caches its detail.
+ * Imports an uploaded skill, or replaces one with it.
  *
  * @returns The mutation.
  */
@@ -220,7 +322,10 @@ export function useImportSkill() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: (body: ImportSkillRequest) => api.importSkill(body),
-    onSuccess: (skill) => cacheNewSkill(queryClient, skill),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: queryKeys.skills });
+      queryClient.invalidateQueries({ queryKey: queryKeys.status });
+    },
   });
 }
 
@@ -232,7 +337,7 @@ export function useImportSkill() {
 export function useImportGitSkill() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: (body: ImportGitSkillRequest) => api.importGitSkill(body),
+    mutationFn: api.importGitSkill,
     onSuccess: (skill) => cacheNewSkill(queryClient, skill),
   });
 }
@@ -240,128 +345,135 @@ export function useImportGitSkill() {
 /**
  * Links a skill to a git source, replacing its content from it.
  *
- * @param name - Skill slug.
  * @returns The mutation.
  */
-export function useLinkSkillSource(name: string) {
+export function useLinkSkillSource() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: (body: GitSource) => api.linkSkillSource(name, body),
-    onSuccess: (skill) => cacheSkillAfterSourceChange(queryClient, name, skill),
+    mutationFn: ({ skill, source }: { skill: api.SkillBase; source: GitSource }) => api.linkSkillSource(skill, source),
+    onSuccess: (skill) => cacheChangedSkill(queryClient, skill),
   });
 }
 
 /**
  * Drops a skill's git link, keeping its content.
  *
- * @param name - Skill slug.
+ * @param id - The skill's id.
  * @returns The mutation.
  */
-export function useUnlinkSkillSource(name: string) {
+export function useUnlinkSkillSource(id: string) {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: () => api.unlinkSkillSource(name),
-    onSuccess: (skill) => cacheSkillAfterSourceChange(queryClient, name, skill),
+    mutationFn: () => api.unlinkSkillSource(id),
+    onSuccess: (skill) => cacheChangedSkill(queryClient, skill),
   });
 }
 
 /**
  * Refetches a linked skill from its git source.
  *
- * @param name - Skill slug.
+ * @param id - The skill's id.
  * @returns The mutation; it resolves with the skill and whether the source had moved on.
  */
-export function useSyncSkill(name: string) {
+export function useSyncSkill(id: string) {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: () => api.syncSkill(name),
-    onSuccess: ({ skill }) => cacheSkillAfterSourceChange(queryClient, name, skill),
+    mutationFn: () => api.syncSkill(id),
+    onSuccess: ({ skill }) => cacheChangedSkill(queryClient, skill),
   });
 }
 
 /**
- * Adds or replaces a supporting file on a skill, which may promote a `file` skill to a `dir`.
+ * Adds or replaces a supporting text file on a skill, which may promote a `file` skill to a `dir`.
  *
- * @param name - Skill slug.
+ * @param id - The skill's id.
  * @returns The mutation.
  */
-export function useWriteSkillFile(name: string) {
+export function useWriteSkillFile(id: string) {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: (body: WriteSkillFileRequest) => api.writeSkillFile(name, body),
-    onSuccess: (skill) => cacheSkillAfterFileChange(queryClient, name, skill),
+    mutationFn: (input: Parameters<typeof api.writeSkillFile>[1]) => api.writeSkillFile(id, input),
+    onSuccess: (skill) => cacheChangedSkill(queryClient, skill),
+  });
+}
+
+/**
+ * Uploads files to a skill, one after another: each is a version of its own, and the first promotes a `file` skill.
+ *
+ * @returns The mutation. It stops at the first file that is refused; those before it stay.
+ */
+export function useUploadSkillFiles() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async ({ skill, files }: { skill: api.SkillBase; files: SkillFileContent[] }) => {
+      let base = skill;
+      for (const file of files) {
+        const saved = await api.uploadSkillFile(base, file);
+        // Only this upload's own saves are followed. Past anybody else's, a file they changed would no longer be noticed.
+        const isOwnSave = saved.version <= base.version + 1;
+        base = isOwnSave ? saved : base;
+      }
+    },
+    onSettled: () => queryClient.invalidateQueries({ queryKey: queryKeys.skills }),
   });
 }
 
 /**
  * Creates an empty folder inside a skill.
  *
- * @param name - Skill slug.
+ * @param id - The skill's id.
  * @returns The mutation.
  */
-export function useCreateSkillFolder(name: string) {
+export function useCreateSkillFolder(id: string) {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: (body: CreateSkillFolderRequest) => api.createSkillFolder(name, body),
-    onSuccess: (skill) => cacheSkillAfterFileChange(queryClient, name, skill),
+    mutationFn: (change: Parameters<typeof api.createSkillFolder>[1]) => api.createSkillFolder(id, change),
+    onSuccess: (skill) => cacheChangedSkill(queryClient, skill),
   });
 }
 
 /**
  * Renames or moves a file or folder inside a skill.
  *
- * @param name - Skill slug.
+ * @param id - The skill's id.
  * @returns The mutation.
  */
-export function useMoveSkillPath(name: string) {
+export function useMoveSkillPath(id: string) {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: (body: MoveSkillPathRequest) => api.moveSkillPath(name, body),
-    onSuccess: (skill) => cacheSkillAfterFileChange(queryClient, name, skill),
+    mutationFn: (change: Parameters<typeof api.moveSkillPath>[1]) => api.moveSkillPath(id, change),
+    onSuccess: (skill) => cacheChangedSkill(queryClient, skill),
   });
 }
 
 /**
  * Deletes a file or folder inside a skill.
  *
- * @param name - Skill slug.
+ * @param id - The skill's id.
  * @returns The mutation.
  */
-export function useDeleteSkillFile(name: string) {
+export function useDeleteSkillFile(id: string) {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: (filePath: string) => api.deleteSkillFile(name, filePath),
-    onSuccess: (skill) => cacheSkillAfterFileChange(queryClient, name, skill),
+    mutationFn: (change: Parameters<typeof api.deleteSkillPath>[1]) => api.deleteSkillPath(id, change),
+    onSuccess: (skill) => cacheChangedSkill(queryClient, skill),
   });
 }
 
+/** What changes a skill: the fields, and the version they were changed from. */
+type SkillChanges = Parameters<typeof api.updateSkill>[1] & { baseVersion: number };
+
 /**
- * Patches a skill; a rename moves its cache entry to the new name.
+ * Changes a skill.
  *
- * @remarks
- * After a rename the old name is still on screen until the page moves to the new one. Its entries are
- * marked stale but not refetched: the server no longer knows the name.
- *
- * @param name - Current skill slug.
+ * @param id - The skill's id.
  * @returns The mutation.
  */
-export function useUpdateSkill(name: string) {
+export function useUpdateSkill(id: string) {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: (body: UpdateSkillRequest) => api.updateSkill(name, body),
-    onSuccess: (skill) => {
-      queryClient.setQueryData(queryKeys.skill(skill.name), skill);
-      if (skill.name === name) {
-        queryClient.invalidateQueries({ queryKey: queryKeys.skills });
-        return;
-      }
-      const [, renamed] = queryKeys.skill(name);
-      queryClient.invalidateQueries({ queryKey: queryKeys.skill(name), refetchType: 'none' });
-      queryClient.invalidateQueries({
-        queryKey: queryKeys.skills,
-        predicate: (query) => query.queryKey[1] !== renamed,
-      });
-    },
+    mutationFn: ({ baseVersion, ...changes }: SkillChanges) => api.updateSkill({ id, version: baseVersion }, changes),
+    onSuccess: (skill) => cacheChangedSkill(queryClient, skill),
   });
 }
 
@@ -373,7 +485,7 @@ export function useUpdateSkill(name: string) {
 export function useDeleteSkill() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: (name: string) => api.deleteSkill(name),
+    mutationFn: (skill: api.SkillBase) => api.deleteSkill(skill),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: queryKeys.skills });
       queryClient.invalidateQueries({ queryKey: queryKeys.workspaces });
@@ -390,7 +502,7 @@ export function useDeleteSkill() {
 export function useCreateWorkspace() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: (body: CreateWorkspaceRequest) => api.createWorkspace(body),
+    mutationFn: (input: CreateWorkspaceInput) => api.createWorkspace(input),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: queryKeys.workspaces });
       queryClient.invalidateQueries({ queryKey: queryKeys.status });
@@ -399,15 +511,32 @@ export function useCreateWorkspace() {
 }
 
 /**
- * Patches a workspace.
+ * Gives a way to read a workspace as it is now.
  *
- * @param slug - Current workspace slug.
+ * @returns Reads it by id: the workspace, or undefined when it is gone.
+ */
+export function useLatestWorkspace() {
+  const queryClient = useQueryClient();
+  return async (id: string): Promise<api.Workspace | undefined> => {
+    const workspaces = await queryClient.fetchQuery({
+      queryKey: queryKeys.workspaces,
+      queryFn: api.listWorkspaces,
+      staleTime: 0,
+    });
+    return workspaces.find((workspace) => workspace.id === id);
+  };
+}
+
+/**
+ * Changes a workspace.
+ *
  * @returns The mutation.
  */
-export function useUpdateWorkspace(slug: string) {
+export function useUpdateWorkspace() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: (body: UpdateWorkspaceRequest) => api.updateWorkspace(slug, body),
+    mutationFn: ({ workspace, changes }: { workspace: api.WorkspaceBase; changes: UpdateWorkspaceInput }) =>
+      api.updateWorkspace(workspace, changes),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: queryKeys.workspaces });
     },
@@ -422,10 +551,174 @@ export function useUpdateWorkspace(slug: string) {
 export function useDeleteWorkspace() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: (slug: string) => api.deleteWorkspace(slug),
-    onSuccess: () => {
+    mutationFn: (workspace: api.WorkspaceBase) => api.deleteWorkspace(workspace),
+    // After a failure too: one that came too late shows what the workspace is now.
+    onSettled: () => {
       queryClient.invalidateQueries({ queryKey: queryKeys.workspaces });
       queryClient.invalidateQueries({ queryKey: queryKeys.status });
     },
+  });
+}
+
+/**
+ * Reads how to sign in, and how that is set up. Asked signed out, too.
+ *
+ * @returns The query.
+ */
+export function useSignInOptions() {
+  return useQuery({ queryKey: queryKeys.signIn, queryFn: api.getSignInOptions });
+}
+
+/**
+ * Reads who is signed in.
+ *
+ * @returns The query.
+ */
+export function useMe() {
+  return useQuery({ queryKey: queryKeys.me, queryFn: api.getMe });
+}
+
+/**
+ * Keeps a session that was just made, and has everything fetched again in it.
+ *
+ * @param queryClient - The query client holding the cache.
+ * @param token - The session's token.
+ */
+function enter(queryClient: QueryClient, token: string): void {
+  startSession(token);
+  void queryClient.invalidateQueries();
+}
+
+/**
+ * Signs in on the strength of where the app was opened.
+ *
+ * @returns The mutation.
+ */
+export function useSignInLocally() {
+  const queryClient = useQueryClient();
+  return useMutation({ mutationFn: api.signInLocally, onSuccess: (token) => enter(queryClient, token) });
+}
+
+/**
+ * Ends a sign-in through a provider.
+ *
+ * @returns The mutation.
+ */
+export function useVerifySignIn() {
+  const queryClient = useQueryClient();
+  return useMutation({ mutationFn: api.verifySignIn, onSuccess: (token) => enter(queryClient, token) });
+}
+
+/**
+ * Signs out. The browser forgets the session whether or not the server could be told.
+ *
+ * @returns The mutation.
+ */
+export function useSignOut() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: api.signOut,
+    onSettled: () => {
+      forgetSession();
+      queryClient.clear();
+    },
+  });
+}
+
+/**
+ * Lists the person's sessions.
+ *
+ * @returns The query.
+ */
+export function useMySessions() {
+  return useQuery({ queryKey: queryKeys.mySessions, queryFn: api.listMySessions });
+}
+
+/**
+ * Ends one of the person's sessions.
+ *
+ * @returns The mutation.
+ */
+export function useEndSession() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: api.endSession,
+    onSettled: () => queryClient.invalidateQueries({ queryKey: queryKeys.mySessions }),
+  });
+}
+
+/**
+ * Ends every session of the person but this one.
+ *
+ * @returns The mutation.
+ */
+export function useEndOtherSessions() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: api.endOtherSessions,
+    onSettled: () => queryClient.invalidateQueries({ queryKey: queryKeys.mySessions }),
+  });
+}
+
+/**
+ * Lists the API keys.
+ *
+ * @returns The query.
+ */
+export function useApiKeys() {
+  return useQuery({ queryKey: queryKeys.apiKeys, queryFn: api.listApiKeys });
+}
+
+/**
+ * Makes an API key. What it answers holds the key, so it is not kept.
+ *
+ * @returns The mutation.
+ */
+export function useCreateApiKey() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: api.createApiKey,
+    gcTime: 0,
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: queryKeys.apiKeys }),
+  });
+}
+
+/**
+ * Revokes an API key.
+ *
+ * @returns The mutation.
+ */
+export function useRevokeApiKey() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: api.revokeApiKey,
+    onSettled: () => queryClient.invalidateQueries({ queryKey: queryKeys.apiKeys }),
+  });
+}
+
+/**
+ * Pairs with a sign-in provider. The setup URL holds a token, so it is not kept.
+ *
+ * @returns The mutation.
+ */
+export function usePairSso() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: api.pairSso,
+    gcTime: 0,
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: queryKeys.signIn }),
+  });
+}
+
+/**
+ * Forgets a paired provider.
+ *
+ * @returns The mutation.
+ */
+export function useUnpairSso() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: api.unpairSso,
+    onSettled: () => queryClient.invalidateQueries({ queryKey: queryKeys.signIn }),
   });
 }

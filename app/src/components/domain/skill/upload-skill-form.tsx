@@ -1,19 +1,28 @@
+import { ApiErrorCode } from '@mcp-skills/shared';
 import { useNavigate } from '@tanstack/react-router';
 import { useEffect, useState } from 'react';
 import { InputField, useAppForm } from '@/components/app-form';
 import { FileArchive } from '@/components/app-icons';
 import { FileTree } from '@/components/file-tree';
 import { Alert } from '@/components/ui/alert';
+import { Button } from '@/components/ui/button';
 import { Code } from '@/components/ui/code';
 import { FilePickerButton } from '@/components/ui/file-picker';
 import { FormElement } from '@/components/ui/form-element';
 import { FileText, Folder } from '@/components/ui/icons';
+import { failedWith, isNotFound, type SkillDetail } from '@/lib/api';
 import { useFormStore } from '@/lib/form-store';
 import { formatCount, joinStats } from '@/lib/format';
-import { useImportSkill } from '@/lib/queries';
+import { useFindSkill, useImportSkill } from '@/lib/queries';
 import { type NormalizedUpload, normalizeUploadFile, normalizeUploadFolder } from '@/lib/skill-upload';
 import { useToasts } from '@/lib/toast';
 import { IDLE_IMPORT, type ImportStatus, validateSkillId } from './import-status';
+
+/** What the reader is told when the skill to replace is not what it was. */
+const STALE_MESSAGE = 'Nothing was replaced: someone else has changed that skill since. Replace it as it is now?';
+
+/** What the reader is told when there is no skill of the name to replace any more. */
+const GONE_MESSAGE = 'Nothing was replaced: that skill is gone. Importing makes a new one.';
 
 /** The form's id, which the dialog's submit button names. */
 export const UPLOAD_SKILL_FORM_ID = 'upload-skill-form';
@@ -39,24 +48,59 @@ export function UploadSkillForm({
   const navigate = useNavigate();
   const importSkill = useImportSkill();
   const [upload, setUpload] = useState<NormalizedUpload | null>(null);
+  const findSkill = useFindSkill();
+  // The skill whose name an import was refused for, as it was then: what the reader is asked about replacing.
+  const [taken, setTaken] = useState<SkillDetail>();
   const form = useAppForm({
     defaultValues: { name: '' },
     onSubmit: ({ value }) => {
       if (!upload || upload.error || importSkill.isPending) {
         return;
       }
-      importSkill.mutate(
-        { name: value.name, format: upload.format, files: upload.files },
-        {
-          onSuccess: (skill) => {
-            onImported();
-            navigate({ to: '/skills/$name', params: { name: skill.name } });
-          },
-          onError: toast.apiError,
-        },
-      );
+      send(upload, value.name);
     },
   });
+
+  /** Asks about the skill that has the name, as it is now. */
+  const offerReplacing = async (skillName: string, isChanged: boolean) => {
+    try {
+      setTaken(await findSkill(skillName));
+      if (isChanged) {
+        toast.error(STALE_MESSAGE);
+      }
+    } catch (error) {
+      if (isNotFound(error)) {
+        setTaken(undefined);
+        toast.error(GONE_MESSAGE);
+        return;
+      }
+      toast.apiError(error);
+    }
+  };
+
+  const send = (picked: NormalizedUpload, skillName: string, replaced?: SkillDetail) => {
+    const replacing = replaced && { replace: true, skillId: replaced.id, baseVersion: replaced.version };
+    importSkill.mutate(
+      { name: skillName, format: picked.format, files: picked.files, ...replacing },
+      {
+        onSuccess: (skill) => {
+          onImported();
+          navigate({ to: '/skills/$name', params: { name: skill.name } });
+        },
+        onError: (error) => {
+          const isStale = failedWith(error, ApiErrorCode.StaleEdit);
+          const isTaken = failedWith(error, ApiErrorCode.SkillExists);
+          const isAskable = isStale || isTaken;
+          if (isAskable) {
+            void offerReplacing(skillName, isStale);
+            return;
+          }
+          toast.apiError(error);
+        },
+      },
+    );
+  };
+
   const name = useFormStore(form.store, (state) => state.values.name);
 
   const nameValid = validateSkillId({ value: name }) === undefined;
@@ -118,6 +162,22 @@ export function UploadSkillForm({
             required
             validators={{ onMount: validateSkillId, onChange: validateSkillId }}
           />
+
+          {taken?.name === name && (
+            <Alert
+              variant="warning"
+              title={`There is already a skill named "${name}"`}
+              description="Replacing it swaps its content and files for this upload. Its settings and workspaces are kept, and what it held stays in its version history."
+              actionSlot={
+                <Button
+                  variant="outline"
+                  disabled={pending}
+                  onClick={() => send(upload, name, taken)}
+                  content="Replace it"
+                />
+              }
+            />
+          )}
 
           <div className="flex flex-col gap-1">
             <span className="flex items-center gap-2 text-sm font-medium">

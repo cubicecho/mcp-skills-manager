@@ -4,7 +4,8 @@ on:
   push:
     branches: [main]
   pull_request:
-    branches: [main]
+    # feat/graphql-db collects the move to the standard backend (#36) until it is released.
+    branches: [main, feat/graphql-db]
 
 jobs:
   test:
@@ -13,10 +14,142 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: '22'
+          node-version: '26'
           cache: 'npm'
       - run: npm ci
+      - run: npm run codegen
       - run: npx biome ci .
       - run: npm run check:types
+      - name: Install the browser the stories run in
+        run: npx playwright install --with-deps chromium
       - run: npm test
       - run: npm run build
+      - run: npm run build-storybook
+
+  postgres:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        # The major version docker-compose.yml deploys.
+        image: postgres:18-alpine
+        env: { POSTGRES_USER: ci, POSTGRES_PASSWORD: ci, POSTGRES_DB: ci }
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U ci -d ci"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      DATABASE_URL: postgres://ci:ci@127.0.0.1:5432/ci
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '26'
+          cache: 'npm'
+      - run: npm ci
+      - name: Migrations apply
+        run: npm run db:migrate
+      # drizzle-kit writes nothing when the models and migrations agree.
+      - name: Migrations match the models
+        run: |
+          npm run db:generate
+          if [ -n "$(git status --porcelain server/drizzle)" ]; then
+            git status --porcelain server/drizzle
+            echo "::error::The models changed without a migration. Run npm run db:generate and commit server/drizzle."
+            exit 1
+          fi
+
+  boot:
+    runs-on: ubuntu-latest
+    env:
+      # CI only, never deployed.
+      BETTER_AUTH_SECRET: ci-only-0123456789abcdef0123456789abcdef
+      # Ignored, and said to be.
+      MCP_SKILLS_TOKEN: ci-old-token
+      # So a person can be signed in here. The key it makes is checked against a guarded server below.
+      SECURE_LOCAL_NET: 'true'
+    steps:
+      - uses: actions/checkout@v4
+      # The container runs as node (uid 1000), which writes exports to ./data.
+      - run: mkdir data && sudo chown 1000:1000 data
+      # The server and the Postgres beside it. --wait blocks until both healthchecks pass.
+      - name: Start the stack
+        run: docker compose up -d --build --wait --wait-timeout 300
+      - name: A person signs in, and makes a key for an agent
+        run: |
+          curl -fsS http://127.0.0.1:3000/healthz | jq -e '.ok'
+          ask() { curl -sS "${@:2}" -H 'Content-Type: application/json' -d "$(jq -n --arg query "$1" '{$query}')" http://127.0.0.1:3000/graphql; }
+          session="$(ask 'mutation { signInLocally { token } }' | jq -er '.data.signInLocally.token')"
+          ask '{ me { role } }' -H "Authorization: Bearer $session" | jq -e '.data.me.role == "ADMIN"'
+          key="$(ask 'mutation { createApiKey(name: "ci") { key } }' -H "Authorization: Bearer $session" | jq -er '.data.createApiKey.key')"
+          echo "::add-mask::$session"; echo "::add-mask::$key"
+          { echo "SESSION=$session"; echo "API_KEY=$key"; } >> "$GITHUB_ENV"
+      - name: A guarded server lets nobody in without a credential
+        run: |
+          SECURE_LOCAL_NET= docker compose up -d --wait --wait-timeout 120
+          status() { curl -s -o /dev/null -w '%{http_code}' "$@"; }
+          initialize='{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"ci","version":"1"}}}'
+          mcp() { status -X POST -H 'Content-Type: application/json' -H 'Accept: application/json, text/event-stream' -d "$initialize" "$@" http://127.0.0.1:3000/mcp; }
+          ask() { curl -sS "$@" -H 'Content-Type: application/json' -d '{"query":"{ skills { name } }"}' http://127.0.0.1:3000/graphql; }
+          test "$(status http://127.0.0.1:3000/api/transfer)" = 401
+          test "$(status -H 'Authorization: Bearer ci-old-token' http://127.0.0.1:3000/api/transfer)" = 401
+          test "$(mcp)" = 401
+          test "$(mcp -H 'Authorization: Bearer ci-old-token')" = 401
+          ask | jq -e '.errors[0].extensions.code == "UNAUTHENTICATED"'
+          test "$(mcp -H "Authorization: Bearer $API_KEY")" = 200
+          test "$(status -H "x-api-key: $API_KEY" http://127.0.0.1:3000/api/transfer)" = 200
+          ask -H "Authorization: Bearer $API_KEY" | jq -e '.data.skills[0].name == "getting-started"'
+          # The session was given for being on a network that is no longer trusted.
+          ask -H "Authorization: Bearer $SESSION" | jq -e '.errors[0].extensions.code == "UNAUTHENTICATED"'
+          test "$(status -H "Authorization: Bearer $API_KEY" -H 'Origin: https://evil.example' http://127.0.0.1:3000/api/transfer)" = 403
+          # The REST API is gone: a JSON 404, to anyone.
+          test "$(status http://127.0.0.1:3000/api/status)" = 404
+          curl -sS http://127.0.0.1:3000/api/settings | jq -e '.error'
+          docker compose logs --no-color >> boot.log
+      - name: A changed setting survives a restart, and a key cannot change one
+        run: |
+          ask() { curl -sS "${@:2}" -H 'Content-Type: application/json' -d "$(jq -n --arg query "$1" '{$query}')" http://127.0.0.1:3000/graphql; }
+          change='mutation { updateSettings(input: { skillToolMode: "loader" }) { skillToolMode } }'
+          echo "FIRST_SESSION=$SESSION" >> "$GITHUB_ENV"
+          docker compose up -d --wait --wait-timeout 120
+          SESSION="$(ask 'mutation { signInLocally { token } }' | jq -er '.data.signInLocally.token')"
+          echo "::add-mask::$SESSION"; echo "SESSION=$SESSION" >> "$GITHUB_ENV"
+          ask "$change" -H "Authorization: Bearer $API_KEY" | jq -e '.errors[0].extensions.code == "FORBIDDEN"'
+          ask "$change" -H "Authorization: Bearer $SESSION" | jq -e '.data.updateSettings.skillToolMode == "loader"'
+          docker compose restart mcp-skills-manager
+          docker compose up -d --wait --wait-timeout 120
+          ask '{ settings { skillToolMode } }' -H "Authorization: Bearer $API_KEY" | jq -e '.data.settings[0].skillToolMode == "loader"'
+      - name: Skills are exported and imported through the running server
+        run: |
+          skills() { docker compose exec -T mcp-skills-manager node server/dist/skills.js "$@"; }
+          skills export /data/export
+          docker compose exec -T mcp-skills-manager test -f /data/export/getting-started.md
+          skills import /data/export 2>&1 | tee import.log
+          grep -q '1 unchanged, 0 not imported' import.log
+      - name: A skill and its files go up and down over HTTP
+        run: |
+          api() { curl -fsS -H "Authorization: Bearer $API_KEY" -H 'Content-Type: application/json' "$@"; }
+          base=http://127.0.0.1:3000/api/skills
+          head -c 4096 /dev/urandom > sent.bin
+          upload="$(jq -n --arg content "$(base64 -w0 sent.bin)" '{name:"ci",format:"dir",files:[{path:"SKILL.md",content:"# CI"},{path:"a/b.bin",$content,encoding:"base64",executable:true}]}')"
+          id="$(api -d "$upload" "$base/import" | jq -er '.id')"
+          api "$base/$id/files/content?path=a/b.bin" | jq -er '.content' | base64 -d | cmp - sent.bin
+          api -o ci.zip "$base/$id/export" && unzip -p ci.zip ci/a/b.bin | cmp - sent.bin
+          api -X PUT -d '{"path":"c.md","content":"c","baseVersion":1}' "$base/$id/files" | jq -e '.version == 2'
+      - name: A revoked key is refused at once
+        run: |
+          ask() { curl -sS -H "Authorization: Bearer $SESSION" -H 'Content-Type: application/json' -d "$(jq -n --arg query "$1" '{$query}')" http://127.0.0.1:3000/graphql; }
+          # The skills command's own key is gone, too.
+          ask '{ apiKeys { id } }' | jq -e '.data.apiKeys | length == 1'
+          id="$(ask '{ apiKeys { id } }' | jq -er '.data.apiKeys[0].id')"
+          ask "mutation { revokeApiKey(id: \"$id\") }" | jq -e '.data.revokeApiKey'
+          test "$(curl -s -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $API_KEY" http://127.0.0.1:3000/api/transfer)" = 401
+      - name: No secret is logged, and the ignored token is said to be
+        run: |
+          docker compose logs --no-color >> boot.log
+          test "$(grep -c 'MCP_SKILLS_TOKEN is ignored' boot.log)" -ge 1
+          for secret in "$BETTER_AUTH_SECRET" ci-old-token "$FIRST_SESSION" "$SESSION" "$API_KEY"; do
+            if grep -qF "$secret" boot.log; then echo "::error::A secret is in the log"; exit 1; fi
+          done
+      - name: Logs
+        if: failure()
+        run: docker compose logs

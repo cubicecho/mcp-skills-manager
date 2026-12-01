@@ -2,6 +2,7 @@ import type { SkillFileContent, SkillFormat } from '@mcp-skills/shared';
 import { slugify } from '@mcp-skills/shared';
 import { unzipSync } from 'fflate';
 import type { PickedFile } from '@/components/ui/file-picker-base';
+import { readZipModes } from './zip-modes';
 
 /**
  * A skill upload as normalized on the client. An `.md` file, a picked folder,
@@ -24,6 +25,8 @@ export interface NormalizedUpload {
 interface RawFile {
   path: string;
   bytes: Uint8Array;
+  /** Whether it is executable; left out when the upload cannot tell. */
+  executable?: boolean;
 }
 
 /**
@@ -48,7 +51,13 @@ function bytesToBase64(bytes: Uint8Array): string {
  * @returns The entry, its content base64-encoded.
  */
 function toContent(file: RawFile): SkillFileContent {
-  return { path: file.path, content: bytesToBase64(file.bytes), encoding: 'base64' };
+  const { path, bytes, executable } = file;
+  return {
+    path,
+    content: bytesToBase64(bytes),
+    encoding: 'base64',
+    ...(executable === undefined ? {} : { executable }),
+  };
 }
 
 /**
@@ -146,6 +155,19 @@ function normalizeDirectory(rawFiles: RawFile[], fallbackName: string): Normaliz
 }
 
 /**
+ * Reads which files of an archive are executable, where that means anything: an archive whose Markdown is executable was
+ * made where every file is.
+ *
+ * @param bytes - The archive.
+ * @returns True or false by entry name; empty when it cannot be told.
+ */
+function meaningfulModes(bytes: Uint8Array): Map<string, boolean> {
+  const modes = readZipModes(bytes);
+  const isMarkdownExecutable = [...modes].some(([name, executable]) => executable && name.endsWith('SKILL.md'));
+  return isMarkdownExecutable ? new Map() : modes;
+}
+
+/**
  * Normalizes a single picked file: `.md` or `.markdown` into a file skill, `.zip` into a directory skill.
  *
  * @param file - The picked file, read as bytes.
@@ -166,9 +188,13 @@ export function normalizeUploadFile(file: PickedFile): NormalizedUpload {
         error: 'The archive could not be read. Choose a valid .zip file.',
       };
     }
+    const modes = meaningfulModes(toRawFile(file).bytes);
     const rawFiles: RawFile[] = Object.entries(entries)
       .filter(([name]) => name.endsWith('/') === false)
-      .map(([name, data]) => ({ path: name, bytes: data }));
+      .map(([name, data]) => {
+        const executable = modes.get(name);
+        return { path: name, bytes: data, ...(executable === undefined ? {} : { executable }) };
+      });
     if (rawFiles.length === 0) {
       return { format: 'dir', defaultName: '', files: [], paths: [], error: 'The archive is empty.' };
     }

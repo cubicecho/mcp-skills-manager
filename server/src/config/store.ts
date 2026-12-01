@@ -1,58 +1,110 @@
-import { randomBytes } from 'node:crypto';
 import { EventEmitter } from 'node:events';
-import { type Dirent, existsSync, type Stats } from 'node:fs';
-import { mkdir, mkdtemp, readdir, readFile, rename, rm, stat } from 'node:fs/promises';
-import path from 'node:path';
 import type {
   GitSource,
   SettingsFile,
-  SettingsView,
   Skill,
-  SkillFile,
   SkillFileRead,
-  SkillFrontmatter,
+  SkillSource,
   SkillUsage,
   UpdateSkillRequest,
+  Workspace,
   WorkspaceConfig,
 } from '@mcp-skills/shared';
 import {
+  ApiErrorCode,
   HttpStatus,
-  isReadOnlyFlag,
   normalizeTags,
+  SkillChange,
   settingsFileSchema,
-  settingsViewSchema,
-  skillSchema,
-  skillSourceSchema,
   slugSchema,
   workspaceConfigSchema,
 } from '@mcp-skills/shared';
-import { type FSWatcher, watch } from 'chokidar';
-import { zipSync } from 'fflate';
-import { resolveAuth } from '../auth.ts';
-import { AUTH_TOKEN_BYTES, WATCH_DEBOUNCE_MS } from '../core/defaults.ts';
-import { errorMessage, HttpError } from '../errors.ts';
-import { localFlags, parseMarkdown, serializeMarkdown } from '../skills/markdown.ts';
-import { byName, ORDER_LOCALE } from '../skills/skill-name.ts';
+import { type Zippable, zipSync } from 'fflate';
+import { CHANGE_DEBOUNCE_MS } from '../core/defaults.ts';
+import { HttpError } from '../core/errors.ts';
+import type { DB, Transaction } from '../db/database.ts';
+import { serializeMarkdown } from '../skills/markdown.ts';
+import { byName } from '../skills/skill-name.ts';
 import { fetchGitFolder, type SkillSourceFetcher } from '../sources/git-fetch.ts';
-import { SkillSync, type StagedSource, type SyncTarget } from '../sources/skill-sync.ts';
-import { parseJsonFile, writeBufferAtomic, writeJsonAtomic, writeTextAtomic } from './atomic-file.ts';
-import { isBinary, pruneEmptyDirs, safeRelPath, toPosix, walkEntries } from './skill-files.ts';
-import { dirSkillPath, fileSkillPath, isMarkdownFile, SKILL_FILE, skillFolder, skillPath } from './skill-layout.ts';
+import { SkillSync } from '../sources/skill-sync.ts';
+import { importFiles } from './import-files.ts';
+import * as records from './records.ts';
+import {
+  isSameDocument,
+  parseDocument,
+  requireStorable,
+  type SkillContent,
+  type SkillFlags,
+  savedBody,
+} from './skill-content.ts';
+import { type BundleFile, layOut, type SkillBundle } from './skill-dir.ts';
+import { isBinary, safeRelPath } from './skill-files.ts';
+import { SKILL_FILE } from './skill-layout.ts';
+import type { LockedSkill, NewSkill } from './skill-records.ts';
+import * as skillRecords from './skill-records.ts';
+import { addFolder, entriesAt, isSameTree, movePath, putFile, removePath, type TreeEntry } from './skill-tree.ts';
 import { STARTER_SKILL, STARTER_WORKSPACE } from './starter-skill.ts';
 import { UsageTracker } from './usage-tracker.ts';
 
+/** The fields of a skill's document an edit may carry, each checked on its own for a stale edit. */
+const DOCUMENT_FIELDS = ['description', 'body', 'tags'] as const;
+
+/** The zip format's number for Unix, whose entries carry a mode. */
+const ZIP_OS_UNIX = 3;
+/** The mode of a regular file. */
+const ZIP_FILE_MODE = 0o100644;
+/** The mode of an executable file. */
+const ZIP_EXECUTABLE_MODE = 0o100755;
+/** A zip entry's mode is in the upper 16 bits of its attributes. */
+const ZIP_MODE_SHIFT = 65_536;
+
+/** What loading a bundle came to. */
+export type LoadResult = 'added' | 'replaced' | 'unchanged' | 'differs';
+
+/** Which skill a call means: by name, or by id, which a later skill of the same name does not have. */
+export type SkillRef = string | { id: string };
+
 /** A point-in-time copy of everything the store holds; the payload of its `change` event. */
 export interface ConfigState {
-  /** Settings as stored, auth token included. */
+  /** Settings as stored. */
   settings: SettingsFile;
   /** Every skill, sorted by name. */
   skills: Skill[];
   /** Every workspace, sorted by display name. */
-  workspaces: WorkspaceConfig[];
+  workspaces: Workspace[];
 }
 
-/** Collaborators a store can be built with; the defaults are what production uses. */
+/** Which workspace a call means: by slug, or by id, which a later workspace of the same slug does not have. */
+export type WorkspaceRef = string | { id: string };
+
+/** A change to a workspace. */
+export interface WorkspacePatch {
+  name?: string;
+  slug?: string;
+  enabled?: boolean;
+  description?: string;
+  /** Every member, in order. */
+  skills?: readonly SkillRef[];
+  /** Null clears the override. */
+  skillToolMode?: WorkspaceConfig['skillToolMode'] | null;
+}
+
+/** How a store starts. */
+export interface InitOptions {
+  /**
+   * Whether an empty store gets the starter skill and workspace.
+   *
+   * @defaultValue `true`
+   */
+  isSeeding?: boolean;
+}
+
+/** What a store is built with. */
 export interface ConfigStoreOptions {
+  /** The migrated database. */
+  db: DB;
+  /** Where an older version's files are imported from, the first time. */
+  dataDir: string;
   /**
    * Fetches a linked skill's folder from its git source.
    *
@@ -78,114 +130,300 @@ function requireNotSkillFile(rel: string): void {
 }
 
 /**
- * Stats a path that may not be there.
+ * Tells whether the fields an edit changes are as they were in the version it was based on.
  *
- * @param full - Absolute path.
- * @returns Its stats, or undefined when it cannot be read (missing, or not permitted).
+ * @param patch - The edit.
+ * @param base - That version.
+ * @param current - The skill now.
+ * @returns True when they are.
  */
-async function statOrUndefined(full: string): Promise<Stats | undefined> {
-  try {
-    return await stat(full);
-  } catch {
-    return undefined;
-  }
+function isFreshDocument(patch: UpdateSkillRequest, base: SkillContent, current: SkillContent): boolean {
+  const isSame = {
+    description: base.description === current.description,
+    body: base.body.trim() === current.body.trim(),
+    tags: JSON.stringify(base.tags) === JSON.stringify(current.tags),
+  };
+  return DOCUMENT_FIELDS.every((field) => patch[field] === undefined || isSame[field]);
 }
 
 /**
- * Makes an uploaded skill document declare the name it is being saved under.
+ * Tells whether two versions hold the same content, files included.
  *
- * @param content - The uploaded SKILL.md or flat `.md`.
- * @param name - The name the upload was given.
- * @returns The content untouched when it declares no name or this one; else a copy declaring `name`.
- *
- * @remarks
- * A document that declares another name would load as that skill, shadowing it or hiding the upload.
+ * @param a - One version.
+ * @param b - The other.
+ * @returns True when they do.
  */
-function declaringName(content: Buffer, name: string): Buffer {
-  const { frontmatter, body } = parseMarkdown(content.toString('utf8'));
-  if (frontmatter.name === undefined || frontmatter.name === name) {
-    return content;
-  }
-  return Buffer.from(serializeMarkdown({ ...frontmatter, name }, body));
+function isSameContent(a: SkillContent, b: SkillContent): boolean {
+  return a.format === b.format && isSameDocument(a, b) && isSameTree(a.entries, b.entries);
 }
 
 /**
- * Owns the flat, hand-editable state under DATA_DIR and keeps a copy of it in memory.
+ * Says an edit was based on what is no longer there.
+ *
+ * @param message - What has become of it.
+ * @returns The error.
+ */
+function staleEdit(message: string): HttpError {
+  return new HttpError(HttpStatus.Conflict, message, 'load it again, and make the change to what it says now', {
+    code: ApiErrorCode.StaleEdit,
+  });
+}
+
+/**
+ * Says no skill has a name.
+ *
+ * @param name - The name.
+ * @returns The error.
+ */
+function unknownSkill(name: string): HttpError {
+  return new HttpError(
+    HttpStatus.NotFound,
+    `Unknown skill "${name}"`,
+    'no skill has that name; list the skills to see the names that exist',
+  );
+}
+
+/**
+ * Says no skill has an id.
+ *
+ * @returns The error.
+ */
+function goneSkill(): HttpError {
+  return new HttpError(
+    HttpStatus.NotFound,
+    'That skill has been deleted',
+    'list the skills to see the ones that exist',
+  );
+}
+
+/**
+ * Says a name is taken.
+ *
+ * @param name - The name.
+ * @returns The error.
+ */
+function takenName(name: string): HttpError {
+  return new HttpError(HttpStatus.Conflict, `Skill "${name}" already exists`);
+}
+
+/**
+ * Says a workspace's slug is taken.
+ *
+ * @param slug - The slug.
+ * @returns The error.
+ */
+function takenSlug(slug: string): HttpError {
+  return new HttpError(HttpStatus.Conflict, `Workspace "${slug}" already exists`);
+}
+
+/**
+ * Says a skill has no such file.
+ *
+ * @param name - The skill.
+ * @param rel - The path.
+ * @returns The error.
+ */
+function unknownFile(name: string, rel: string): HttpError {
+  return new HttpError(HttpStatus.NotFound, `No file "${rel}" in skill "${name}"`);
+}
+
+/**
+ * Says a path is a folder.
+ *
+ * @param rel - The path.
+ * @returns The error.
+ */
+function notAFile(rel: string): HttpError {
+  return new HttpError(HttpStatus.BadRequest, `"${rel}" is a directory, not a file`);
+}
+
+/**
+ * Renders a file's bytes as the API gives them.
+ *
+ * @param path - The file's path.
+ * @param buffer - Its bytes.
+ * @param version - The skill's version it was read at.
+ * @returns The content as UTF-8 text, or as base64 when it is binary.
+ */
+function toFileRead(path: string, buffer: Buffer, version: number): SkillFileRead {
+  const binary = isBinary(buffer);
+  const encoding = binary ? 'base64' : 'utf8';
+  return { path, content: buffer.toString(encoding), encoding, size: buffer.length, binary, version };
+}
+
+/**
+ * Says a skill has no such version.
+ *
+ * @param name - The skill.
+ * @param version - The version.
+ * @returns The error.
+ */
+function unknownVersion(name: string, version: number): HttpError {
+  return new HttpError(HttpStatus.NotFound, `Skill "${name}" has no version ${version} to go back to`);
+}
+
+/**
+ * Builds the link a sync leaves.
+ *
+ * @param source - Where the skill was fetched from.
+ * @param commit - The commit it was at.
+ * @returns The link, without the keys that have no value.
+ */
+function syncedSource(source: GitSource, commit: string): SkillSource {
+  return {
+    repo: source.repo,
+    ...(source.ref ? { ref: source.ref } : {}),
+    ...(source.path ? { path: source.path } : {}),
+    commit,
+    syncedAt: new Date().toISOString(),
+  };
+}
+
+/**
+ * Stores a bundle's files.
+ *
+ * @param tx - The transaction.
+ * @param bundle - The files and empty folders.
+ * @param [replaced] - The entries they replace, which decide what is executable where the files do not say.
+ * @returns The entries. Throws 400 for an unsafe path, and 409 when two cannot both be there.
+ */
+async function storeFiles(
+  tx: Transaction,
+  { files, folders }: Pick<SkillBundle, 'files' | 'folders'>,
+  replaced: readonly TreeEntry[] = [],
+): Promise<TreeEntry[]> {
+  const wasExecutable = new Map(replaced.map((entry) => [entry.path, entry.executable]));
+  let entries: TreeEntry[] = [];
+  for (const file of files) {
+    const rel = safeRelPath(file.path);
+    requireNotSkillFile(rel);
+    const executable = file.executable ?? wasExecutable.get(rel);
+    entries = putFile(entries, rel, await skillRecords.putBlob(tx, file.content), executable);
+  }
+  for (const folder of folders) {
+    const rel = safeRelPath(folder);
+    if (entriesAt(entries, rel).length === 0) {
+      entries = addFolder(entries, rel);
+    }
+  }
+  return entries;
+}
+
+/**
+ * Checks an upload and turns it into a bundle.
+ *
+ * @param input - The name to save under, the layout and the files.
+ * @returns The bundle. Throws 400 when the files make no skill of that layout.
+ */
+function uploadedBundle(input: { name: string; format: Skill['format']; files: BundleFile[] }): SkillBundle {
+  const { name, format, files } = input;
+  const [only] = files;
+  if (only === undefined) {
+    throw new HttpError(HttpStatus.BadRequest, 'An imported skill must contain at least one file');
+  }
+  if (format === 'file') {
+    const isOneMarkdown = files.length === 1 && only.path.toLowerCase().endsWith('.md');
+    if (isOneMarkdown === false) {
+      throw new HttpError(HttpStatus.BadRequest, 'A file-format skill must contain exactly one Markdown file');
+    }
+    return { name, format, document: only.content.toString('utf8'), files: [], folders: [] };
+  }
+  const entries = files.map((file) => ({ ...file, path: safeRelPath(file.path) }));
+  const document = entries.find((entry) => entry.path === SKILL_FILE);
+  if (document === undefined) {
+    throw new HttpError(HttpStatus.BadRequest, 'A directory skill must include a SKILL.md at its root');
+  }
+  const supporting = entries.filter((entry) => entry.path !== SKILL_FILE);
+  return { name, format, document: document.content.toString('utf8'), files: supporting, folders: [] };
+}
+
+/**
+ * Tells whether two bundles have the same supporting files.
+ *
+ * @param a - One bundle.
+ * @param b - The other.
+ * @returns True when every path has the same bytes, is executable or not alike where both tell, and the same folders are empty.
+ */
+function isSameFiles(a: SkillBundle, b: SkillBundle): boolean {
+  const others = new Map(b.files.map((file) => [file.path, file]));
+  const isSame = (file: BundleFile): boolean => {
+    const other = others.get(file.path);
+    if (other === undefined || other.content.equals(file.content) === false) {
+      return false;
+    }
+    const isUntold = file.executable === undefined || other.executable === undefined;
+    return isUntold || file.executable === other.executable;
+  };
+  const hasSameFiles = a.files.length === b.files.length && a.files.every(isSame);
+  return hasSameFiles && [...a.folders].sort().join('\n') === [...b.folders].sort().join('\n');
+}
+
+/**
+ * Owns the server's state: settings, workspaces, usage and skills are in the database, and all but the supporting
+ * files' bytes are also kept in memory.
  *
  * @remarks
- * The state is config/settings.json, config/workspaces/<slug>.json, and skills/<name>.md or
- * skills/<name>/SKILL.md (Markdown with YAML frontmatter). File writes are atomic: a temp file, then a rename.
- * Once watching, it emits `change` with the new state after a debounced reload of either tree.
+ * Skill changes are queued one after another, and each is one transaction. Once announcing, it emits `change` with the
+ * new state a moment after the skills, the settings or a workspace changed, and `usage` once new use counts are stored.
  */
-export class ConfigStore extends EventEmitter<{ change: [ConfigState] }> {
-  /** `<dataDir>/config`, holding settings.json and the workspaces dir. */
-  private readonly configDir: string;
-  /** `<configDir>/workspaces`, one `<slug>.json` per workspace. */
-  private readonly workspacesDir: string;
-  /** `<dataDir>/skills`, holding every skill's file or folder. */
-  private readonly skillsDir: string;
-  /** Absolute path to settings.json. */
-  private readonly settingsFile: string;
-  /**
-   * `<dataDir>/.sync`, where a folder is built before it goes live and parked on its way out.
-   *
-   * @remarks
-   * It is outside the watched dirs and on the skills dir's filesystem, so a move either way is one rename.
-   */
-  private readonly stagingDir: string;
+export class ConfigStore extends EventEmitter<{ change: [ConfigState]; usage: [] }> {
+  /** The database. */
+  private readonly db: DB;
+  /** Where an older version's files are imported from. */
+  private readonly dataDir: string;
 
   /** Settings in force; the schema defaults until the first load. */
   private settings: SettingsFile = settingsFileSchema.parse({});
   /** The catalogue, keyed by canonical skill name. */
   private skills = new Map<string, Skill>();
   /** Workspaces keyed by slug. */
-  private workspaces = new Map<string, WorkspaceConfig>();
-  /** The file name each loaded workspace was read from, keyed by slug; it need not be `<slug>.json`. */
-  private workspaceFileNames = new Map<string, string>();
-  /** The file watcher; null until `startWatching` and again after `close`. */
-  private watcher: FSWatcher | null = null;
-  /** The reload waiting on a burst of watch events to end; null when none is waiting. */
-  private watchDebounce: NodeJS.Timeout | null = null;
-  /** Usage stats, authoritative in memory once loaded; flushed to usage.json (unwatched) after each record. */
+  private workspaces = new Map<string, Workspace>();
+  /** The last database access queued; each waits for the one before, so writes land in the order they were made. */
+  private queue: Promise<unknown> = Promise.resolve();
+  /** Whether changes are emitted: from `startAnnouncing` until `close`. */
+  private isAnnouncing = false;
+  /** The `change` waiting for a burst of changes to end; null when none is waiting. */
+  private changeDebounce: NodeJS.Timeout | null = null;
+  /** Usage stats, authoritative in memory once loaded; flushed to the database after each record. */
   private readonly usage: UsageTracker;
-  /** Absolute path to usage.json, at the dataDir root and outside the watched dirs so a write triggers no reload. */
-  private readonly usageFile: string;
-  /** Fetches linked skills from git and swaps them in; it stages under `.sync`, outside the watched dirs. */
+  /** Fetches linked skills from git. */
   private readonly sync: SkillSync;
 
   /**
-   * Sets up the paths and collaborators; nothing is read from disk until `init`.
+   * Sets up the paths and collaborators; nothing is read until `init`.
    *
-   * @param dataDir - Root directory holding `config/`, `skills/`, usage.json and the `.sync` staging area.
-   * @param [options] - Collaborators to swap in, such as a fake `fetchSource` in tests.
+   * @param options - The database, the data dir, and collaborators to swap in, such as a fake `fetchSource` in tests.
    */
-  constructor(dataDir: string, options: ConfigStoreOptions = {}) {
+  constructor(options: ConfigStoreOptions) {
     super();
     // Each live stateful-HTTP MCP session holds a `change` listener until it disconnects, so the count
     // tracks concurrent clients and is no leak signal: turn the 10-listener warning off.
     this.setMaxListeners(0);
-    this.configDir = path.join(dataDir, 'config');
-    this.workspacesDir = path.join(this.configDir, 'workspaces');
-    this.skillsDir = path.join(dataDir, 'skills');
-    this.settingsFile = path.join(this.configDir, 'settings.json');
-    this.usageFile = path.join(dataDir, 'usage.json');
-    this.usage = new UsageTracker(this.usageFile);
-    this.stagingDir = path.join(dataDir, '.sync');
-    this.sync = new SkillSync(
-      { skillsDir: this.skillsDir, syncDir: this.stagingDir },
-      options.fetchSource ?? fetchGitFolder,
-    );
+    this.db = options.db;
+    this.dataDir = options.dataDir;
+    this.usage = new UsageTracker(options.db, () => {
+      if (this.isAnnouncing) {
+        this.emit('usage');
+      }
+    });
+    this.sync = new SkillSync(options.fetchSource ?? fetchGitFolder);
   }
 
-  /** Creates the directories, loads everything, then seeds the defaults when the store is empty. */
-  async init(): Promise<void> {
-    await mkdir(this.workspacesDir, { recursive: true });
-    await mkdir(this.skillsDir, { recursive: true });
+  /**
+   * Imports an older version's files, loads everything, then seeds the defaults when the store is empty.
+   *
+   * @param options - How to start.
+   * @param [options.isSeeding] - Whether an empty store gets the starter skill and workspace.
+   */
+  async init({ isSeeding = true }: InitOptions = {}): Promise<void> {
+    await importFiles(this.db, this.dataDir);
     await this.loadAll();
-    // Usage lives outside the watched dirs and stays authoritative in memory, so it is loaded
-    // once here rather than in loadAll() (which reruns on every disk-change reload).
+    // Usage stays authoritative in memory, so it is loaded once here rather than in loadAll() (which reruns on every
+    // reload).
     await this.usage.load();
-    await this.seedDefaults();
+    if (isSeeding) {
+      await this.seedDefaults();
+    }
   }
 
   /**
@@ -200,58 +438,81 @@ export class ConfigStore extends EventEmitter<{ change: [ConfigState] }> {
       return;
     }
     console.log('No skills or workspaces found; seeding a starter skill and workspace.');
-    await this.createSkill(STARTER_SKILL);
-    await this.saveWorkspace(workspaceConfigSchema.parse(STARTER_WORKSPACE));
+    // Another server starting on the same database may get there first.
+    await this.unlessTaken(() => this.createSkill(STARTER_SKILL));
+    await this.unlessTaken(() => this.createWorkspace(workspaceConfigSchema.parse(STARTER_WORKSPACE)));
   }
 
   /**
-   * Re-reads settings, skills and workspaces from disk.
+   * Makes something, unless another server has: then it reads what that one made.
+   *
+   * @param make - Makes it.
+   */
+  private async unlessTaken(make: () => Promise<unknown>): Promise<void> {
+    try {
+      await make();
+    } catch (error) {
+      const isTaken = error instanceof HttpError && error.status === HttpStatus.Conflict;
+      if (isTaken === false) {
+        throw error;
+      }
+      await this.loadAll();
+    }
+  }
+
+  /**
+   * Re-reads everything from the database, for changes another server made.
    *
    * @returns The new snapshot.
    */
   async reload(): Promise<ConfigState> {
     await this.loadAll();
+    this.scheduleChange();
     return this.snapshot();
   }
 
-  /**
-   * Watches the config and skills dirs: a burst of changes reloads the store, then emits `change`.
-   *
-   * @remarks
-   * The watch has no depth limit, since a skill lists its files however deep they are.
-   */
-  startWatching(): void {
-    if (this.watcher) {
-      return;
-    }
-    this.watcher = watch([this.configDir, this.skillsDir], { ignoreInitial: true });
-    this.watcher.on('all', () => {
-      if (this.watchDebounce) {
-        clearTimeout(this.watchDebounce);
-      }
-      this.watchDebounce = setTimeout(() => {
-        this.watchDebounce = null;
-        this.reload()
-          .then((state) => this.emit('change', state))
-          .catch((err: unknown) => {
-            console.error(`Reload after file change failed: ${errorMessage(err)}`);
-          });
-      }, WATCH_DEBOUNCE_MS);
-    });
+  /** Starts emitting `change` after changes to the skills, the settings or the workspaces. */
+  startAnnouncing(): void {
+    this.isAnnouncing = true;
   }
 
-  /** Drops a pending reload, flushes pending usage counts and stops the watcher; call on shutdown. */
+  /** Emits `change` once things have been quiet for `CHANGE_DEBOUNCE_MS`; does nothing unless announcing. */
+  private scheduleChange(): void {
+    if (this.isAnnouncing === false) {
+      return;
+    }
+    if (this.changeDebounce) {
+      clearTimeout(this.changeDebounce);
+    }
+    this.changeDebounce = setTimeout(() => {
+      this.changeDebounce = null;
+      this.emit('change', this.snapshot());
+    }, CHANGE_DEBOUNCE_MS);
+  }
+
+  /**
+   * Runs a database access after those queued before it.
+   *
+   * @typeParam T - What it resolves to.
+   * @param access - The access.
+   * @returns What it resolved to.
+   */
+  private enqueue<T>(access: () => Promise<T>): Promise<T> {
+    const result = this.queue.then(access);
+    this.queue = result.catch(() => {});
+    return result;
+  }
+
+  /** Drops a pending `change`, flushes pending usage and waits for owed writes; call on shutdown. */
   async close(): Promise<void> {
-    if (this.watchDebounce) {
-      clearTimeout(this.watchDebounce);
-      this.watchDebounce = null;
+    this.isAnnouncing = false;
+    if (this.changeDebounce) {
+      clearTimeout(this.changeDebounce);
+      this.changeDebounce = null;
     }
     // Flush any pending usage write so counts survive a graceful shutdown.
     await this.usage.close();
-    if (this.watcher) {
-      await this.watcher.close();
-      this.watcher = null;
-    }
+    await this.queue;
   }
 
   /**
@@ -268,25 +529,28 @@ export class ConfigStore extends EventEmitter<{ change: [ConfigState] }> {
   }
 
   /**
-   * Reads the settings as stored, auth token included.
+   * Reads the settings as stored.
    *
-   * @returns The in-memory settings.json contents.
+   * @returns The settings in memory.
    */
   getSettings(): SettingsFile {
     return this.settings;
   }
 
   /**
-   * Merges a partial update into the settings, writes settings.json and applies it in memory.
+   * Merges a partial update into the settings, stores it and applies it in memory.
    *
    * @param patch - The keys to change; the merged result is validated before anything is written.
    * @returns The settings now in force.
    */
   async updateSettings(patch: Partial<SettingsFile>): Promise<SettingsFile> {
-    const next = settingsFileSchema.parse({ ...this.settings, ...patch });
-    await writeJsonAtomic(this.settingsFile, next);
-    this.settings = next;
-    return next;
+    return this.enqueue(async () => {
+      const next = records.storedSettings(settingsFileSchema.parse({ ...this.settings, ...patch }));
+      await records.updateSettings(this.db, next);
+      this.settings = next;
+      this.scheduleChange();
+      return next;
+    });
   }
 
   /**
@@ -354,15 +618,6 @@ export class ConfigStore extends EventEmitter<{ change: [ConfigState] }> {
   }
 
   /**
-   * Builds the settings as the management API exposes them.
-   *
-   * @returns The subset `settingsViewSchema` picks, which leaves the auth token out.
-   */
-  getSettingsView(): SettingsView {
-    return settingsViewSchema.parse(this.settings);
-  }
-
-  /**
    * Looks a skill up by its canonical name.
    *
    * @param name - Skill slug.
@@ -410,273 +665,404 @@ export class ConfigStore extends EventEmitter<{ change: [ConfigState] }> {
    * @param name - Skill slug.
    *
    * @remarks
-   * The write to usage.json is delayed and best-effort, so it never blocks or fails a load.
+   * The write to the database is delayed and best-effort, so it never blocks or fails a load.
    */
   recordSkillUse(name: string): void {
     this.usage.record(name);
   }
 
   /**
-   * Creates a skill and writes its document.
+   * Creates a skill.
    *
    * @param input - The skill to write.
-   * @returns The new skill, as loaded back from disk. Throws 409 when the name is taken.
+   * @returns The new skill. Throws 409 when the name is taken.
    */
   async createSkill(input: {
     /** Skill slug; it must be free. */
     name: string;
-    /** One-line summary, written to frontmatter. */
+    /** One-line summary. */
     description: string;
-    /** Markdown under the frontmatter. */
+    /** Markdown body. */
     body: string;
     /**
-     * Layout on disk: `file` writes skills/<name>.md, `dir` writes skills/<name>/SKILL.md.
+     * Layout: `file` exports as `<name>.md`, `dir` as `<name>/SKILL.md`.
      *
      * @defaultValue `'file'`
      */
     format?: Skill['format'];
     /**
-     * False writes `global: false` frontmatter, which hides the skill from the root aggregate.
+     * False hides the skill from the root aggregate.
      *
      * @defaultValue `true`
      */
     global?: boolean;
-    /** Tags written to frontmatter, normalized first; an empty list writes no key. */
+    /** Tags, normalized first. */
     tags?: string[];
   }): Promise<Skill> {
-    const name = slugSchema.parse(input.name);
-    this.requireFreeName(name);
-    const format = input.format ?? 'file';
-    const relPath = skillPath(format, name);
-    const fullPath = path.join(this.skillsDir, relPath);
-    await mkdir(path.dirname(fullPath), { recursive: true });
-    const frontmatter: SkillFrontmatter = {
-      name,
-      description: input.description,
-      ...localFlags({ global: input.global !== false, readOnly: false }),
-    };
-    const tags = normalizeTags(input.tags);
-    if (tags.length > 0) {
-      frontmatter.tags = tags;
-    }
-    const content = serializeMarkdown(frontmatter, input.body);
-    await writeTextAtomic(fullPath, content);
-    return this.reloadSkill(relPath, format);
-  }
-
-  /**
-   * Updates a skill's description, body, tags, root visibility and read-only flag in place.
-   *
-   * @param name - Skill slug.
-   * @param patch - The fields to change; an omitted one is kept, and an empty `tags` list clears the key.
-   * @returns The updated skill.
-   *
-   * @remarks
-   * Unknown frontmatter keys and the skill's layout are preserved.
-   */
-  async updateSkill(name: string, patch: Omit<UpdateSkillRequest, 'name'>): Promise<Skill> {
-    const existing = this.requireSkill(name);
-    // Tags: undefined → keep existing; a list → replace (empty clears the key).
-    const nextTags = patch.tags !== undefined ? normalizeTags(patch.tags) : existing.tags;
-    const frontmatter: SkillFrontmatter = {
-      ...existing.frontmatter,
-      name,
-      description: patch.description ?? existing.description,
-      ...localFlags({
-        global: patch.global ?? existing.global,
-        readOnly: patch.readOnly ?? existing.readOnly,
-      }),
-      tags: nextTags.length > 0 ? nextTags : undefined,
-    };
-    const body = patch.body ?? existing.body;
-    const fullPath = path.join(this.skillsDir, existing.path);
-    await writeTextAtomic(fullPath, serializeMarkdown(frontmatter, body));
-    return this.reloadSkill(existing.path, existing.format);
-  }
-
-  /**
-   * Renames a skill, moving its file or folder and rewriting the name in its frontmatter.
-   *
-   * @param name - Current skill slug.
-   * @param nextName - The new slug; it must be free.
-   * @returns The renamed skill, or the skill untouched when the name is unchanged.
-   *
-   * @remarks
-   * Usage stats and workspace memberships follow the skill to its new name.
-   */
-  async renameSkill(name: string, nextName: string): Promise<Skill> {
-    const existing = this.requireSkill(name);
-    const target = slugSchema.parse(nextName);
-    if (target === name) {
-      return existing;
-    }
-    this.requireFreeName(target, existing);
-    const relPath = skillPath(existing.format, target);
-    // The frontmatter still carries the old name — rewrite it.
-    const renamed = serializeMarkdown(
-      { ...existing.frontmatter, name: target, description: existing.description },
-      existing.body,
+    return this.addSkill(
+      {
+        name: slugSchema.parse(input.name),
+        format: input.format ?? 'file',
+        description: input.description,
+        body: savedBody(input.body),
+        tags: normalizeTags(input.tags),
+        frontmatter: {},
+        global: input.global !== false,
+        readOnly: false,
+        source: undefined,
+        change: SkillChange.Created,
+      },
+      { files: [], folders: [] },
     );
-    if (existing.format === 'dir') {
-      await this.renameDirSkill(existing, target, renamed);
-    } else {
-      await this.renameFileSkill(existing, relPath, renamed);
-    }
-    this.skills.delete(name);
-    const reloaded = await this.reloadSkill(relPath, existing.format);
-    this.usage.retarget(name, target);
-    await this.retargetWorkspaceSkill(name, target);
-    return reloaded;
   }
 
   /**
-   * Moves a `dir` skill's folder to its new name and rewrites its SKILL.md there.
+   * Stores a new skill.
    *
-   * @param skill - The skill being renamed.
-   * @param target - The new slug, which names the folder too, even when the old folder was named otherwise.
-   * @param content - The SKILL.md to write, declaring the new name.
-   *
-   * @remarks
-   * The folder is moved back when the SKILL.md cannot be written, so a failed rename changes nothing.
+   * @param skill - The skill, apart from its files.
+   * @param files - Its files.
+   * @returns The new skill. Throws 409 when the name is taken.
    */
-  private async renameDirSkill(skill: Skill, target: string, content: string): Promise<void> {
-    const from = this.skillRoot(skill);
-    const to = path.join(this.skillsDir, target);
-    await rename(from, to);
-    try {
-      await writeTextAtomic(path.join(to, SKILL_FILE), content);
-    } catch (err) {
-      await rename(to, from);
-      throw err;
-    }
+  private addSkill(skill: Omit<NewSkill, 'entries'>, files: Pick<SkillBundle, 'files' | 'folders'>): Promise<Skill> {
+    requireStorable(skill);
+    return this.enqueue(async () => {
+      this.requireFreeName(skill.name);
+      const id = await this.db.transaction(async (tx) => {
+        const entries = await storeFiles(tx, files);
+        const stored = await skillRecords.insertSkill(tx, { ...skill, entries });
+        if (stored === null) {
+          throw takenName(skill.name);
+        }
+        return stored;
+      });
+      return this.reloadSkill(id);
+    });
   }
 
   /**
-   * Writes a `file` skill under its new file name and removes the old file.
+   * Changes a skill's content, keeping what it held as a version.
    *
-   * @param skill - The skill being renamed.
-   * @param relPath - The new file, relative to the skills dir; it may be the file the skill already has.
-   * @param content - The document to write, declaring the new name.
-   *
-   * @remarks
-   * The new file is removed again when the old one cannot be, so a failed rename leaves one skill, not two.
+   * @param ref - The skill.
+   * @param change - What makes the new version.
+   * @param edit - Builds the new content from the present one, in the transaction that stores it.
+   * @param [onCommitted] - Applies in memory what else the transaction stored, before the skill is read back.
+   * @returns The skill as it now is; a change that leaves the content as it was makes no version.
    */
-  private async renameFileSkill(skill: Skill, relPath: string, content: string): Promise<void> {
-    const next = path.join(this.skillsDir, relPath);
-    await writeTextAtomic(next, content);
-    if (skill.path === relPath) {
+  private changeContent(
+    ref: SkillRef,
+    change: SkillChange,
+    edit: (locked: LockedSkill, tx: Transaction) => Promise<SkillContent> | SkillContent,
+    onCommitted: (previous: Skill) => void = () => {},
+  ): Promise<Skill> {
+    return this.enqueue(async () => {
+      const previous = this.requireSkill(ref);
+      const { id } = previous;
+      await this.db.transaction(async (tx) => {
+        const locked = await skillRecords.lockSkill(tx, id);
+        if (locked === null) {
+          throw unknownSkill(previous.name);
+        }
+        const next = await edit(locked, tx);
+        requireStorable(next);
+        if (isSameContent(locked.content, next) === false) {
+          await skillRecords.saveContent(tx, locked, next, change);
+        }
+      });
+      onCommitted(previous);
+      return this.reloadSkill(id);
+    });
+  }
+
+  /**
+   * Refuses an edit based on a version whose part it changes has changed since.
+   *
+   * @param tx - The transaction.
+   * @param locked - The skill as it is.
+   * @param baseVersion - The version the edit was based on; undefined skips the check.
+   * @param isSamePart - Compares the part the edit changes, as that version had it, with the present one.
+   * @throws HttpError 409 when it differs, or that version is no longer kept.
+   */
+  private async requireFresh(
+    tx: Transaction,
+    { row, content }: LockedSkill,
+    baseVersion: number | undefined,
+    isSamePart: (base: SkillContent, current: SkillContent) => boolean,
+  ): Promise<void> {
+    if (baseVersion === undefined || baseVersion === row.version) {
       return;
     }
-    try {
-      await rm(path.join(this.skillsDir, skill.path), { force: true });
-    } catch (err) {
-      await rm(next, { force: true });
-      throw err;
+    const base = await skillRecords.readVersion(tx, row.id, baseVersion);
+    const isFresh = base !== null && isSamePart(base.content, content);
+    if (isFresh === false) {
+      throw staleEdit(
+        `Skill "${row.name}" has changed since version ${baseVersion}: it is now at version ${row.version}`,
+      );
     }
   }
 
   /**
-   * Runs `use` with a fresh folder in the staging area, and removes the folder afterwards.
+   * Updates a skill's name, description, body, tags, root visibility and read-only flag in place.
    *
-   * @typeParam T - What `use` resolves to.
-   * @param use - Given the folder's absolute path; whatever is still in it afterwards is deleted.
-   * @returns What `use` resolved to.
-   */
-  private async withStagingFolder<T>(use: (work: string) => Promise<T>): Promise<T> {
-    await mkdir(this.stagingDir, { recursive: true });
-    const work = await mkdtemp(path.join(this.stagingDir, 'stage-'));
-    try {
-      return await use(work);
-    } finally {
-      await rm(work, { recursive: true, force: true });
-    }
-  }
-
-  /**
-   * Points every workspace that lists `from` at `to`, keeping its position in the member list.
-   *
-   * @param from - The skill's old name.
-   * @param to - The skill's new name.
-   */
-  private async retargetWorkspaceSkill(from: string, to: string): Promise<void> {
-    for (const workspace of this.workspacesListing(from)) {
-      await this.saveWorkspace({ ...workspace, skills: workspace.skills.map((s) => (s === from ? to : s)) });
-    }
-  }
-
-  /**
-   * Deletes a skill, its supporting files, its usage stats and its workspace memberships.
-   *
-   * @param name - Skill slug.
+   * @param ref - The skill.
+   * @param patch - The fields to change; an omitted one is kept, and an empty `tags` list clears them.
+   * @returns The updated skill. Throws 409, changing nothing, when the new name is taken, or a content field it changes
+   * has changed since its `baseVersion`.
    *
    * @remarks
-   * The skill's folder or file leaves the skills dir in one move, and is only then forgotten: a delete the
-   * disk refuses leaves the skill whole, on disk and in the catalogue.
+   * Other frontmatter keys and the skill's layout are preserved. The name, visibility and read-only flag make no
+   * version. Usage stats, versions and workspace memberships follow a skill to its new name.
    */
-  async deleteSkill(name: string): Promise<void> {
-    const existing = this.requireSkill(name);
-    const stored = existing.format === 'dir' ? this.skillRoot(existing) : path.join(this.skillsDir, existing.path);
-    await this.withStagingFolder(async (work) => {
-      await rename(stored, path.join(work, 'deleted'));
+  async updateSkill(ref: SkillRef, patch: UpdateSkillRequest): Promise<Skill> {
+    const { baseVersion, global, readOnly } = patch;
+    const rename = patch.name === undefined ? undefined : slugSchema.parse(patch.name);
+    const edit = async (locked: LockedSkill, tx: Transaction): Promise<SkillContent> => {
+      const { content, row } = locked;
+      await this.requireFresh(tx, locked, baseVersion, (base, current) => isFreshDocument(patch, base, current));
+      const isRenaming = rename !== undefined && rename !== row.name;
+      if (isRenaming) {
+        this.requireFreeName(rename);
+        const taken = await skillRecords.skillIds(tx, [rename]);
+        if (taken.size > 0) {
+          throw takenName(rename);
+        }
+        await skillRecords.renameSkill(tx, row.id, rename);
+      }
+      const hasFlags = global !== undefined || readOnly !== undefined;
+      if (hasFlags) {
+        await skillRecords.saveFlags(tx, row.id, {
+          global: global ?? row.global,
+          readOnly: readOnly ?? row.readOnly,
+          source: this.requireSkill({ id: row.id }).source,
+        });
+      }
+      return {
+        ...content,
+        description: patch.description ?? content.description,
+        body: patch.body === undefined ? content.body : savedBody(patch.body),
+        // Tags: undefined → keep existing; a list → replace (empty clears them).
+        tags: patch.tags === undefined ? content.tags : normalizeTags(patch.tags),
+      };
+    };
+    return this.changeContent(ref, SkillChange.Edited, edit, (previous) =>
+      this.renameInMemory(previous.name, rename ?? previous.name),
+    );
+  }
+
+  /**
+   * Renames a skill.
+   *
+   * @param ref - The skill.
+   * @param nextName - The new slug; it must be free.
+   * @returns The renamed skill.
+   */
+  renameSkill(ref: SkillRef, nextName: string): Promise<Skill> {
+    return this.updateSkill(ref, { name: nextName });
+  }
+
+  /**
+   * Moves what is kept in memory by a skill's name to its new one.
+   *
+   * @param from - The old name.
+   * @param to - The new name.
+   */
+  private renameInMemory(from: string, to: string): void {
+    if (from === to) {
+      return;
+    }
+    this.skills.delete(from);
+    this.usage.retarget(from, to);
+    this.mapWorkspaceSkills((member) => (member === from ? to : member));
+  }
+
+  /**
+   * Replaces the member names of every workspace in memory. The database names members by id.
+   *
+   * @param map - Maps a name to the one that replaces it, or to undefined to drop it.
+   */
+  private mapWorkspaceSkills(map: (name: string) => string | undefined): void {
+    for (const workspace of this.workspaces.values()) {
+      const skills = workspace.skills.flatMap((name) => map(name) ?? []);
+      this.workspaces.set(workspace.slug, { ...workspace, skills });
+    }
+  }
+
+  /**
+   * Deletes a skill, its supporting files, its versions, its usage stats and its workspace memberships.
+   *
+   * @param ref - The skill.
+   * @param [baseVersion] - The version it was last seen at. Throws 409 when its content has changed since, as that
+   * would be lost for good.
+   */
+  async deleteSkill(ref: SkillRef, baseVersion?: number): Promise<void> {
+    await this.enqueue(async () => {
+      const { id, name } = this.requireSkill(ref);
+      await this.db.transaction(async (tx) => {
+        const locked = await skillRecords.lockSkill(tx, id);
+        if (locked !== null) {
+          await this.requireFresh(tx, locked, baseVersion, isSameContent);
+        }
+        await skillRecords.deleteSkill(tx, id);
+      });
       this.skills.delete(name);
       this.usage.forget(name);
+      this.mapWorkspaceSkills((member) => (member === name ? undefined : member));
+      this.scheduleChange();
     });
-    // Drop the deleted skill from any workspace that referenced it (saveWorkspace prunes it now that it is gone).
-    for (const workspace of this.workspacesListing(name)) {
-      await this.saveWorkspace(workspace);
-    }
   }
 
   /**
    * Creates a skill from an uploaded `.md`, directory or zip, already unpacked into files.
    *
    * @param input - The name to save under, the layout, and the files with paths relative to the skill's root.
-   * @returns The new skill.
+   * @returns The new skill, or the replaced one. Throws 409 when the name is taken and not to be replaced,
+   * or has another skill or other content than the one it was to replace.
    *
    * @remarks
-   * Files are written verbatim, except that a skill document declaring another `name` has it rewritten
-   * to the chosen one. A `dir` import must include a SKILL.md at its root; a `file` import is exactly
-   * one file, written as `<name>.md`.
+   * A skill document that declares another `name` gets the chosen one. A `dir` import must include a SKILL.md at its
+   * root; a `file` import is exactly one file. A replaced skill keeps its settings.
    */
   async importSkill(input: {
     name: string;
     format: Skill['format'];
-    files: { path: string; content: Buffer }[];
+    files: BundleFile[];
+    /** Replaces the skill that has the name. */
+    isReplacing?: boolean;
+    /** The skill it replaces, when the caller means a certain one. */
+    replacedId?: string;
+    /** The version of it the caller saw. */
+    baseVersion?: number;
   }): Promise<Skill> {
     const name = slugSchema.parse(input.name);
-    this.requireFreeName(name);
-    if (input.files.length === 0) {
-      throw new HttpError(HttpStatus.BadRequest, 'An imported skill must contain at least one file');
+    const bundle = uploadedBundle({ ...input, name });
+    const existing = this.skills.get(name);
+    const { replacedId, baseVersion } = input;
+    const isAnother = replacedId !== undefined && existing?.id !== replacedId;
+    if (isAnother) {
+      throw staleEdit(`The skill named "${name}" is no longer the one to replace`);
     }
-    const [only] = input.files;
-    if (input.format === 'file') {
-      if (input.files.length !== 1 || !only || only.path.toLowerCase().endsWith('.md') === false) {
-        throw new HttpError(HttpStatus.BadRequest, 'A file-format skill must contain exactly one Markdown file');
-      }
-      const relPath = fileSkillPath(name);
-      await writeBufferAtomic(path.join(this.skillsDir, relPath), declaringName(only.content, name));
-      return this.reloadSkill(relPath, 'file');
+    if (existing === undefined) {
+      return this.addBundle(bundle, SkillChange.Imported);
     }
-    // Validate every path up front (throws on traversal) so a bad entry never leaves a partial dir.
-    const entries = input.files.map((file) => ({
-      rel: safeRelPath(file.path),
-      content: file.content,
-    }));
-    const hasSkillFile = entries.some((entry) => entry.rel === SKILL_FILE);
-    if (hasSkillFile === false) {
-      throw new HttpError(HttpStatus.BadRequest, 'A directory skill must include a SKILL.md at its root');
+    if (input.isReplacing !== true) {
+      throw new HttpError(HttpStatus.Conflict, `Skill "${name}" already exists`, undefined, {
+        code: ApiErrorCode.SkillExists,
+      });
     }
-    // Built in the staging area and moved in whole, so a write that fails leaves no half-made skill behind.
-    await this.withStagingFolder(async (work) => {
-      const dir = path.join(work, 'skill');
-      for (const entry of entries) {
-        const full = path.join(dir, entry.rel);
-        await mkdir(path.dirname(full), { recursive: true });
-        await writeBufferAtomic(full, entry.rel === SKILL_FILE ? declaringName(entry.content, name) : entry.content);
-      }
-      await rename(dir, path.join(this.skillsDir, name));
+    return this.replaceContent({ id: existing.id }, bundle, SkillChange.Replaced, baseVersion);
+  }
+
+  /**
+   * Stores a bundle as a new skill.
+   *
+   * @param bundle - The skill as files.
+   * @param change - What makes its first version.
+   * @returns The new skill. Throws 409 when the name is taken.
+   */
+  private addBundle(bundle: SkillBundle, change: SkillChange): Promise<Skill> {
+    const { name: _declared, ...document } = parseDocument(bundle.document);
+    return this.addSkill({ ...document, name: bundle.name, format: bundle.format, change }, bundle);
+  }
+
+  /**
+   * Replaces a skill's content with a bundle's, keeping its settings.
+   *
+   * @param ref - The skill.
+   * @param bundle - The content, as files.
+   * @param change - What makes the new version.
+   * @param [baseVersion] - The version it was last seen at. Throws 409 when the content has changed since.
+   * @returns The skill as it now is.
+   */
+  private replaceContent(
+    ref: SkillRef,
+    bundle: SkillBundle,
+    change: SkillChange,
+    baseVersion?: number,
+  ): Promise<Skill> {
+    const { description, body, tags, frontmatter } = parseDocument(bundle.document);
+    return this.changeContent(ref, change, async (locked, tx) => {
+      await this.requireFresh(tx, locked, baseVersion, isSameContent);
+      const entries = await storeFiles(tx, bundle, locked.content.entries);
+      return { description, body, tags, frontmatter, format: bundle.format, entries };
     });
-    return this.reloadSkill(dirSkillPath(name), 'dir');
+  }
+
+  /**
+   * Loads a bundle, for the import command.
+   *
+   * @param bundle - The skill as files.
+   * @param isReplacing - Whether a skill of its name that differs is replaced, its settings too.
+   * @returns What it came to; `differs` when there is such a skill and it is not to be replaced.
+   */
+  async loadBundle(bundle: SkillBundle, isReplacing: boolean): Promise<LoadResult> {
+    const name = slugSchema.parse(bundle.name);
+    const existing = this.getSkill(name);
+    if (existing === undefined) {
+      await this.addBundle(bundle, SkillChange.Imported);
+      return 'added';
+    }
+    const ref = { id: existing.id };
+    const { global, readOnly, source, ...document } = parseDocument(bundle.document);
+    const present = await this.readBundle(ref);
+    const current = parseDocument(present.document);
+    const flagsOf = (parsed: SkillFlags) => JSON.stringify([parsed.global, parsed.readOnly, parsed.source ?? null]);
+    const isUnchanged =
+      present.format === bundle.format &&
+      isSameDocument(current, document) &&
+      flagsOf(current) === flagsOf({ global, readOnly, source }) &&
+      isSameFiles(present, bundle);
+    if (isUnchanged) {
+      return 'unchanged';
+    }
+    if (isReplacing === false) {
+      return 'differs';
+    }
+    await this.replaceContent(ref, bundle, SkillChange.Replaced);
+    await this.setFlags(ref, { global, readOnly, source });
+    return 'replaced';
+  }
+
+  /**
+   * Reads a skill as files.
+   *
+   * @param ref - The skill.
+   * @returns The bundle.
+   */
+  async readBundle(ref: SkillRef): Promise<SkillBundle> {
+    const { id } = this.requireSkill(ref);
+    return this.db.transaction(async (tx) => {
+      const skill = await skillRecords.readSkill(tx, id);
+      const entries = await skillRecords.readSkillEntries(tx, id);
+      const files: SkillBundle['files'] = [];
+      for (const { path, blob, executable } of entries) {
+        if (blob !== null) {
+          files.push({ path, content: await skillRecords.readBlob(tx, blob.blobId), executable });
+        }
+      }
+      return {
+        name: skill.name,
+        format: skill.format,
+        document: serializeMarkdown(skill.frontmatter, skill.body),
+        files,
+        folders: entries.flatMap(({ path, blob }) => (blob === null ? [path] : [])),
+      };
+    });
+  }
+
+  /**
+   * Stores a skill's settings.
+   *
+   * @param ref - The skill.
+   * @param flags - The settings, or what makes them of the skill as it is when they are stored.
+   * @returns The skill as it now is.
+   */
+  private setFlags(ref: SkillRef, flags: SkillFlags | ((skill: Skill) => SkillFlags)): Promise<Skill> {
+    return this.enqueue(async () => {
+      const skill = this.requireSkill(ref);
+      const { id } = skill;
+      const next = typeof flags === 'function' ? flags(skill) : flags;
+      await this.db.transaction((tx) => skillRecords.saveFlags(tx, id, next));
+      return this.reloadSkill(id);
+    });
   }
 
   /**
@@ -690,236 +1076,325 @@ export class ConfigStore extends EventEmitter<{ change: [ConfigState] }> {
    * A skill given no name takes the upstream frontmatter `name`, else the source folder's (or repo's) name.
    */
   async importSkillFromSource(input: { name?: string; source: GitSource; global?: boolean }): Promise<Skill> {
-    return this.sync.withStagedSource(input.source, async (staged) => {
-      const name = input.name ?? (await this.sync.sourceSkillName(input.source, staged));
-      this.requireFreeName(name);
-      return this.sync.exclusiveSync(name, () =>
-        this.installStaged(staged, { name, source: input.source, global: input.global !== false, readOnly: false }),
-      );
-    });
+    const fetched = await this.sync.fetch(input.source);
+    const name = input.name ?? this.sync.sourceSkillName(input.source, fetched);
+    const { description, body, tags, frontmatter } = fetched.document;
+    return this.sync.exclusiveSync(name, () =>
+      this.addSkill(
+        {
+          name,
+          format: 'dir',
+          description,
+          body,
+          tags,
+          frontmatter,
+          global: input.global !== false,
+          readOnly: false,
+          source: syncedSource(input.source, fetched.commit),
+          change: SkillChange.Imported,
+        },
+        fetched,
+      ),
+    );
   }
 
   /**
    * Links an existing skill to a folder in a git repo and replaces its content with that folder.
    *
-   * @param name - Skill slug.
+   * @param ref - The skill.
    * @param source - Where to fetch the skill from.
+   * @param [baseVersion] - The version it was last seen at. Throws 409 when the content has changed since.
    * @returns The skill as synced from the source.
    *
    * @remarks
    * The skill keeps its name, root visibility and read-only flag; a `file` skill becomes a `dir`.
    */
-  async linkSkillSource(name: string, source: GitSource): Promise<Skill> {
-    this.requireSkill(name);
-    return this.sync.exclusiveSync(name, () => this.replaceFromSource(name, source));
+  async linkSkillSource(ref: SkillRef, source: GitSource, baseVersion?: number): Promise<Skill> {
+    const { id, name } = this.requireSkill(ref);
+    return this.sync.exclusiveSync(name, () => this.replaceFromSource({ id }, source, baseVersion), id);
   }
 
   /**
-   * Replaces a linked skill's folder with the newest copy from its source.
+   * Replaces a linked skill's content with the newest copy from its source.
    *
-   * @param name - Skill slug.
+   * @param ref - The skill.
    * @returns The synced skill, and whether the source had moved since the last sync.
    * @throws HttpError 400 when the skill is not linked, 409 when it is already syncing.
    */
-  async syncSkill(name: string): Promise<{ skill: Skill; changed: boolean }> {
-    const linked = this.requireSkill(name).source;
+  async syncSkill(ref: SkillRef): Promise<{ skill: Skill; changed: boolean }> {
+    const { id, name, source: linked } = this.requireSkill(ref);
     if (!linked) {
       throw new HttpError(HttpStatus.BadRequest, `Skill "${name}" is not linked to a git source`);
     }
     const source: GitSource = { repo: linked.repo, ref: linked.ref, path: linked.path };
-    const skill = await this.sync.exclusiveSync(name, () => this.replaceFromSource(name, source));
+    const skill = await this.sync.exclusiveSync(name, () => this.replaceFromSource({ id }, source), id);
     return { skill, changed: skill.source?.commit !== linked.commit };
   }
 
   /**
    * Drops a skill's git link, leaving its content as last synced and editable again.
    *
-   * @param name - Skill slug.
+   * @param ref - The skill.
    * @returns The now unlinked skill.
    */
-  async unlinkSkillSource(name: string): Promise<Skill> {
-    const existing = this.requireSkill(name);
-    const frontmatter: SkillFrontmatter = { ...existing.frontmatter, source: undefined };
-    await writeTextAtomic(path.join(this.skillsDir, existing.path), serializeMarkdown(frontmatter, existing.body));
-    return this.reloadSkill(existing.path, existing.format);
+  async unlinkSkillSource(ref: SkillRef): Promise<Skill> {
+    return this.setFlags(ref, ({ global, readOnly }) => ({ global, readOnly, source: undefined }));
   }
 
   /**
-   * Fetches `source` and swaps it in for the skill called `name`, carrying over its local-only settings.
+   * Fetches `source` and swaps it in for the skill's content.
    *
-   * @param name - Skill slug.
+   * @param ref - The skill.
    * @param source - Where to fetch the skill from.
-   * @returns The skill as loaded from the fetched folder.
+   * @param [baseVersion] - The version it was last seen at. Throws 409 when the content has changed since.
+   * @returns The skill as it now is, linked, its name, visibility and read-only flag untouched.
    */
-  private async replaceFromSource(name: string, source: GitSource): Promise<Skill> {
-    return this.sync.withStagedSource(source, (staged) => {
-      // Looked up after the fetch, so a rename or delete that landed meanwhile is seen.
-      const existing = this.requireSkill(name);
-      return this.installStaged(staged, {
-        name,
-        source,
-        global: existing.global,
-        readOnly: existing.readOnly,
-        replaces: existing,
-      });
+  private async replaceFromSource(ref: SkillRef, source: GitSource, baseVersion?: number): Promise<Skill> {
+    const fetched = await this.sync.fetch(source);
+    const { description, body, tags, frontmatter } = fetched.document;
+    // Looked up after the fetch, so a rename or delete that landed meanwhile is seen.
+    return this.changeContent(ref, SkillChange.Synced, async (locked, tx) => {
+      const { row } = locked;
+      await this.requireFresh(tx, locked, baseVersion, isSameContent);
+      const { global, readOnly } = row;
+      await skillRecords.saveFlags(tx, row.id, { global, readOnly, source: syncedSource(source, fetched.commit) });
+      return { description, body, tags, frontmatter, format: 'dir', entries: await storeFiles(tx, fetched) };
     });
   }
 
   /**
-   * Moves a staged source folder into place and loads the skill it now holds.
+   * Puts a kept version's content back, as a new version.
    *
-   * @param staged - The fetched folder.
-   * @param target - The skill it becomes.
-   * @returns The loaded skill.
+   * @param ref - The skill.
+   * @param version - The version.
+   * @param [baseVersion] - The version it was last seen at. Throws 409 when the content has changed since.
+   * @returns The skill as it now is, its name, visibility, read-only flag and link untouched.
+   * @throws HttpError 404 when the version is not kept.
    */
-  private async installStaged(staged: StagedSource, target: SyncTarget): Promise<Skill> {
-    const folder = await this.sync.installStaged(staged, target);
-    return this.reloadSkill(dirSkillPath(folder), 'dir');
+  async restoreVersion(ref: SkillRef, version: number, baseVersion?: number): Promise<Skill> {
+    return this.changeContent(ref, SkillChange.Restored, async (locked, tx) => {
+      const { row } = locked;
+      await this.requireFresh(tx, locked, baseVersion, isSameContent);
+      const found = await skillRecords.readVersion(tx, row.id, version);
+      if (found === null) {
+        throw unknownVersion(row.name, version);
+      }
+      return found.content;
+    });
   }
 
   /**
-   * Adds or overwrites a supporting file under a skill's folder.
+   * Changes a skill's files.
    *
-   * @param name - Skill slug.
+   * @param ref - The skill.
+   * @param edit - Builds the new entries from the present ones.
+   * @param [fresh] - The version the change was based on, and the paths it touches.
+   * @returns The skill with its file list refreshed, a `file` skill as a `dir`.
+   */
+  private changeFiles(
+    ref: SkillRef,
+    edit: (entries: TreeEntry[], tx: Transaction, row: LockedSkill['row']) => Promise<TreeEntry[]> | TreeEntry[],
+    fresh?: { baseVersion: number | undefined; paths: string[] },
+  ): Promise<Skill> {
+    return this.changeContent(ref, SkillChange.Files, async (locked, tx) => {
+      await this.requireFresh(tx, locked, fresh?.baseVersion, (base, current) =>
+        (fresh?.paths ?? []).every((path) =>
+          isSameTree(entriesAt(base.entries, path), entriesAt(current.entries, path)),
+        ),
+      );
+      const { content } = locked;
+      return { ...content, format: 'dir', entries: await edit(content.entries, tx, locked.row) };
+    });
+  }
+
+  /**
+   * Adds or overwrites a supporting file.
+   *
+   * @param ref - The skill.
    * @param relPath - Where to write, relative to the skill's folder; SKILL.md is refused.
    * @param content - The file's bytes.
+   * @param [options] - What the write says beside the bytes.
+   * @param [options.baseVersion] - The version it was based on; it is refused when the file has changed since.
+   * @param [options.executable] - Whether the file is executable; left out, a file it replaces decides.
+   * @param [options.mustBeNew] - Throws 409 when the path already holds something.
    * @returns The skill with its file list refreshed.
    *
    * @remarks
-   * A `file`-format skill is first promoted to a `dir`: its `.md` becomes `<folder>/SKILL.md`.
+   * A `file`-format skill becomes a `dir`.
    */
-  async writeSupportingFile(name: string, relPath: string, content: Buffer): Promise<Skill> {
-    const existing = this.requireSkill(name);
+  async writeSupportingFile(
+    ref: SkillRef,
+    relPath: string,
+    content: Buffer,
+    {
+      baseVersion,
+      executable,
+      mustBeNew = false,
+    }: { baseVersion?: number; executable?: boolean; mustBeNew?: boolean } = {},
+  ): Promise<Skill> {
+    this.requireSkill(ref);
     const rel = safeRelPath(relPath);
     requireNotSkillFile(rel);
-    await this.ensureDirSkill(existing);
-    const full = path.join(this.skillRoot(existing), rel);
-    await mkdir(path.dirname(full), { recursive: true });
-    await writeBufferAtomic(full, content);
-    return this.reloadSkill(this.dirSkillRelPath(existing), 'dir');
+    return this.changeFiles(
+      ref,
+      async (entries, tx) => {
+        // In the transaction that holds the skill, so of two clients making one file the second is refused.
+        const isTaken = mustBeNew && entriesAt(entries, rel).length > 0;
+        if (isTaken) {
+          throw new HttpError(HttpStatus.Conflict, `"${rel}" already exists`, undefined, {
+            code: ApiErrorCode.PathExists,
+          });
+        }
+        return putFile(entries, rel, await skillRecords.putBlob(tx, content), executable);
+      },
+      { baseVersion, paths: [rel] },
+    );
   }
 
   /**
    * Reads one supporting file of a `dir` skill.
    *
-   * @param name - Skill slug.
+   * @param ref - The skill.
    * @param relPath - The file's path, relative to the skill's folder.
    * @returns The content as UTF-8 text, or as base64 when the file is binary, with its size in bytes.
    */
-  async readSupportingFile(name: string, relPath: string): Promise<SkillFileRead> {
-    const existing = this.requireSkill(name);
+  async readSupportingFile(ref: SkillRef, relPath: string): Promise<SkillFileRead> {
+    const existing = this.requireSkill(ref);
     const rel = this.requireDirRelPath(existing, relPath);
-    const full = path.join(this.skillRoot(existing), rel);
-    const stats = await statOrUndefined(full);
-    if (stats === undefined) {
-      throw new HttpError(HttpStatus.NotFound, `No file "${rel}" in skill "${name}"`);
+    const listed = existing.files.find((file) => file.path === rel);
+    if (listed?.type === 'dir') {
+      throw notAFile(rel);
     }
-    if (stats.isFile() === false) {
-      throw new HttpError(HttpStatus.BadRequest, `"${rel}" is a directory, not a file`);
+    const buffer = await skillRecords.readFileAt(this.db, existing.id, rel);
+    if (buffer === null) {
+      throw unknownFile(existing.name, rel);
     }
-    const buffer = await readFile(full);
-    const binary = isBinary(buffer);
-    return {
-      path: rel,
-      content: buffer.toString(binary ? 'base64' : 'utf8'),
-      encoding: binary ? 'base64' : 'utf8',
-      size: stats.size,
-      binary,
-    };
+    // The version from before the read: never newer than the bytes.
+    return toFileRead(rel, buffer, existing.version);
   }
 
   /**
-   * Creates an empty sub-directory under a skill, promoting a `file` skill to a `dir` first.
+   * Rewrites a skill's body from what it is when the write lands, so two rewrites at once both count.
    *
-   * @param name - Skill slug.
+   * @param ref - The skill.
+   * @param rewrite - Builds the new body; what it throws changes nothing.
+   * @returns The skill as it now is.
+   */
+  async rewriteBody(ref: SkillRef, rewrite: (body: string) => string): Promise<Skill> {
+    return this.changeContent(ref, SkillChange.Edited, ({ content }) => ({
+      ...content,
+      body: savedBody(rewrite(content.body)),
+    }));
+  }
+
+  /**
+   * Rewrites a supporting file from what it is when the write lands, so two rewrites at once both count.
+   *
+   * @param ref - The skill.
+   * @param relPath - The file's path, relative to the skill's folder.
+   * @param rewrite - Builds the new bytes; what it throws changes nothing.
+   * @returns The skill as it now is.
+   */
+  async rewriteFile(ref: SkillRef, relPath: string, rewrite: (file: SkillFileRead) => Buffer): Promise<Skill> {
+    const rel = this.requireDirRelPath(this.requireSkill(ref), relPath);
+    return this.changeFiles(ref, async (entries, tx, { name, version }) => {
+      const entry = entries.find((candidate) => candidate.path === rel);
+      if (entry === undefined) {
+        throw entriesAt(entries, rel).length > 0 ? notAFile(rel) : unknownFile(name, rel);
+      }
+      if (entry.blob === null) {
+        throw notAFile(rel);
+      }
+      const file = toFileRead(rel, await skillRecords.readBlob(tx, entry.blob.blobId), version);
+      return putFile(entries, rel, await skillRecords.putBlob(tx, rewrite(file)));
+    });
+  }
+
+  /**
+   * Rewrites a text file from what it is when the write lands, keeping the CRLF line endings of a file that has them.
+   *
+   * @param ref - The skill.
+   * @param relPath - The file's path, relative to the skill's folder; a binary file is refused.
+   * @param rewrite - Builds the new text; what it throws changes nothing.
+   * @returns The skill as it now is.
+   */
+  async rewriteTextFile(ref: SkillRef, relPath: string, rewrite: (text: string) => string): Promise<Skill> {
+    return this.rewriteFile(ref, relPath, (file) => {
+      if (file.binary) {
+        throw new HttpError(
+          HttpStatus.BadRequest,
+          `"${relPath}" is a binary file: replace it whole with write_skill_file`,
+        );
+      }
+      const text = rewrite(file.content);
+      return Buffer.from(file.content.includes('\r\n') ? text.replaceAll('\n', '\r\n') : text, 'utf8');
+    });
+  }
+
+  /**
+   * Creates an empty sub-directory under a skill, making a `file` skill a `dir`.
+   *
+   * @param ref - The skill.
    * @param relPath - The folder's path, relative to the skill's folder; nothing may exist there yet.
+   * @param [baseVersion] - The version the request was based on; it is refused when something came there since.
    * @returns The skill with its file list refreshed.
    */
-  async createSupportingFolder(name: string, relPath: string): Promise<Skill> {
-    const existing = this.requireSkill(name);
+  async createSupportingFolder(ref: SkillRef, relPath: string, baseVersion?: number): Promise<Skill> {
+    this.requireSkill(ref);
     const rel = safeRelPath(relPath);
     requireNotSkillFile(rel);
-    await this.ensureDirSkill(existing);
-    const full = path.join(this.skillRoot(existing), rel);
-    if (existsSync(full)) {
-      throw new HttpError(HttpStatus.Conflict, `"${rel}" already exists in skill "${name}"`);
-    }
-    await mkdir(full, { recursive: true });
-    return this.reloadSkill(this.dirSkillRelPath(existing), 'dir');
+    return this.changeFiles(ref, (entries) => addFolder(entries, rel), { baseVersion, paths: [rel] });
   }
 
   /**
    * Renames or moves a supporting file or folder within a `dir` skill's folder.
    *
-   * @param name - Skill slug.
+   * @param ref - The skill.
    * @param fromPath - The existing path, relative to the skill's folder.
    * @param toPath - The new path; nothing may exist there yet.
+   * @param [baseVersion] - The version the move was based on; it is refused when what it moves, or where it goes, has changed since.
    * @returns The skill with its file list refreshed, or the skill untouched when both paths are the same.
    *
    * @remarks
    * Directories the move leaves empty are removed.
    */
-  async moveSupportingPath(name: string, fromPath: string, toPath: string): Promise<Skill> {
-    const existing = this.requireSkill(name);
+  async moveSupportingPath(ref: SkillRef, fromPath: string, toPath: string, baseVersion?: number): Promise<Skill> {
+    const existing = this.requireSkill(ref);
     const from = this.requireDirRelPath(existing, fromPath);
     const to = safeRelPath(toPath);
     requireNotSkillFile(to);
     if (from === to) {
       return existing;
     }
-    if (to.startsWith(`${from}/`)) {
-      throw new HttpError(HttpStatus.BadRequest, 'Cannot move a folder into itself');
-    }
-    const root = this.skillRoot(existing);
-    const fromFull = path.join(root, from);
-    const toFull = path.join(root, to);
-    if (!existsSync(fromFull)) {
-      throw new HttpError(HttpStatus.NotFound, `No file or folder "${from}" in skill "${name}"`);
-    }
-    if (existsSync(toFull)) {
-      throw new HttpError(HttpStatus.Conflict, `"${to}" already exists in skill "${name}"`);
-    }
-    await mkdir(path.dirname(toFull), { recursive: true });
-    await rename(fromFull, toFull);
-    await pruneEmptyDirs(path.dirname(fromFull), root);
-    return this.reloadSkill(this.dirSkillRelPath(existing), 'dir');
+    return this.changeFiles(ref, (entries) => movePath(entries, from, to), { baseVersion, paths: [from, to] });
   }
 
   /**
    * Deletes one supporting file or folder of a `dir` skill, then removes the directories that leaves empty.
    *
-   * @param name - Skill slug.
+   * @param ref - The skill.
    * @param relPath - Path relative to the skill's folder; a folder goes with its contents, a missing path is no error.
+   * @param [baseVersion] - The version the delete was based on; it is refused when what it deletes has changed since.
    * @returns The skill with its file list refreshed.
    */
-  async deleteSupportingFile(name: string, relPath: string): Promise<Skill> {
-    const existing = this.requireSkill(name);
+  async deleteSupportingFile(ref: SkillRef, relPath: string, baseVersion?: number): Promise<Skill> {
+    const existing = this.requireSkill(ref);
     const rel = this.requireDirRelPath(existing, relPath);
-    const root = this.skillRoot(existing);
-    const full = path.join(root, rel);
-    await rm(full, { recursive: true, force: true });
-    await pruneEmptyDirs(path.dirname(full), root);
-    return this.reloadSkill(this.dirSkillRelPath(existing), 'dir');
+    return this.changeFiles(ref, (entries) => removePath(entries, rel), { baseVersion, paths: [rel] });
   }
 
   /**
    * Zips a skill for download.
    *
-   * @param name - Skill slug.
+   * @param ref - The skill.
    * @returns The archive: a `dir` skill's files nested under `<name>/`, a `file` skill as a lone `<name>.md`.
    */
-  async exportSkillZip(name: string): Promise<Buffer> {
-    const existing = this.requireSkill(name);
-    const entries: Record<string, Uint8Array> = {};
-    if (existing.format === 'file') {
-      entries[fileSkillPath(name)] = await readFile(path.join(this.skillsDir, existing.path));
-    } else {
-      const dir = this.skillRoot(existing);
-      for await (const { entry, full } of walkEntries(dir)) {
-        if (entry.isFile()) {
-          entries[`${name}/${toPosix(path.relative(dir, full))}`] = await readFile(full);
-        }
-      }
+  async exportSkillZip(ref: SkillRef): Promise<Buffer> {
+    const bundle = await this.readBundle(ref);
+    const entries: Zippable = {};
+    for (const [rel, { content, executable }] of layOut(bundle)) {
+      const mode = executable === true ? ZIP_EXECUTABLE_MODE : ZIP_FILE_MODE;
+      entries[rel] = [content, { os: ZIP_OS_UNIX, attrs: mode * ZIP_MODE_SHIFT }];
     }
     return Buffer.from(zipSync(entries));
   }
@@ -945,73 +1420,52 @@ export class ConfigStore extends EventEmitter<{ change: [ConfigState] }> {
   }
 
   /**
-   * Looks a skill up by name, failing when there is none.
+   * Looks a skill up, failing when there is none.
    *
-   * @param name - Skill slug.
+   * @param ref - Its name or id.
    * @returns The skill.
-   * @throws HttpError 404 when no skill has that name.
+   * @throws HttpError 404 when no skill has that name or id.
    */
-  requireSkill(name: string): Skill {
-    const skill = this.skills.get(name);
-    if (!skill) {
-      throw new HttpError(
-        HttpStatus.NotFound,
-        `Unknown skill "${name}"`,
-        'no skill has that name; list the skills to see the names that exist',
-      );
+  requireSkill(ref: SkillRef): Skill {
+    if (typeof ref === 'string') {
+      const named = this.skills.get(ref);
+      if (named === undefined) {
+        throw unknownSkill(ref);
+      }
+      return named;
+    }
+    const skill = this.findSkill(ref.id);
+    if (skill === undefined) {
+      throw goneSkill();
     }
     return skill;
   }
 
   /**
-   * Refuses a name that is taken, in the catalogue or as a folder or flat file on disk.
+   * Looks a skill up by id.
+   *
+   * @param id - The skill's id.
+   * @returns The skill, or undefined when there is none.
+   */
+  findSkill(id: string): Skill | undefined {
+    for (const skill of this.skills.values()) {
+      if (skill.id === id) {
+        return skill;
+      }
+    }
+    return undefined;
+  }
+
+  /**
+   * Refuses a name that is taken.
    *
    * @param name - The slug about to be claimed.
-   * @param [claimant] - The skill claiming it, whose own folder and file are not a conflict.
-   * @throws HttpError 409 when the name or the storage it would use is taken.
-   *
-   * @remarks
-   * A skill's folder need not match its name, so the catalogue alone cannot say a folder is free.
+   * @throws HttpError 409 when a skill has it.
    */
-  private requireFreeName(name: string, claimant?: Skill): void {
-    const ownStorage = claimant ? [skillFolder(claimant), claimant.path] : [];
-    const isStorageTaken = [name, fileSkillPath(name)].some(
-      (rel) => ownStorage.includes(rel) === false && existsSync(path.join(this.skillsDir, rel)),
-    );
-    if (this.skills.has(name) || isStorageTaken) {
-      throw new HttpError(HttpStatus.Conflict, `Skill "${name}" already exists`);
+  private requireFreeName(name: string): void {
+    if (this.skills.has(name)) {
+      throw takenName(name);
     }
-  }
-
-  /**
-   * Makes sure a skill has a folder to hold supporting files, promoting a `file` skill first.
-   *
-   * @param skill - The skill about to receive a supporting file or folder.
-   */
-  private async ensureDirSkill(skill: Skill): Promise<void> {
-    if (skill.format === 'file') {
-      await this.promoteToDir(skill);
-    }
-  }
-
-  /**
-   * Moves a `file` skill's `.md` to `<folder>/SKILL.md`, which makes it a `dir` skill on disk.
-   *
-   * @param skill - A `file`-format skill; refused with 409 when its folder already holds a SKILL.md.
-   */
-  private async promoteToDir(skill: Skill): Promise<void> {
-    const fileFull = path.join(this.skillsDir, skill.path);
-    const raw = await readFile(fileFull, 'utf8');
-    const dir = this.skillRoot(skill);
-    if (existsSync(path.join(dir, SKILL_FILE))) {
-      throw new HttpError(
-        HttpStatus.Conflict,
-        `Skill "${skill.name}" cannot take supporting files: the folder "${skillFolder(skill)}" already holds another skill. Rename one of them first.`,
-      );
-    }
-    await mkdir(dir, { recursive: true });
-    await writeTextAtomic(path.join(dir, SKILL_FILE), raw);
-    await rm(fileFull, { force: true });
   }
 
   /**
@@ -1019,7 +1473,7 @@ export class ConfigStore extends EventEmitter<{ change: [ConfigState] }> {
    *
    * @returns The workspaces sorted by display name.
    */
-  getWorkspaces(): WorkspaceConfig[] {
+  getWorkspaces(): Workspace[] {
     return [...this.workspaces.values()].sort(byName);
   }
 
@@ -1029,7 +1483,7 @@ export class ConfigStore extends EventEmitter<{ change: [ConfigState] }> {
    * @param slug - Workspace slug.
    * @returns The workspace, or undefined when there is none.
    */
-  getWorkspace(slug: string): WorkspaceConfig | undefined {
+  getWorkspace(slug: string): Workspace | undefined {
     return this.workspaces.get(slug);
   }
 
@@ -1040,7 +1494,7 @@ export class ConfigStore extends EventEmitter<{ change: [ConfigState] }> {
    * @returns The workspace.
    * @throws HttpError 404 when no workspace has that slug.
    */
-  requireWorkspace(slug: string): WorkspaceConfig {
+  requireWorkspace(slug: string): Workspace {
     const workspace = this.workspaces.get(slug);
     if (!workspace) {
       throw new HttpError(HttpStatus.NotFound, `Unknown workspace "${slug}"`, this.knownWorkspaces());
@@ -1049,56 +1503,209 @@ export class ConfigStore extends EventEmitter<{ change: [ConfigState] }> {
   }
 
   /**
-   * Finds the workspaces a skill belongs to.
+   * Finds the skills a workspace is to list.
    *
-   * @param name - Skill slug.
-   * @returns Every workspace whose member list names the skill, sorted by display name.
+   * @param members - The skills, named as they are now.
+   * @returns Their ids, each once; one that is not there is left out.
    */
-  private workspacesListing(name: string): WorkspaceConfig[] {
-    return this.getWorkspaces().filter((workspace) => workspace.skills.includes(name));
+  private memberIds(members: readonly SkillRef[]): string[] {
+    const ids = members.flatMap((ref) => (typeof ref === 'string' ? (this.getSkill(ref)?.id ?? []) : ref.id));
+    return [...new Set(ids)];
   }
 
   /**
-   * Creates or replaces a workspace and writes its config file.
+   * Creates a workspace.
    *
-   * @param config - Workspace to store, keyed by its slug.
-   * @returns The stored workspace, with members that no longer exist dropped.
+   * @param config - What it holds.
+   * @param [members] - Its skills, instead of the names in `config`.
+   * @returns The workspace as stored, with members that no longer exist dropped.
+   * @throws HttpError 409 when the slug is taken.
    */
-  async saveWorkspace(config: WorkspaceConfig): Promise<WorkspaceConfig> {
-    const parsed = workspaceConfigSchema.parse(config);
-    // A workspace only lists live skills: silently drop any member that no longer exists.
-    const pruned: WorkspaceConfig = { ...parsed, skills: parsed.skills.filter((name) => this.skills.has(name)) };
-    this.workspaces.set(pruned.slug, pruned);
-    await writeJsonAtomic(this.workspaceFile(pruned.slug), pruned);
-    return pruned;
+  async createWorkspace(config: WorkspaceConfig, members: readonly SkillRef[] = config.skills): Promise<Workspace> {
+    const { skills: _names, ...content } = records.storedWorkspace(workspaceConfigSchema.parse(config));
+    // Now, so that a rename queued ahead of the write does not lose a member.
+    const skillIds = this.memberIds(members);
+    return this.enqueue(async () => {
+      const id = await this.db.transaction((tx) => records.insertWorkspace(tx, { ...content, skillIds }));
+      if (id === null) {
+        throw takenSlug(content.slug);
+      }
+      return this.reloadWorkspace(id);
+    });
   }
 
   /**
-   * Removes a workspace and its config file.
+   * Changes a workspace.
    *
-   * @param slug - Workspace slug.
-   * @throws HttpError 404 when no workspace has the slug.
+   * @param ref - The workspace.
+   * @param patch - The fields to change; one left out is kept.
+   * @param [baseVersion] - The version the change was based on. Throws 409 when the workspace has changed since.
+   * @returns The workspace as stored, with members that no longer exist dropped.
+   * @throws HttpError 404 when it is not there, 409 when the new slug is taken.
    */
-  async deleteWorkspace(slug: string): Promise<void> {
-    this.requireWorkspace(slug);
-    this.workspaces.delete(slug);
-    await rm(this.workspaceFile(slug), { force: true });
-    this.workspaceFileNames.delete(slug);
+  async updateWorkspace(ref: WorkspaceRef, patch: WorkspacePatch, baseVersion?: number): Promise<Workspace> {
+    const { skills, ...fields } = patch;
+    const skillIds = skills && this.memberIds(skills);
+    return this.changeWorkspace(ref, baseVersion, async (tx, locked) => {
+      const { name, slug, enabled, description, skillToolMode } = locked.row;
+      const present = { name, slug, enabled, description, skillToolMode, skillIds: locked.skillIds };
+      const next = { ...present, ...fields, ...(skillIds && { skillIds }) };
+      await this.requireFreeSlug(tx, next.slug, locked.row.id);
+      const isSame = JSON.stringify(next) === JSON.stringify(present);
+      if (isSame === false) {
+        await records.saveWorkspace(tx, locked, next);
+      }
+    });
+  }
+
+  /**
+   * Removes a workspace.
+   *
+   * @param ref - The workspace.
+   * @param [baseVersion] - The version it was last seen at. Throws 409 when it has changed since.
+   * @throws HttpError 404 when it is not there.
+   */
+  async deleteWorkspace(ref: WorkspaceRef, baseVersion?: number): Promise<void> {
+    const { id } = this.workspaceFor(ref);
+    await this.enqueue(async () => {
+      await this.db.transaction(async (tx) => {
+        await this.lockFresh(tx, id, baseVersion);
+        await records.deleteWorkspace(tx, id);
+      });
+      this.forgetWorkspace(id);
+      this.scheduleChange();
+    });
   }
 
   /**
    * Appends a skill to a workspace's member list; a no-op when it is already listed.
    *
-   * @param slug - Workspace slug.
-   * @param name - Skill slug; a name no skill has is dropped again on save.
+   * @param ref - The workspace.
+   * @param skill - The skill; one that is not there is left out.
    * @returns The workspace as stored.
    */
-  async addSkillToWorkspace(slug: string, name: string): Promise<WorkspaceConfig> {
-    const workspace = this.requireWorkspace(slug);
-    if (workspace.skills.includes(name)) {
-      return workspace;
+  async addSkillToWorkspace(ref: WorkspaceRef, skill: SkillRef): Promise<Workspace> {
+    const added = this.memberIds([skill]);
+    return this.changeWorkspace(ref, undefined, async (tx, locked) => {
+      const missing = added.filter((id) => locked.skillIds.includes(id) === false);
+      if (missing.length > 0) {
+        const { name, slug, enabled, description, skillToolMode } = locked.row;
+        const skillIds = [...locked.skillIds, ...missing];
+        await records.saveWorkspace(tx, locked, { name, slug, enabled, description, skillToolMode, skillIds });
+      }
+    });
+  }
+
+  /**
+   * Finds the workspace a call means.
+   *
+   * @param ref - Its slug, or its id.
+   * @returns The workspace.
+   * @throws HttpError 404 when it is not there.
+   */
+  workspaceFor(ref: WorkspaceRef): Workspace {
+    if (typeof ref === 'string') {
+      return this.requireWorkspace(ref);
     }
-    return this.saveWorkspace({ ...workspace, skills: [...workspace.skills, name] });
+    const workspace = [...this.workspaces.values()].find(({ id }) => id === ref.id);
+    if (workspace === undefined) {
+      throw this.goneWorkspace();
+    }
+    return workspace;
+  }
+
+  /**
+   * Changes a workspace in one transaction, in turn with every other change, and puts what is then stored in memory.
+   *
+   * @param ref - The workspace.
+   * @param baseVersion - The version the change was based on; undefined skips the check.
+   * @param edit - Stores the change, given the workspace as it is.
+   * @returns The workspace as stored.
+   */
+  private async changeWorkspace(
+    ref: WorkspaceRef,
+    baseVersion: number | undefined,
+    edit: (tx: Transaction, locked: records.LockedWorkspace) => Promise<void>,
+  ): Promise<Workspace> {
+    const { id } = this.workspaceFor(ref);
+    return this.enqueue(async () => {
+      await this.db.transaction(async (tx) => edit(tx, await this.lockFresh(tx, id, baseVersion)));
+      return this.reloadWorkspace(id);
+    });
+  }
+
+  /**
+   * Locks a workspace for a change, refusing one based on a version since changed.
+   *
+   * @param tx - The transaction.
+   * @param id - The workspace's id.
+   * @param baseVersion - The version the change was based on; undefined skips the check.
+   * @returns The workspace as it is.
+   * @throws HttpError 404 when it is gone, 409 when it has changed.
+   */
+  private async lockFresh(
+    tx: Transaction,
+    id: string,
+    baseVersion: number | undefined,
+  ): Promise<records.LockedWorkspace> {
+    const locked = await records.lockWorkspace(tx, id);
+    if (locked === null) {
+      throw this.goneWorkspace();
+    }
+    const { name, version } = locked.row;
+    const isStale = baseVersion !== undefined && baseVersion !== version;
+    if (isStale) {
+      throw staleEdit(`Workspace "${name}" has changed since version ${baseVersion}: it is now at version ${version}`);
+    }
+    return locked;
+  }
+
+  /**
+   * Refuses a slug another workspace has.
+   *
+   * @param tx - The transaction.
+   * @param slug - The slug.
+   * @param id - The workspace that is to have it.
+   * @throws HttpError 409 when it is taken.
+   */
+  private async requireFreeSlug(tx: Transaction, slug: string, id: string): Promise<void> {
+    const holder = await records.workspaceWithSlug(tx, slug);
+    const isTaken = holder !== null && holder !== id;
+    if (isTaken) {
+      throw takenSlug(slug);
+    }
+  }
+
+  /**
+   * Reads a workspace from the database and puts it in memory.
+   *
+   * @param id - Its id.
+   * @returns The workspace.
+   */
+  private async reloadWorkspace(id: string): Promise<Workspace> {
+    const workspace = await records.readWorkspace(this.db, id);
+    this.forgetWorkspace(id);
+    this.workspaces.set(workspace.slug, workspace);
+    this.scheduleChange();
+    return workspace;
+  }
+
+  /**
+   * Takes a workspace out of memory.
+   *
+   * @param id - Its id.
+   */
+  private forgetWorkspace(id: string): void {
+    this.workspaces = new Map([...this.workspaces].filter(([, workspace]) => workspace.id !== id));
+  }
+
+  /**
+   * Says a workspace is not there any more.
+   *
+   * @returns The error.
+   */
+  private goneWorkspace(): HttpError {
+    return new HttpError(HttpStatus.NotFound, 'That workspace has been deleted', this.knownWorkspaces());
   }
 
   /**
@@ -1112,242 +1719,35 @@ export class ConfigStore extends EventEmitter<{ change: [ConfigState] }> {
   }
 
   /**
-   * Builds the path of a workspace's config file.
+   * Reads a skill from the database and puts it in the catalogue.
    *
-   * @param slug - Workspace slug.
-   * @returns Absolute path of the file the workspace was loaded from, or of `<slug>.json` for a new one.
+   * @param id - The skill's id.
+   * @returns The skill.
    */
-  private workspaceFile(slug: string): string {
-    return path.join(this.workspacesDir, this.workspaceFileNames.get(slug) ?? `${slug}.json`);
-  }
-
-  /**
-   * Reads a skill from disk and puts it in the catalogue under its canonical name.
-   *
-   * @param relPath - The skill document's path, relative to the skills dir.
-   * @param format - The skill's layout.
-   * @returns The loaded skill.
-   */
-  private async reloadSkill(relPath: string, format: Skill['format']): Promise<Skill> {
-    const skill = await this.readSkill(relPath, format);
+  private async reloadSkill(id: string): Promise<Skill> {
+    const skill = await skillRecords.readSkill(this.db, id);
     this.skills.set(skill.name, skill);
+    this.scheduleChange();
     return skill;
   }
 
-  /**
-   * Resolves a skill's root folder on disk.
-   *
-   * @param skill - The skill to locate.
-   * @returns Absolute path: the folder holding SKILL.md for a `dir` skill, `<skillsDir>/<stem>` for a `file` skill.
-   *
-   * @remarks
-   * A `file` skill gets the folder it would occupy once promoted. The path comes from the stored `path`,
-   * so it stays correct when a skill's frontmatter `name` differs from its folder name.
-   */
-  private skillRoot(skill: Skill): string {
-    return path.join(this.skillsDir, skillFolder(skill));
-  }
-
-  /**
-   * Tells whether an entry of the skills dir is a skill, and where it loads from.
-   *
-   * @param entry - A direct child of the skills dir.
-   * @returns The skill document's path relative to the skills dir and its layout; undefined when it is no skill.
-   */
-  private skillEntryLocation(entry: Dirent): { relPath: string; format: Skill['format'] } | undefined {
-    if (entry.isDirectory()) {
-      const relPath = dirSkillPath(entry.name);
-      return existsSync(path.join(this.skillsDir, relPath)) ? { relPath, format: 'dir' } : undefined;
-    }
-    return isMarkdownFile(entry) ? { relPath: entry.name, format: 'file' } : undefined;
-  }
-
-  /**
-   * Builds the path a `dir` skill loads from, using its real on-disk folder rather than its name.
-   *
-   * @param skill - The skill to locate.
-   * @returns `<folder>/SKILL.md`, relative to the skills dir.
-   */
-  private dirSkillRelPath(skill: Skill): string {
-    return dirSkillPath(skillFolder(skill));
-  }
-
-  /** Replaces the in-memory settings, skills and workspaces with what is on disk. */
+  /** Replaces the in-memory settings, skills and workspaces with what is stored. */
   private async loadAll(): Promise<void> {
-    this.settings = await this.loadSettings();
-    this.skills = await this.loadSkills();
-    this.workspaces = await this.loadWorkspaces();
+    await this.enqueue(() => this.loadRecords());
   }
 
   /**
-   * Reads settings.json, using the schema defaults when the file is missing.
-   *
-   * @returns The settings, holding a newly generated auth token when auth is enforced and no token is configured.
+   * Replaces the in-memory settings, workspaces and skills with the database's.
    *
    * @remarks
-   * A generated token is logged. The file is written when a token was generated or the file was missing.
+   * Every change is queued as this is, so none can be newer than what it read.
    */
-  private async loadSettings(): Promise<SettingsFile> {
-    const file = this.settingsFile;
-    const isOnDisk = existsSync(file);
-    const loaded = isOnDisk
-      ? await parseJsonFile(file, settingsFileSchema.parse.bind(settingsFileSchema))
-      : settingsFileSchema.parse({});
-    const auth = resolveAuth(loaded);
-    const needsGeneratedToken = auth.enabled && auth.token === null;
-    const settings = needsGeneratedToken
-      ? { ...loaded, authToken: randomBytes(AUTH_TOKEN_BYTES).toString('hex') }
-      : loaded;
-    if (needsGeneratedToken) {
-      console.log(`Generated auth token (persisted to ${file}):\n  ${settings.authToken}`);
-    }
-    const needsWrite = needsGeneratedToken || isOnDisk === false;
-    if (needsWrite) {
-      await mkdir(this.configDir, { recursive: true });
-      await writeJsonAtomic(file, settings);
-    }
-    return settings;
-  }
-
-  /**
-   * Loads every skill in the skills dir.
-   *
-   * @returns The catalogue, keyed by canonical name.
-   *
-   * @remarks
-   * An invalid skill is logged and skipped, so one broken file cannot fail the load. Of two skills that
-   * resolve to one name, the first in sorted order is kept.
-   */
-  private async loadSkills(): Promise<Map<string, Skill>> {
-    const skills = new Map<string, Skill>();
-    if (!existsSync(this.skillsDir)) {
-      return skills;
-    }
-    const entries = await readdir(this.skillsDir, { withFileTypes: true });
-    for (const entry of entries.sort(byName)) {
-      const location = this.skillEntryLocation(entry);
-      if (location === undefined) {
-        continue;
-      }
-      const { relPath, format } = location;
-      try {
-        const skill = await this.readSkill(relPath, format);
-        const clash = skills.get(skill.name);
-        if (clash) {
-          // Two on-disk skills resolved to the same name (e.g. a frontmatter `name` colliding
-          // with another folder). Keep the first (sorted) deterministically and skip the rest.
-          console.warn(`Ignoring skill at "${relPath}": name "${skill.name}" already provided by "${clash.path}"`);
-          continue;
-        }
-        skills.set(skill.name, skill);
-      } catch (err) {
-        // A single broken (hand-edited) skill must not take the server down; report and skip it.
-        console.error(`Ignoring invalid skill at "${relPath}": ${errorMessage(err)}`);
-      }
-    }
-    return skills;
-  }
-
-  /**
-   * Reads and validates one skill document.
-   *
-   * @param relPath - The document's path, relative to the skills dir.
-   * @param format - The skill's layout.
-   * @returns The skill, with its supporting files listed when it is a `dir` skill.
-   *
-   * @remarks
-   * The name is the frontmatter `name` when that is a valid slug, else the on-disk basename. It throws
-   * when neither is a slug.
-   */
-  private async readSkill(relPath: string, format: Skill['format']): Promise<Skill> {
-    const fullPath = path.join(this.skillsDir, relPath);
-    const raw = await readFile(fullPath, 'utf8');
-    const { frontmatter, body } = parseMarkdown(raw);
-    const stats = await stat(fullPath);
-    // The on-disk basename: the directory for a `dir` skill, the filename stem for a `file` skill.
-    const basename = skillFolder({ path: relPath, format });
-    // The declared name is the identity and the folder a storage detail (Agent Skills spec); the
-    // on-disk basename is the fallback, so a hand-written flat file without a `name` still loads.
-    const declared = typeof frontmatter.name === 'string' ? frontmatter.name : undefined;
-    const name = declared && slugSchema.safeParse(declared).success ? declared : basename;
-    if (!slugSchema.safeParse(name).success) {
-      throw new Error(`name "${name}" is not a valid slug (set a valid \`name\` in the SKILL.md frontmatter)`);
-    }
-    const files = format === 'dir' ? await this.listSupportingFiles(path.dirname(relPath)) : [];
-    return skillSchema.parse({
-      name,
-      description: typeof frontmatter.description === 'string' ? frontmatter.description : '',
-      body,
-      frontmatter,
-      format,
-      // Only an explicit `global: false` hides a skill from the root aggregate; anything else is global.
-      global: frontmatter.global !== false,
-      readOnly: isReadOnlyFlag(frontmatter.readonly),
-      path: relPath,
-      updatedAt: stats.mtime.toISOString(),
-      files,
-      tags: normalizeTags(frontmatter.tags),
-      // A malformed hand-edited link is ignored rather than failing the load: the skill is just not linked.
-      source: skillSourceSchema.safeParse(frontmatter.source).data,
-    });
-  }
-
-  /**
-   * Lists everything under a skill's folder except its SKILL.md.
-   *
-   * @param folderRel - The skill's folder, relative to the skills dir.
-   * @returns Files and sub-directories with paths relative to that folder, sorted by path; a directory's size is 0.
-   */
-  private async listSupportingFiles(folderRel: string): Promise<SkillFile[]> {
-    const dir = path.join(this.skillsDir, folderRel);
-    const out: SkillFile[] = [];
-    for await (const { entry, full } of walkEntries(dir)) {
-      const rel = toPosix(path.relative(dir, full));
-      if (entry.isDirectory()) {
-        out.push({ path: rel, type: 'dir', size: 0 });
-      } else if (entry.isFile() && rel !== SKILL_FILE) {
-        const stats = await stat(full);
-        out.push({ path: rel, type: 'file', size: stats.size });
-      }
-    }
-    return out.sort((a, b) => a.path.localeCompare(b.path, ORDER_LOCALE));
-  }
-
-  /**
-   * Loads every `*.json` workspace config in the workspaces dir.
-   *
-   * @returns The workspaces, keyed by slug.
-   *
-   * @remarks
-   * An invalid file is logged and skipped. A config whose slug differs from its file name is kept, with a
-   * warning, and its file name is remembered so that saving and deleting it reach that file. When two files
-   * declare one slug the first by file name is kept and the other is skipped with a warning.
-   */
-  private async loadWorkspaces(): Promise<Map<string, WorkspaceConfig>> {
-    const workspaces = new Map<string, WorkspaceConfig>();
-    this.workspaceFileNames = new Map();
-    if (!existsSync(this.workspacesDir)) {
-      return workspaces;
-    }
-    const files = (await readdir(this.workspacesDir)).filter((f) => f.endsWith('.json'));
-    for (const file of files.sort()) {
-      const fullPath = path.join(this.workspacesDir, file);
-      try {
-        const config = await parseJsonFile(fullPath, workspaceConfigSchema.parse.bind(workspaceConfigSchema));
-        if (`${config.slug}.json` !== file) {
-          console.warn(`Workspace config ${fullPath} has slug "${config.slug}" that does not match its filename`);
-        }
-        const earlier = this.workspaceFileNames.get(config.slug);
-        if (earlier !== undefined) {
-          console.warn(`Ignoring workspace config ${fullPath}: ${earlier} already declares the slug "${config.slug}"`);
-          continue;
-        }
-        workspaces.set(config.slug, config);
-        this.workspaceFileNames.set(config.slug, file);
-      } catch (err) {
-        console.error(`Ignoring invalid workspace config ${fullPath}: ${errorMessage(err)}`);
-      }
-    }
-    return workspaces;
+  private async loadRecords(): Promise<void> {
+    const settings = (await records.readSettings(this.db)) ?? settingsFileSchema.parse({});
+    const workspaces = await records.readWorkspaces(this.db);
+    const skills = await skillRecords.readSkills(this.db);
+    this.skills = new Map(skills.map((skill) => [skill.name, skill]));
+    this.settings = settings;
+    this.workspaces = new Map(workspaces.map((workspace) => [workspace.slug, workspace]));
   }
 }

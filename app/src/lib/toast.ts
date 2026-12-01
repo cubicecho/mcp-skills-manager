@@ -1,22 +1,8 @@
+import { HttpStatus } from '@mcp-skills/shared';
 import { useMemo } from 'react';
 import { useToast } from '@/components/ui/toast';
-import { ApiRequestError } from './api';
-
-/**
- * Words a failure for a toast.
- *
- * @param error - What a request threw.
- * @returns The message, followed by the API's detail when there is one; a non-Error is stringified.
- *
- * @remarks
- * A toast is one line, so the detail follows the message rather than sitting under it.
- */
-function apiErrorMessage(error: unknown): string {
-  if (error instanceof ApiRequestError) {
-    return error.detail ? `${error.message}: ${error.detail}` : error.message;
-  }
-  return error instanceof Error ? error.message : String(error);
-}
+import { errorText } from './error-text';
+import { ApiRequestError } from './graphql-client';
 
 /**
  * Gives a component the app's toasts.
@@ -29,7 +15,13 @@ export function useToasts() {
     () => ({
       success: (message: string) => show(message, 'positive'),
       error: (message: string) => show(message),
-      apiError: (error: unknown) => show(apiErrorMessage(error)),
+      apiError: (error: unknown) => {
+        // Signing in again is asked for over the page, which says it all.
+        const isSignedOut = error instanceof ApiRequestError && error.status === HttpStatus.Unauthorized;
+        if (isSignedOut === false) {
+          show(errorText(error));
+        }
+      },
     }),
     [show],
   );

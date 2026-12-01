@@ -1,6 +1,6 @@
 import { execFileSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
-import { mkdir, mkdtemp, readdir, readFile, rm, symlink, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readdir, readFile, rm, stat, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -47,6 +47,14 @@ describe('fetchGitFolder', () => {
     expect(commit).toBe(head);
     expect((await readdir(dest)).sort()).toEqual(['SKILL.md', 'reference']);
     expect(await readFile(path.join(dest, 'reference/notes.md'), 'utf8')).toBe('notes\n');
+  });
+
+  it('keeps which files are executable', async () => {
+    await writeFile(path.join(repoDir, 'skills/demo/run.sh'), 'echo\n', { mode: 0o755 });
+    commitAll('first');
+    await fetchGitFolder({ repo, path: 'skills/demo' }, dest, { allowLocal: true });
+    const isExecutable = async (file: string) => ((await stat(path.join(dest, file))).mode & 0o100) !== 0;
+    expect([await isExecutable('run.sh'), await isExecutable('SKILL.md')]).toEqual([true, false]);
   });
 
   it('copies the repo root without git metadata when no folder is given', async () => {

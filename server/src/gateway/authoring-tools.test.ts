@@ -8,6 +8,7 @@ import type { ConfigStore } from '../config/store.ts';
 import { useTempStore } from '../test/temp-store.ts';
 import { firstText } from '../test/tool-result.ts';
 import { buildAuthoringTools } from './authoring-tools.ts';
+import { versionNote } from './skill-render.ts';
 import { createSkillServer } from './skill-server.ts';
 
 /** Wire a Client to a skill server for the given endpoint (root, or a workspace). */
@@ -61,6 +62,44 @@ function mutatingAttempts(skill: string, passage: string, file: string): Attempt
 }
 
 describe('MCP authoring tools', () => {
+  /** What a tool answers beside a skill's change: its version and id. */
+  const noteOf = (name: string): string => versionNote(temp.store.requireSkill(name));
+
+  it('refuses a change aimed by id at a skill whose name another one has by now, with every tool', async () => {
+    const { store } = temp;
+    await store.createSkill({ name: 'notes', description: '', body: 'first', format: 'dir' });
+    const { id, version } = store.requireSkill('notes');
+    await store.deleteSkill('notes');
+    await store.createSkill({ name: 'notes', description: '', body: 'second passage', format: 'dir' });
+    await store.writeSupportingFile('notes', 'a.md', Buffer.from('notes'));
+    await connect(store).then(async (client) => {
+      const before = store.requireSkill('notes');
+      for (const attempt of mutatingAttempts('notes', 'passage', 'a.md')) {
+        const refused = await client.callTool({ ...attempt, arguments: { ...attempt.arguments, skill_id: id } });
+        expect([attempt.name, refused.isError]).toEqual([attempt.name, true]);
+        expect(firstText(refused)).toContain(`has the id ${id}`);
+      }
+      const stale = { name: 'notes', body: 'third', base_version: version, skill_id: id };
+      expect((await client.callTool({ name: 'update_skill', arguments: stale })).isError).toBe(true);
+      expect(store.requireSkill('notes')).toBe(before);
+    });
+  });
+
+  it('answers the id wherever it answers the version, and takes it back', async () => {
+    const client = await connect(temp.store);
+    const created = await client.callTool({ name: 'create_skill', arguments: { name: 'notes', body: 'one' } });
+    const { id } = temp.store.requireSkill('notes');
+    expect(firstText(created)).toContain(`version 1; id ${id}`);
+    expect(firstText(await client.callTool({ name: 'list_skills' }))).toContain(`version 1; id ${id}`);
+    const update = { name: 'notes', body: 'two', base_version: 1, skill_id: id };
+    const updated = await client.callTool({ name: 'update_skill', arguments: update });
+    expect(firstText(updated)).toContain(`version 2; id ${id}`);
+    const file = { skill: 'notes', path: 'a.md', content: 'a', base_version: 2, skill_id: id };
+    expect(firstText(await client.callTool({ name: 'write_skill_file', arguments: file }))).toContain(
+      `version 3; id ${id}`,
+    );
+  });
+
   /** What the fake repo holds: tests change it to stand in for a new upstream commit. */
   const upstream = { body: 'upstream', commit: 'c1' };
   // The store seeds getting-started and the examples workspace.
@@ -217,7 +256,7 @@ describe('MCP authoring tools', () => {
   });
 
   it("serves a workspace only its own skills: another workspace's skill is not listed, loadable or readable", async () => {
-    await temp.store.saveWorkspace({ name: 'Other', slug: 'other', enabled: true, skills: [] });
+    await temp.store.createWorkspace({ name: 'Other', slug: 'other', enabled: true, skills: [] });
     const other = await connect(temp.store, 'other');
     await other.callTool({ name: 'create_skill', arguments: { name: 'theirs', body: 'private' } });
 
@@ -229,7 +268,7 @@ describe('MCP authoring tools', () => {
   });
 
   it('refuses, from a workspace endpoint, every authoring tool aimed at a skill the workspace does not serve', async () => {
-    await temp.store.saveWorkspace({ name: 'Other', slug: 'other', enabled: true, skills: [] });
+    await temp.store.createWorkspace({ name: 'Other', slug: 'other', enabled: true, skills: [] });
     const other = await connect(temp.store, 'other');
     await other.callTool({ name: 'create_skill', arguments: { name: 'theirs', body: 'private passage' } });
     await other.callTool({
@@ -269,7 +308,7 @@ describe('MCP authoring tools', () => {
       name: 'write_skill_file',
       arguments: { skill: 'locked', path: 'reference/notes.md', content: 'notes' },
     });
-    // A human marks it read-only (the REST/UI path).
+    // A human marks it read-only (the web UI's path).
     await temp.store.updateSkill('locked', { readOnly: true });
 
     const attempts = mutatingAttempts('locked', 'original', 'reference/notes.md');
@@ -459,7 +498,7 @@ describe('MCP authoring tools', () => {
       }),
     );
 
-    expect(text).toBe('Edited skill "backups" (replaced 2).');
+    expect(text).toBe(`Edited skill "backups" (replaced 2; ${noteOf('backups')}).`);
     const skill = temp.store.getSkill('backups');
     expect(skill?.body.trim()).toBe('# Restores\n\nRun pg_restore once.');
     expect(skill).toMatchObject({ description: 'Backups', tags: ['ops'] });
@@ -497,7 +536,7 @@ describe('MCP authoring tools', () => {
         arguments: { name: 'backups', path: 'notes.md', edits: [{ old_text: 'One\nTwo', new_text: '1\n2' }] },
       }),
     );
-    expect(text).toBe('Edited "notes.md" in skill "backups" (replaced 1).');
+    expect(text).toBe(`Edited "notes.md" in skill "backups" (replaced 1; ${noteOf('backups')}).`);
     expect((await temp.store.readSupportingFile('backups', 'notes.md')).content).toBe('1\r\n2\r\n');
 
     const binary = await client.callTool({
