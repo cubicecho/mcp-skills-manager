@@ -34,9 +34,7 @@ const saveButton = () => screen.getByRole('button', { name: /Save/ });
 const pressSaveChord = () => fireEvent.keyDown(document.body, { key: 's', ctrlKey: true });
 
 function renderEditor(handle?: Ref<EditorHandle>) {
-  return render(
-    <SupportingFileEditor skillName="pdf-forms" path={PATH} ref={handle} onClose={() => {}} onGone={onGone} />,
-  );
+  return render(<SupportingFileEditor skillId="id-1" path={PATH} ref={handle} onClose={() => {}} onGone={onGone} />);
 }
 
 describe('SupportingFileEditor', () => {
@@ -75,7 +73,7 @@ describe('SupportingFileEditor', () => {
     await userEvent.type(editor(), '!');
     await userEvent.click(saveButton());
 
-    expect(mutate.mock.calls[0]?.[0]).toEqual({ path: PATH, content: '# Notes!', encoding: 'utf8', baseVersion: 1 });
+    expect(mutate.mock.calls[0]?.[0]).toEqual({ path: PATH, content: '# Notes!', baseVersion: 1 });
     expect(toasts.success).toHaveBeenCalledWith(`Saved ${PATH}`);
     expect(handle.current?.hasUnsavedChanges()).toBe(false);
     expect(saveButton()).toBeDisabled();
@@ -91,7 +89,7 @@ describe('SupportingFileEditor', () => {
 
     // The refetch a save sets off lands, carrying the text as saved.
     fileQuery = { data: { content: '# Notes!', binary: false, size: 8, version: 2 }, isPending: false, error: null };
-    view.rerender(<SupportingFileEditor skillName="pdf-forms" path={PATH} onClose={() => {}} onGone={onGone} />);
+    view.rerender(<SupportingFileEditor skillId="id-1" path={PATH} onClose={() => {}} onGone={onGone} />);
 
     expect(editor()).toHaveValue('# Notes!?');
     expect(saveButton()).toBeEnabled();
@@ -105,7 +103,7 @@ describe('SupportingFileEditor', () => {
       isPending: false,
       error: null,
     };
-    view.rerender(<SupportingFileEditor skillName="pdf-forms" path={PATH} onClose={() => {}} onGone={onGone} />);
+    view.rerender(<SupportingFileEditor skillId="id-1" path={PATH} onClose={() => {}} onGone={onGone} />);
 
     expect(editor()).toHaveValue('# Rewritten');
     expect(saveButton()).toBeDisabled();
@@ -148,7 +146,7 @@ describe('SupportingFileEditor', () => {
       isPending: false,
       error: null,
     };
-    view.rerender(<SupportingFileEditor skillName="pdf-forms" path={PATH} onClose={() => {}} onGone={onGone} />);
+    view.rerender(<SupportingFileEditor skillId="id-1" path={PATH} onClose={() => {}} onGone={onGone} />);
     expect(editor()).toHaveValue('# Notes!');
     await userEvent.click(saveButton());
     expect(mutate.mock.calls[0]?.[0]).toMatchObject({ content: '# Notes!', baseVersion: 1 });

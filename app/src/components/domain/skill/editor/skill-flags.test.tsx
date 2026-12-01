@@ -32,7 +32,7 @@ describe('SkillFlags', () => {
 
     await userEvent.click(screen.getByRole('switch', { name: 'Serve on root /mcp' }));
 
-    expect(mutate.mock.calls[0]?.[0]).toEqual({ global: false });
+    expect(mutate.mock.calls[0]?.[0]).toEqual({ global: false, baseVersion: 1 });
     expect(toasts.success).toHaveBeenCalledWith('Now workspace-scoped — hidden from root /mcp');
   });
 
@@ -41,7 +41,7 @@ describe('SkillFlags', () => {
 
     await userEvent.click(screen.getByRole('switch', { name: 'Read-only for agents' }));
 
-    expect(mutate.mock.calls[0]?.[0]).toEqual({ readOnly: true });
+    expect(mutate.mock.calls[0]?.[0]).toEqual({ readOnly: true, baseVersion: 1 });
     expect(toasts.success).toHaveBeenCalledWith('Now read-only — agents can no longer modify it');
   });
 });

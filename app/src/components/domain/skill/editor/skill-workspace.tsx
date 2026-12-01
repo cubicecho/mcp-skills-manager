@@ -1,4 +1,3 @@
-import type { SkillDetail } from '@mcp-skills/shared';
 import { useBlocker } from '@tanstack/react-router';
 import { type RefObject, useCallback, useEffect, useRef, useState } from 'react';
 import type { EditorHandle } from '@/components/domain/skill/editor/editor-frame';
@@ -15,6 +14,7 @@ import { SupportingFileEditor } from '@/components/domain/skill/editor/supportin
 import { HeaderContentFooter } from '@/components/header-content-footer';
 import { SidebarLayout } from '@/components/split-layout';
 import { UnsavedChangesDialog, useUnsavedChangesGuard } from '@/components/unsaved-changes-guard';
+import type { SkillDetail } from '@/lib/api';
 
 /**
  * Asks the open editor whether it has unsaved edits.
@@ -39,7 +39,6 @@ export function SkillWorkspace({
   startEditing,
   onSelect,
   onEditStarted,
-  onRenamed,
 }: {
   /** The skill on screen. */
   skill: SkillDetail;
@@ -51,8 +50,6 @@ export function SkillWorkspace({
   onSelect: (path: string | undefined, options?: { edit?: boolean }) => void;
   /** Called once `startEditing` has been acted on, so the caller can drop it. */
   onEditStarted: () => void;
-  /** Called with the skill's new name once a rename has been saved. */
-  onRenamed: (name: string) => void;
 }) {
   // The path on screen, as of the last render.
   const openPath = useRef<string>(undefined);
@@ -97,7 +94,6 @@ export function SkillWorkspace({
           onMove={(from, to) => {
             lastMove.current = { from, to };
           }}
-          onRenamed={onRenamed}
         />
       }
       contentSlot={
@@ -184,7 +180,7 @@ function FilePane({
             path === SKILL_MD_KEY ? (
               <SkillBodyEditor ref={editor} skill={skill} onClose={close} />
             ) : (
-              <SupportingFileEditor ref={editor} skillName={skill.name} path={path} onClose={close} onGone={onGone} />
+              <SupportingFileEditor ref={editor} skillId={skill.id} path={path} onClose={close} onGone={onGone} />
             )
           }
         />

@@ -1,4 +1,4 @@
-// Every limit the schemas enforce, as plain data. Nothing here computes or imports.
+// Every limit the schemas enforce and every page size a client asks for, as plain data. Nothing here computes or imports.
 
 /** How long the strings the schemas accept may be, in characters. */
 export interface LengthLimits {
@@ -21,6 +21,21 @@ export const LENGTH_LIMITS: Readonly<LengthLimits> = Object.freeze({
   repoUrl: 2048,
   gitRef: 255,
   sourcePath: 1024,
+});
+
+/** How many rows of each list the web app asks for at a time. The server prices a page by its rows' fields. */
+export interface PageSettings {
+  skills: number;
+  versions: number;
+  workspaces: number;
+  memberships: number;
+}
+
+export const PAGE_DEFAULTS: Readonly<PageSettings> = Object.freeze({
+  skills: 100,
+  versions: 100,
+  workspaces: 100,
+  memberships: 500,
 });
 
 /** Most files one skill may hold when it is uploaded or fetched from a git source. */

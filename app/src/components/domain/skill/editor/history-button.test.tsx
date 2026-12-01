@@ -51,7 +51,7 @@ describe('HistoryButton', () => {
     expect(screen.getByRole('region', { name: /^Files of version 2/ })).toHaveTextContent('Added: gone.md');
 
     await userEvent.click(restore());
-    expect(mutate.mock.calls[0]?.[0]).toBe(2);
+    expect(mutate.mock.calls[0]?.[0]).toMatchObject({ skill: { version: 3 }, version: 2 });
     expect(toasts.success).toHaveBeenCalledWith('Restored version 2');
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   });

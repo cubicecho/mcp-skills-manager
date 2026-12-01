@@ -1,334 +1,578 @@
-import type {
-  ApiError,
-  ApiErrorCode,
-  CreateSkillFolderRequest,
-  CreateSkillRequest,
-  CreateWorkspaceRequest,
-  GitSource,
-  ImportGitSkillRequest,
-  ImportSkillRequest,
-  MoveSkillPathRequest,
-  ServerStatus,
-  SettingsView,
-  SkillDetail,
-  SkillFileRead,
-  SkillSummary,
-  SkillVersionDetail,
-  SkillVersionSummary,
-  SyncSkillResponse,
-  UpdateSettingsRequest,
-  UpdateSkillRequest,
-  UpdateWorkspaceRequest,
-  WorkspaceStatus,
-  WriteSkillFileRequest,
+// The UI's one client. Everything with a GraphQL field goes through /graphql with a generated document; uploads and the
+// .zip export, which have none, use their HTTP routes.
+import {
+  type ApiErrorCode,
+  fileEncodingSchema,
+  type GitSource,
+  HttpStatus,
+  type ImportSkillRequest,
+  normalizeTags,
+  PAGE_DEFAULTS,
+  SkillChange,
+  type SkillFileContent,
+  skillFormatSchema,
+  skillSchema,
+  skillToolModeSchema,
 } from '@mcp-skills/shared';
-import { HttpStatus } from '@mcp-skills/shared';
-import { getToken, requireAuth } from './auth';
+import { z } from 'zod';
+import {
+  CreateSkillDocument,
+  CreateSkillFolderDocument,
+  type CreateSkillInput,
+  CreateWorkspaceDocument,
+  type CreateWorkspaceInput,
+  DeleteSkillDocument,
+  DeleteSkillPathDocument,
+  DeleteWorkspaceDocument,
+  ImportGitSkillDocument,
+  LinkSkillSourceDocument,
+  MoveSkillPathDocument,
+  ReloadDocument,
+  RestoreSkillVersionDocument,
+  ServerStatusDocument,
+  type SettingFieldsFragment,
+  SettingsDocument,
+  SkillByIdDocument,
+  SkillByNameDocument,
+  type SkillDetailFieldsFragment,
+  SkillFileContentDocument,
+  type SkillSummaryFieldsFragment,
+  SkillsDocument,
+  SkillVersionDocument,
+  SkillVersionsDocument,
+  SyncSkillDocument,
+  UnlinkSkillSourceDocument,
+  UpdateSettingsDocument,
+  type UpdateSettingsInput,
+  UpdateSkillDocument,
+  type UpdateSkillInput,
+  UpdateWorkspaceDocument,
+  type UpdateWorkspaceInput,
+  WorkspaceSkillsDocument,
+  WorkspacesDocument,
+  WriteSkillFileDocument,
+  type WriteSkillFileInput,
+} from '@/__generated__/graphql';
+import { ApiRequestError, authorizedFetch, execute, toRequestError } from './graphql-client';
 
-/** Non-2xx responses throw this; carries the HTTP status and the server's { error, detail? } envelope. */
-export class ApiRequestError extends Error {
-  /** HTTP status of the response. */
-  readonly status: number;
-  /** The envelope's `detail`, when the server sent one. */
-  readonly detail?: string;
-  /** The envelope's `code`, when the server sent one: a failure the UI does something about. */
-  readonly code?: ApiErrorCode;
+export { ApiRequestError } from './graphql-client';
 
-  /**
-   * Builds the error for one failed response.
-   *
-   * @param status - HTTP status of the response.
-   * @param message - The envelope's `error`, or the status text.
-   * @param [detail] - The envelope's `detail`.
-   * @param [code] - The envelope's `code`.
-   */
-  constructor(status: number, message: string, detail?: string, code?: ApiErrorCode) {
-    super(message);
-    this.name = 'ApiRequestError';
-    this.status = status;
-    this.detail = detail;
-    this.code = code;
-  }
-}
-
-/** Fetch options `authorizedFetch` accepts; headers are a plain record so they can be merged. */
-interface AuthorizedInit {
-  method?: string;
-  headers?: Record<string, string>;
-  body?: string;
-}
-
-/** Method and JSON body of one API call. */
-interface RequestOptions {
-  method?: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
-  body?: unknown;
+/** One page's place in a list. */
+interface PageArgs {
+  limit: number;
+  after: string | null;
 }
 
 /**
- * Builds the REST path of one skill.
+ * Reads a whole list, page by page. The server cuts every list at a page's length.
  *
- * @param name - Skill slug; URL-encoded here.
- * @returns The path, e.g. `/api/skills/my-skill`, to append sub-resources to.
+ * @typeParam Row - A row, which carries its cursor.
+ * @param limit - A page's length.
+ * @param readPage - Reads one page.
+ * @returns Every row.
  */
-function skillUrl(name: string): string {
+async function readAll<Row extends { cursor: string | null }>(
+  limit: number,
+  readPage: (page: PageArgs) => Promise<Row[]>,
+): Promise<Row[]> {
+  const rows: Row[] = [];
+  let after: string | null = null;
+  do {
+    const page: Row[] = await readPage({ limit, after });
+    rows.push(...page);
+    const isLast = page.length < limit;
+    after = isLast ? null : (page.at(-1)?.cursor ?? null);
+  } while (after !== null);
+  return rows;
+}
+
+/**
+ * Shapes a file or folder as the file tree takes it.
+ *
+ * @param entry - As the server lists it.
+ * @returns The entry.
+ */
+function toFile({ path, isFolder, size }: SkillSummaryFieldsFragment['files'][number]) {
+  return { path, type: isFolder ? ('dir' as const) : ('file' as const), size };
+}
+
+/**
+ * Shapes a git link as the forms and panels take it, where what it lacks is absent.
+ *
+ * @param source - As the server has it; null for a skill with none.
+ * @returns The link, or undefined.
+ */
+function toSource(source: SkillSummaryFieldsFragment['source']) {
+  if (source === null) {
+    return undefined;
+  }
+  const { repo, ref, path, commit, syncedAt } = source;
+  return {
+    repo,
+    ref: ref ?? undefined,
+    path: path ?? undefined,
+    commit: commit ?? undefined,
+    syncedAt: syncedAt ?? undefined,
+  };
+}
+
+/**
+ * Shapes a skill as the UI shows it, checking what the schema leaves open.
+ *
+ * @param row - The skill, as the server has it.
+ * @returns The skill, without its body.
+ */
+function toSummary(row: SkillSummaryFieldsFragment) {
+  const { id, name, description, global, readOnly, path, updatedAt, version } = row;
+  return {
+    id,
+    name,
+    description,
+    global,
+    readOnly,
+    path,
+    updatedAt,
+    version,
+    format: skillFormatSchema.parse(row.format),
+    tags: normalizeTags(row.tags),
+    files: row.files.map(toFile),
+    source: toSource(row.source),
+    usage: row.usage ?? { count: 0, lastUsedAt: null },
+  };
+}
+
+/**
+ * Shapes a skill with its body.
+ *
+ * @param row - The skill, as the server has it.
+ * @returns The skill.
+ */
+function toDetail(row: SkillDetailFieldsFragment) {
+  return { ...toSummary(row), body: row.body };
+}
+
+/** A skill without its body. */
+export type SkillSummary = ReturnType<typeof toSummary>;
+/** A skill with its Markdown body. */
+export type SkillDetail = ReturnType<typeof toDetail>;
+/** A supporting file or folder of a skill. */
+export type SkillFile = SkillSummary['files'][number];
+/** Where a linked skill comes from. */
+export type SkillSource = NonNullable<SkillSummary['source']>;
+/** Which skill a change is made to, and the version it is based on. */
+export type SkillBase = Pick<SkillSummary, 'id' | 'version'>;
+
+/**
+ * Finds a skill, failing as a missing one does.
+ *
+ * @param row - What a query found.
+ * @param message - What to say when it found nothing.
+ * @returns The skill.
+ */
+function found(row: SkillDetailFieldsFragment | null, message: string): SkillDetail {
+  if (row === null) {
+    throw new ApiRequestError(HttpStatus.NotFound, message);
+  }
+  return toDetail(row);
+}
+
+/**
+ * Reads how the server stands.
+ *
+ * @returns Version, uptime, counts and auth state.
+ */
+export async function getStatus() {
+  return (await execute(ServerStatusDocument, {})).serverStatus;
+}
+
+/**
+ * Shapes the settings the UI shows.
+ *
+ * @param row - The settings, as the server has them.
+ * @returns The settings.
+ */
+function toSettings({ skillToolMode, ...settings }: SettingFieldsFragment) {
+  return { ...settings, skillToolMode: skillToolModeSchema.parse(skillToolMode) };
+}
+
+/**
+ * Reads the settings. The bearer token is not among them.
+ *
+ * @returns The settings.
+ */
+export async function getSettings() {
+  const { setting } = await execute(SettingsDocument, {});
+  if (setting === null) {
+    throw new ApiRequestError(HttpStatus.NotFound, 'The server has no settings yet');
+  }
+  return toSettings(setting);
+}
+
+/**
+ * Changes settings.
+ *
+ * @param input - The ones to change.
+ * @returns The settings now.
+ */
+export async function updateSettings(input: UpdateSettingsInput) {
+  return toSettings((await execute(UpdateSettingsDocument, { input })).updateSettings);
+}
+
+/**
+ * Lists every skill, however many there are.
+ *
+ * @returns The skills by name, without bodies.
+ */
+export async function listSkills(): Promise<SkillSummary[]> {
+  const rows = await readAll(PAGE_DEFAULTS.skills, async (page) => (await execute(SkillsDocument, page)).skills);
+  return rows.map(toSummary).sort((a, b) => a.name.localeCompare(b.name));
+}
+
+/**
+ * Reads the skill a page is opened for.
+ *
+ * @param name - Skill slug.
+ * @returns The skill. Throws 404 when none has the name.
+ */
+export async function getSkillNamed(name: string): Promise<SkillDetail> {
+  return found((await execute(SkillByNameDocument, { name })).skill, `Unknown skill "${name}"`);
+}
+
+/**
+ * Reads a skill that is open, whatever it is called by now.
+ *
+ * @param id - Its id.
+ * @returns The skill. Throws 404 once it is deleted.
+ */
+export async function getSkill(id: string): Promise<SkillDetail> {
+  return found((await execute(SkillByIdDocument, { id })).skill, 'That skill has been deleted');
+}
+
+/**
+ * Creates a skill.
+ *
+ * @param input - The skill.
+ * @returns It.
+ */
+export async function createSkill(input: CreateSkillInput): Promise<SkillDetail> {
+  return toDetail((await execute(CreateSkillDocument, { input })).createSkill);
+}
+
+/**
+ * Creates a skill linked to a folder in a git repo.
+ *
+ * @param request - Repo, ref and folder to fetch, and the name when one was chosen.
+ * @returns The skill.
+ */
+export async function importGitSkill({ name, ...source }: GitSource & { name?: string }): Promise<SkillDetail> {
+  return toDetail((await execute(ImportGitSkillDocument, { source, name })).importGitSkill);
+}
+
+/**
+ * Changes a skill's name, content fields or settings.
+ *
+ * @param skill - The skill, and the version the change is based on.
+ * @param changes - The fields to change.
+ * @returns The skill. Throws 409 (`stale_edit`) when a content field it changes has changed since that version.
+ */
+export async function updateSkill(
+  { id, version }: SkillBase,
+  changes: Omit<UpdateSkillInput, 'baseVersion'>,
+): Promise<SkillDetail> {
+  const input = { ...changes, baseVersion: version };
+  return toDetail((await execute(UpdateSkillDocument, { id, input })).updateSkill);
+}
+
+/**
+ * Deletes a skill.
+ *
+ * @param skill - The skill, and the version it was seen at.
+ * @returns Its id.
+ */
+export async function deleteSkill({ id, version }: SkillBase): Promise<string> {
+  return (await execute(DeleteSkillDocument, { id, baseVersion: version })).deleteSkill;
+}
+
+/**
+ * Links a skill to a git source and replaces its content from it.
+ *
+ * @param skill - The skill, and the version that is replaced.
+ * @param source - Repo, ref and folder to fetch.
+ * @returns The skill as synced.
+ */
+export async function linkSkillSource({ id, version }: SkillBase, source: GitSource): Promise<SkillDetail> {
+  const { linkSkillSource: row } = await execute(LinkSkillSourceDocument, { id, source, baseVersion: version });
+  return toDetail(row);
+}
+
+/**
+ * Drops a skill's git link, keeping the content.
+ *
+ * @param id - The skill.
+ * @returns The skill, editable again.
+ */
+export async function unlinkSkillSource(id: string): Promise<SkillDetail> {
+  return toDetail((await execute(UnlinkSkillSourceDocument, { id })).unlinkSkillSource);
+}
+
+/**
+ * Fetches a linked skill from its git source again.
+ *
+ * @param id - The skill.
+ * @returns The skill as synced, and whether the source had moved on.
+ */
+export async function syncSkill(id: string): Promise<{ skill: SkillDetail; changed: boolean }> {
+  const { skill, changed } = (await execute(SyncSkillDocument, { id })).syncSkill;
+  return { skill: toDetail(skill), changed };
+}
+
+/**
+ * Writes a supporting text file.
+ *
+ * @param id - The skill.
+ * @param input - Path, text, and the version the write is based on.
+ * @returns The skill with its updated file list.
+ */
+export async function writeSkillFile(id: string, input: WriteSkillFileInput): Promise<SkillDetail> {
+  return toDetail((await execute(WriteSkillFileDocument, { id, input })).writeSkillFile);
+}
+
+/**
+ * Reads a supporting file.
+ *
+ * @param id - The skill.
+ * @param path - File path relative to the skill root.
+ * @returns The content, base64 when binary, and the version it was read at.
+ */
+export async function readSkillFile(id: string, path: string) {
+  const { skillFileContent } = await execute(SkillFileContentDocument, { id, path });
+  return { ...skillFileContent, encoding: fileEncodingSchema.parse(skillFileContent.encoding) };
+}
+
+/** A supporting file with its content. */
+export type SkillFileRead = Awaited<ReturnType<typeof readSkillFile>>;
+
+/** A path inside a skill, and the version a change to it is based on. */
+interface PathChange {
+  path: string;
+  baseVersion: number;
+}
+
+/**
+ * Creates an empty folder in a skill.
+ *
+ * @param id - The skill.
+ * @param change - The folder's path, and the version it is based on.
+ * @returns The skill with its updated file list.
+ */
+export async function createSkillFolder(id: string, change: PathChange): Promise<SkillDetail> {
+  return toDetail((await execute(CreateSkillFolderDocument, { id, ...change })).createSkillFolder);
+}
+
+/**
+ * Renames or moves a file or folder of a skill.
+ *
+ * @param id - The skill.
+ * @param change - The old and new paths, and the version it is based on.
+ * @returns The skill with its updated file list.
+ */
+export async function moveSkillPath(
+  id: string,
+  change: { from: string; to: string; baseVersion: number },
+): Promise<SkillDetail> {
+  return toDetail((await execute(MoveSkillPathDocument, { id, ...change })).moveSkillPath);
+}
+
+/**
+ * Deletes a file or folder of a skill.
+ *
+ * @param id - The skill.
+ * @param change - The path, and the version it is deleted from.
+ * @returns The skill with its updated file list.
+ */
+export async function deleteSkillPath(id: string, change: PathChange): Promise<SkillDetail> {
+  return toDetail((await execute(DeleteSkillPathDocument, { id, ...change })).deleteSkillPath);
+}
+
+const skillChangeSchema = z.enum(SkillChange);
+
+/**
+ * Lists the versions before a skill's current one.
+ *
+ * @param id - The skill.
+ * @returns The versions, newest first.
+ */
+export async function listSkillVersions(id: string) {
+  const rows = await readAll(
+    PAGE_DEFAULTS.versions,
+    async (page) => (await execute(SkillVersionsDocument, { id, ...page })).skillVersions,
+  );
+  return rows.map(({ version, change, savedAt }) => ({ version, change: skillChangeSchema.parse(change), savedAt }));
+}
+
+/**
+ * Reads an earlier version of a skill.
+ *
+ * @param id - The skill.
+ * @param version - The version.
+ * @returns What it held. Throws 404 when it is no longer kept.
+ */
+export async function getSkillVersion(id: string, version: number) {
+  const { skillVersion } = await execute(SkillVersionDocument, { id, version });
+  if (skillVersion === null) {
+    throw new ApiRequestError(HttpStatus.NotFound, `Version ${version} is no longer kept`);
+  }
+  return { ...skillVersion, tags: normalizeTags(skillVersion.tags), files: skillVersion.files.map(toFile) };
+}
+
+/**
+ * Puts an earlier version's content back, as a new version.
+ *
+ * @param skill - The skill, and the version that is replaced.
+ * @param restored - The version to put back.
+ * @returns The skill as it now is.
+ */
+export async function restoreSkillVersion({ id, version }: SkillBase, restored: number): Promise<SkillDetail> {
+  const variables = { id, version: restored, baseVersion: version };
+  return toDetail((await execute(RestoreSkillVersionDocument, variables)).restoreSkillVersion);
+}
+
+/**
+ * Lists every workspace with its members.
+ *
+ * @returns The workspaces by name.
+ */
+export async function listWorkspaces() {
+  const [rows, members] = await Promise.all([
+    readAll(PAGE_DEFAULTS.workspaces, async (page) => (await execute(WorkspacesDocument, page)).workspaces),
+    readAll(PAGE_DEFAULTS.memberships, async (page) => (await execute(WorkspaceSkillsDocument, page)).workspaceSkills),
+  ]);
+  return rows
+    .map(({ id, name, slug, enabled, description, skillToolMode, path }) => ({
+      id,
+      name,
+      slug,
+      enabled,
+      path,
+      description: description ?? undefined,
+      skillToolMode: skillToolMode === null ? undefined : skillToolModeSchema.parse(skillToolMode),
+      skills: members
+        .filter(({ workspaceId }) => workspaceId === id)
+        .sort((a, b) => a.position - b.position)
+        .flatMap(({ skill }) => skill?.name ?? []),
+    }))
+    .sort((a, b) => a.name.localeCompare(b.name));
+}
+
+/** A workspace with the names of its skills, in order. */
+export type Workspace = Awaited<ReturnType<typeof listWorkspaces>>[number];
+
+/**
+ * Creates a workspace.
+ *
+ * @param input - The workspace.
+ * @returns Its id.
+ */
+export async function createWorkspace(input: CreateWorkspaceInput): Promise<string> {
+  return (await execute(CreateWorkspaceDocument, { input })).createWorkspace.id;
+}
+
+/**
+ * Changes a workspace.
+ *
+ * @param id - The workspace.
+ * @param input - The fields to change. A `skillToolMode` of null clears the override.
+ * @returns Its id.
+ */
+export async function updateWorkspace(id: string, input: UpdateWorkspaceInput): Promise<string> {
+  return (await execute(UpdateWorkspaceDocument, { id, input })).updateWorkspace.id;
+}
+
+/**
+ * Deletes a workspace.
+ *
+ * @param id - The workspace.
+ * @returns Its id.
+ */
+export async function deleteWorkspace(id: string): Promise<string> {
+  return (await execute(DeleteWorkspaceDocument, { id })).deleteWorkspace;
+}
+
+/**
+ * Has the server read its database again.
+ *
+ * @returns How it stands then.
+ */
+export async function reloadConfig() {
+  return (await execute(ReloadDocument, {})).reload;
+}
+
+/** What an upload's answer is read for. */
+const uploadedSkillSchema = skillSchema.pick({ id: true, name: true, version: true });
+/** A skill an upload made or changed. */
+export type UploadedSkill = z.infer<typeof uploadedSkillSchema>;
+
+/**
+ * Sends files to an HTTP route.
+ *
+ * @param method - The route's method.
+ * @param path - The route.
+ * @param body - The files.
+ * @returns The skill they went to.
+ */
+async function upload(method: 'POST' | 'PUT', path: string, body: unknown): Promise<UploadedSkill> {
+  const response = await authorizedFetch(path, { method, body });
+  const isRefused = response.ok === false;
+  if (isRefused) {
+    throw await toRequestError(response);
+  }
+  return uploadedSkillSchema.parse(await response.json());
+}
+
+/**
+ * Builds the HTTP route of one skill.
+ *
+ * @param name - Skill slug.
+ * @returns The path, to append sub-resources to.
+ */
+function skillRoute(name: string): string {
   return `/api/skills/${encodeURIComponent(name)}`;
 }
 
 /**
- * Fetches with the stored bearer token attached, raising the needs-auth flag on a 401.
+ * Creates a skill from an upload, or replaces one.
  *
- * @param path - Request path.
- * @param [init] - Fetch options; its headers are merged over the Authorization header.
- * @returns The response, whatever its status.
+ * @param body - The files, normalized by skill-upload.
+ * @returns The skill.
  */
-async function authorizedFetch(path: string, init: AuthorizedInit = {}): Promise<Response> {
-  const headers: Record<string, string> = {};
-  const token = getToken();
-  if (token) {
-    headers.Authorization = `Bearer ${token}`;
+export function importSkill(body: ImportSkillRequest): Promise<UploadedSkill> {
+  return upload('POST', '/api/skills/import', body);
+}
+
+/**
+ * Uploads one supporting file.
+ *
+ * @param skill - The skill, and the version the upload is based on.
+ * @param file - The file.
+ * @returns The skill. Throws 409 (`stale_edit`) when that file has changed since that version.
+ */
+export function uploadSkillFile({ id, name, version }: UploadedSkill, file: SkillFileContent): Promise<UploadedSkill> {
+  return upload('PUT', `${skillRoute(name)}/files?skillId=${id}`, { ...file, baseVersion: version });
+}
+
+/**
+ * Fetches a skill's .zip export.
+ *
+ * @param name - Skill slug.
+ * @returns The archive, for the caller to offer as a download.
+ */
+export async function exportSkill(name: string): Promise<Blob> {
+  const response = await authorizedFetch(`${skillRoute(name)}/export`);
+  const isRefused = response.ok === false;
+  if (isRefused) {
+    throw await toRequestError(response);
   }
-  const response = await fetch(path, { ...init, headers: { ...headers, ...init.headers } });
-  if (response.status === HttpStatus.Unauthorized) {
-    requireAuth();
-  }
-  return response;
-}
-
-/**
- * Makes one JSON API call.
- *
- * @typeParam T - The shape of the response body; not checked at run time.
- * @param path - Request path.
- * @param [options] - Method and JSON body.
- * @returns The parsed body, or undefined when it is empty. Throws `ApiRequestError` on a non-2xx response.
- */
-async function request<T>(path: string, options: RequestOptions = {}): Promise<T> {
-  const hasBody = options.body !== undefined;
-  const response = await authorizedFetch(path, {
-    method: options.method ?? 'GET',
-    headers: hasBody ? { 'Content-Type': 'application/json' } : {},
-    body: hasBody ? JSON.stringify(options.body) : undefined,
-  });
-
-  if (!response.ok) {
-    let message = response.statusText || `Request failed (${response.status})`;
-    let detail: string | undefined;
-    let code: ApiErrorCode | undefined;
-    try {
-      const payload = (await response.json()) as Partial<ApiError>;
-      if (typeof payload.error === 'string' && payload.error.length > 0) {
-        message = payload.error;
-      }
-      if (typeof payload.detail === 'string') {
-        detail = payload.detail;
-      }
-      code = payload.code;
-    } catch {
-      // non-JSON error body — keep the status text
-    }
-    throw new ApiRequestError(response.status, message, detail, code);
-  }
-
-  const text = await response.text();
-  return (text.length > 0 ? JSON.parse(text) : undefined) as T;
-}
-
-/**
- * GET /api/status.
- *
- * @returns Version, uptime, counts and auth state.
- */
-export function getStatus(): Promise<ServerStatus> {
-  return request('/api/status');
-}
-
-/**
- * GET /api/settings.
- *
- * @returns The settings without the auth token.
- */
-export function getSettings(): Promise<SettingsView> {
-  return request('/api/settings');
-}
-
-/**
- * PATCH /api/settings.
- *
- * @param body - Settings to change.
- * @returns The updated settings.
- */
-export function updateSettings(body: UpdateSettingsRequest): Promise<SettingsView> {
-  return request('/api/settings', { method: 'PATCH', body });
-}
-
-/**
- * GET /api/skills.
- *
- * @returns Every skill, without bodies.
- */
-export function listSkills(): Promise<SkillSummary[]> {
-  return request('/api/skills');
-}
-
-/**
- * GET /api/skills/:name.
- *
- * @param name - Skill slug.
- * @returns The skill with its body.
- */
-export function getSkill(name: string): Promise<SkillDetail> {
-  return request(skillUrl(name));
-}
-
-/**
- * POST /api/skills.
- *
- * @param body - Skill to create.
- * @returns The created skill.
- */
-export function createSkill(body: CreateSkillRequest): Promise<SkillDetail> {
-  return request('/api/skills', { method: 'POST', body });
-}
-
-/**
- * POST /api/skills/import.
- *
- * @param body - Uploaded files, normalized by skill-upload.
- * @returns The created skill.
- */
-export function importSkill(body: ImportSkillRequest): Promise<SkillDetail> {
-  return request('/api/skills/import', { method: 'POST', body });
-}
-
-/**
- * POST /api/skills/import-git.
- *
- * @param body - Repo, ref and folder to fetch, plus an optional local skill id.
- * @returns The created skill, linked to its source.
- */
-export function importGitSkill(body: ImportGitSkillRequest): Promise<SkillDetail> {
-  return request('/api/skills/import-git', { method: 'POST', body });
-}
-
-/**
- * PUT /api/skills/:name/source: links a skill to a git source and replaces its content from it.
- *
- * @param name - Skill slug.
- * @param body - Repo, ref and folder to fetch.
- * @returns The skill as synced.
- */
-export function linkSkillSource(name: string, body: GitSource): Promise<SkillDetail> {
-  return request(`${skillUrl(name)}/source`, { method: 'PUT', body });
-}
-
-/**
- * DELETE /api/skills/:name/source: drops the link, keeping the content.
- *
- * @param name - Skill slug.
- * @returns The skill, editable again.
- */
-export function unlinkSkillSource(name: string): Promise<SkillDetail> {
-  return request(`${skillUrl(name)}/source`, { method: 'DELETE' });
-}
-
-/**
- * POST /api/skills/:name/sync: refetches a linked skill from its git source.
- *
- * @param name - Skill slug.
- * @returns The skill as synced, and whether the source had moved on.
- */
-export function syncSkill(name: string): Promise<SyncSkillResponse> {
-  return request(`${skillUrl(name)}/sync`, { method: 'POST' });
-}
-
-/**
- * PUT /api/skills/:name/files.
- *
- * @param name - Skill slug.
- * @param body - File path and content.
- * @returns The skill with its updated file list.
- */
-export function writeSkillFile(name: string, body: WriteSkillFileRequest): Promise<SkillDetail> {
-  return request(`${skillUrl(name)}/files`, { method: 'PUT', body });
-}
-
-/**
- * GET /api/skills/:name/files/content.
- *
- * @param name - Skill slug.
- * @param filePath - File path relative to the skill root.
- * @returns The file content, base64 when binary.
- */
-export function readSkillFile(name: string, filePath: string): Promise<SkillFileRead> {
-  return request(`${skillUrl(name)}/files/content?path=${encodeURIComponent(filePath)}`);
-}
-
-/**
- * POST /api/skills/:name/folders.
- *
- * @param name - Skill slug.
- * @param body - Folder path.
- * @returns The skill with its updated file list.
- */
-export function createSkillFolder(name: string, body: CreateSkillFolderRequest): Promise<SkillDetail> {
-  return request(`${skillUrl(name)}/folders`, { method: 'POST', body });
-}
-
-/**
- * POST /api/skills/:name/files/move.
- *
- * @param name - Skill slug.
- * @param body - Source and destination paths.
- * @returns The skill with its updated file list.
- */
-export function moveSkillPath(name: string, body: MoveSkillPathRequest): Promise<SkillDetail> {
-  return request(`${skillUrl(name)}/files/move`, { method: 'POST', body });
-}
-
-/**
- * DELETE /api/skills/:name/files.
- *
- * @param name - Skill slug.
- * @param filePath - File or folder path relative to the skill root.
- * @param baseVersion - The version it is deleted from; refused when what it deletes has changed since.
- * @returns The skill with its updated file list.
- */
-export function deleteSkillFile(name: string, filePath: string, baseVersion: number): Promise<SkillDetail> {
-  return request(`${skillUrl(name)}/files?path=${encodeURIComponent(filePath)}&baseVersion=${baseVersion}`, {
-    method: 'DELETE',
-  });
-}
-
-/**
- * GET /api/skills/:name/versions.
- *
- * @param name - Skill slug.
- * @returns The versions before the current one, newest first.
- */
-export function listSkillVersions(name: string): Promise<SkillVersionSummary[]> {
-  return request(`${skillUrl(name)}/versions`);
-}
-
-/**
- * GET /api/skills/:name/versions/:version.
- *
- * @param name - Skill slug.
- * @param version - The version.
- * @returns What it held.
- */
-export function getSkillVersion(name: string, version: number): Promise<SkillVersionDetail> {
-  return request(`${skillUrl(name)}/versions/${version}`);
-}
-
-/**
- * POST /api/skills/:name/versions/:version/restore.
- *
- * @param name - Skill slug.
- * @param version - The version whose content to put back.
- * @returns The skill as it now is.
- */
-export function restoreSkillVersion(name: string, version: number): Promise<SkillDetail> {
-  return request(`${skillUrl(name)}/versions/${version}/restore`, { method: 'POST' });
+  return response.blob();
 }
 
 /**
@@ -350,96 +594,4 @@ export function failedWith(error: unknown, code: ApiErrorCode): boolean {
  */
 export function isNotFound(error: unknown): boolean {
   return error instanceof ApiRequestError && error.status === HttpStatus.NotFound;
-}
-
-/**
- * GET /api/skills/:name/export: fetches a skill's .zip export with the bearer token attached.
- *
- * @param name - Skill slug.
- * @returns The archive, for the caller to offer as a download. Throws `ApiRequestError` on a non-2xx response.
- */
-export async function exportSkill(name: string): Promise<Blob> {
-  const response = await authorizedFetch(`${skillUrl(name)}/export`);
-  if (!response.ok) {
-    throw new ApiRequestError(response.status, response.statusText || `Export failed (${response.status})`);
-  }
-  return response.blob();
-}
-
-/**
- * PATCH /api/skills/:name.
- *
- * @param name - Current skill slug.
- * @param body - Fields to change.
- * @returns The updated skill.
- */
-export function updateSkill(name: string, body: UpdateSkillRequest): Promise<SkillDetail> {
-  return request(skillUrl(name), { method: 'PATCH', body });
-}
-
-/**
- * DELETE /api/skills/:name.
- *
- * @param name - Skill slug.
- */
-export function deleteSkill(name: string): Promise<void> {
-  return request(skillUrl(name), { method: 'DELETE' });
-}
-
-/**
- * GET /api/workspaces.
- *
- * @returns Every workspace.
- */
-export function listWorkspaces(): Promise<WorkspaceStatus[]> {
-  return request('/api/workspaces');
-}
-
-/**
- * GET /api/workspaces/:slug.
- *
- * @param slug - Workspace slug.
- * @returns The workspace.
- */
-export function getWorkspace(slug: string): Promise<WorkspaceStatus> {
-  return request(`/api/workspaces/${encodeURIComponent(slug)}`);
-}
-
-/**
- * POST /api/workspaces.
- *
- * @param body - Workspace to create.
- * @returns The created workspace.
- */
-export function createWorkspace(body: CreateWorkspaceRequest): Promise<WorkspaceStatus> {
-  return request('/api/workspaces', { method: 'POST', body });
-}
-
-/**
- * PATCH /api/workspaces/:slug.
- *
- * @param slug - Current workspace slug.
- * @param body - Fields to change.
- * @returns The updated workspace.
- */
-export function updateWorkspace(slug: string, body: UpdateWorkspaceRequest): Promise<WorkspaceStatus> {
-  return request(`/api/workspaces/${encodeURIComponent(slug)}`, { method: 'PATCH', body });
-}
-
-/**
- * DELETE /api/workspaces/:slug.
- *
- * @param slug - Workspace slug.
- */
-export function deleteWorkspace(slug: string): Promise<void> {
-  return request(`/api/workspaces/${encodeURIComponent(slug)}`, { method: 'DELETE' });
-}
-
-/**
- * POST /api/reload: re-reads everything from the database.
- *
- * @returns The counts after the reload.
- */
-export function reloadConfig(): Promise<{ reloaded: boolean; skillCount: number; workspaceCount: number }> {
-  return request('/api/reload', { method: 'POST' });
 }

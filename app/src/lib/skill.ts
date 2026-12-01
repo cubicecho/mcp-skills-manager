@@ -1,4 +1,4 @@
-import type { SkillSummary } from '@mcp-skills/shared';
+import type { SkillSummary } from '@/lib/api';
 
 /**
  * Counts a skill's files, its own Markdown included, so a count over one always means supporting files.

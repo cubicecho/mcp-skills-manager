@@ -1,4 +1,3 @@
-import type { SkillDetail, SkillFile } from '@mcp-skills/shared';
 import { useState } from 'react';
 import { FilePlus, FolderPlus } from '@/components/app-icons';
 import { SKILL_MD_KEY } from '@/components/domain/skill/editor/skill-file-key';
@@ -15,6 +14,7 @@ import { Code } from '@/components/ui/code';
 import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { Ellipsis, FileText, Folder, Pencil, Trash2 } from '@/components/ui/icons';
 import { Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger } from '@/components/ui/menu';
+import type { SkillDetail, SkillFile } from '@/lib/api';
 import { formatBytes, formatCount } from '@/lib/format';
 import { useDeleteSkillFile, useMoveSkillPath } from '@/lib/queries';
 import { reported } from '@/lib/reported';
@@ -43,7 +43,6 @@ export function FilesPanel({
   selected,
   onSelect,
   onMove,
-  onRenamed,
 }: {
   /** The skill whose files are listed. */
   skill: SkillDetail;
@@ -53,13 +52,11 @@ export function FilesPanel({
   onSelect: (path: string, options?: { edit?: boolean }) => void;
   /** Called with a file's or folder's old and new paths as its move is asked for, before it has happened. */
   onMove: (from: string, to: string) => void;
-  /** Called with the skill's new name once a rename has been saved. */
-  onRenamed: (name: string) => void;
 }) {
   const toast = useToasts();
-  const movePath = useMoveSkillPath(skill.name);
-  const deleteEntry = useDeleteSkillFile(skill.name);
-  const onFailure = useFileErrors(skill.name);
+  const movePath = useMoveSkillPath(skill.id);
+  const deleteEntry = useDeleteSkillFile(skill.id);
+  const onFailure = useFileErrors(skill.id);
   const prompts = useFilePrompts(skill, onSelect, onMove);
   // The file or folder whose Delete was chosen, until the question about it is answered.
   const [deleting, setDeleting] = useState<Deletion | null>(null);
@@ -109,12 +106,7 @@ export function FilesPanel({
             </>
           }
           actionSlot={
-            <SkillToolbar
-              skill={skill}
-              onNewFile={() => prompts.newFile()}
-              onNewFolder={() => prompts.newFolder()}
-              onRenamed={onRenamed}
-            />
+            <SkillToolbar skill={skill} onNewFile={() => prompts.newFile()} onNewFolder={() => prompts.newFolder()} />
           }
         />
       }

@@ -1,9 +1,8 @@
-import type { SkillDetail } from '@mcp-skills/shared';
-import { useState } from 'react';
 import { FilePlus, FolderPlus, FolderUp } from '@/components/app-icons';
 import { HistoryButton } from '@/components/domain/skill/editor/history-button';
 import { LinkSourceButton } from '@/components/domain/skill/editor/link-source-button';
 import { RenameButton } from '@/components/domain/skill/editor/rename-button';
+import { useFileErrors } from '@/components/domain/skill/editor/use-file-errors';
 import { useSyncNow } from '@/components/domain/skill/editor/use-sync-now';
 import { Button } from '@/components/ui/button';
 import { DownloadButton } from '@/components/ui/download-button';
@@ -11,11 +10,16 @@ import { FilePickerButton } from '@/components/ui/file-picker';
 import type { PickedFile } from '@/components/ui/file-picker-base';
 import { RefreshCw } from '@/components/ui/icons';
 import { Spinner } from '@/components/ui/spinner';
+import type { SkillDetail } from '@/lib/api';
 import { exportSkill } from '@/lib/api';
 import { formatCount } from '@/lib/format';
-import { useWriteSkillFile } from '@/lib/queries';
+import { useUploadSkillFiles } from '@/lib/queries';
 import { pickedToSkillFileContent } from '@/lib/skill-upload';
 import { useToasts } from '@/lib/toast';
+
+/** What the reader is told when an upload would replace a file that is not what it was. */
+const STALE_UPLOAD =
+  'Someone else has changed one of these files. It was not replaced, nor were the files after it added.';
 
 /** The look every button in the toolbar shares. */
 const TOOLBAR_BUTTON = { variant: 'ghost', size: 'icon-sm' } as const;
@@ -30,7 +34,6 @@ export function SkillToolbar({
   skill,
   onNewFile,
   onNewFolder,
-  onRenamed,
 }: {
   /** The skill the buttons act on. */
   skill: SkillDetail;
@@ -38,31 +41,22 @@ export function SkillToolbar({
   onNewFile: () => void;
   /** Called to ask for a new folder's path, at the skill root. */
   onNewFolder: () => void;
-  /** Called with the skill's new name once a rename has been saved. */
-  onRenamed: (name: string) => void;
 }) {
   const toast = useToasts();
-  const writeFile = useWriteSkillFile(skill.name);
-  const syncNow = useSyncNow(skill.name);
-  const [busy, setBusy] = useState(false);
+  const uploadFiles = useUploadSkillFiles();
+  const onFailure = useFileErrors(skill.id, STALE_UPLOAD);
+  const syncNow = useSyncNow(skill.id);
   const linked = skill.source !== undefined;
+  const busy = uploadFiles.isPending;
 
-  const upload = async (files: PickedFile[]) => {
+  const upload = (files: PickedFile[]) => {
     if (busy) {
       return;
     }
-    setBusy(true);
-    try {
-      // Sequential: each write reloads the skill, and the first promotes a file skill to a dir.
-      for (const file of files) {
-        await writeFile.mutateAsync(pickedToSkillFileContent(file));
-      }
-      toast.success(`Added ${formatCount(files.length, 'file')}`);
-    } catch (error) {
-      toast.apiError(error);
-    } finally {
-      setBusy(false);
-    }
+    uploadFiles.mutate(
+      { skill, files: files.map(pickedToSkillFileContent) },
+      { onSuccess: () => toast.success(`Added ${formatCount(files.length, 'file')}`), onError: onFailure },
+    );
   };
 
   return (
@@ -113,7 +107,7 @@ export function SkillToolbar({
       />
       <HistoryButton skill={skill} />
       {!linked && <LinkSourceButton skill={skill} />}
-      <RenameButton skill={skill} onRenamed={onRenamed} />
+      <RenameButton skill={skill} />
     </div>
   );
 }

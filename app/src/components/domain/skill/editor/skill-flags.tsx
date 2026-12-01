@@ -1,7 +1,7 @@
-import type { SkillDetail } from '@mcp-skills/shared';
 import { useSkillFlags } from '@/components/domain/skill/use-skill-flags';
 import { ToggleRow } from '@/components/domain/toggle-row';
 import { Code } from '@/components/ui/code';
+import type { SkillDetail } from '@/lib/api';
 
 /**
  * A skill's local settings: whether the root endpoint serves it and whether agents may change it.
@@ -15,7 +15,7 @@ export function SkillFlags({
   /** The skill the switches belong to. */
   skill: SkillDetail;
 }) {
-  const flags = useSkillFlags(skill.name);
+  const flags = useSkillFlags(skill);
 
   return (
     <>

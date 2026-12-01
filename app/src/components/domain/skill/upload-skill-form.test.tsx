@@ -3,12 +3,19 @@ import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { ApiRequestError } from '@/lib/api';
+import { A_SKILL_ID, aSkill } from '@/test/fixtures';
+import { toasts } from '@/test/toasts';
 import { UPLOAD_SKILL_FORM_ID, UploadSkillForm } from './upload-skill-form';
 
 const mutate = vi.fn();
 const navigate = vi.fn();
 
-vi.mock('@/lib/queries', () => ({ useImportSkill: () => ({ mutate, isPending: false }) }));
+const findSkill = vi.fn();
+
+vi.mock('@/lib/queries', () => ({
+  useImportSkill: () => ({ mutate, isPending: false }),
+  useFindSkill: () => findSkill,
+}));
 vi.mock('@/lib/toast', async () => (await import('@/test/toasts')).mockToasts());
 vi.mock('@tanstack/react-router', () => ({ useNavigate: () => navigate }));
 // jsdom's `File` cannot be read as bytes, so the picker is a button that hands over one Markdown file.
@@ -50,6 +57,7 @@ describe('UploadSkillForm', () => {
   beforeEach(() => {
     mutate.mockReset();
     navigate.mockReset();
+    findSkill.mockReset().mockResolvedValue(aSkill({ name: 'my-skill', version: 3 }));
   });
 
   it('names the skill after the picked file and imports it', async () => {
@@ -96,13 +104,39 @@ describe('UploadSkillForm', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Import skill' }));
 
     expect(await screen.findByText('There is already a skill named "my-skill"')).toBeInTheDocument();
-    expect(mutate.mock.calls[0]?.[0]).toMatchObject({ replace: false });
+    expect(mutate.mock.calls[0]?.[0].replace).toBeUndefined();
     expect(onImported).not.toHaveBeenCalled();
 
     mutate.mockImplementation((_body, options) => options.onSuccess({ name: 'my-skill' }));
     await userEvent.click(screen.getByRole('button', { name: 'Replace it' }));
-    expect(mutate.mock.calls[1]?.[0]).toMatchObject({ name: 'my-skill', replace: true });
+    expect(mutate.mock.calls[1]?.[0]).toMatchObject({
+      name: 'my-skill',
+      replace: true,
+      skillId: A_SKILL_ID,
+      baseVersion: 3,
+    });
     expect(onImported).toHaveBeenCalled();
+  });
+
+  it('asks again about a skill someone has changed since the offer, and drops the offer when it is gone', async () => {
+    const refuse = (code: ApiErrorCode) => (_body: unknown, options: { onError: (error: unknown) => void }) =>
+      options.onError(new ApiRequestError(409, 'no', undefined, code));
+    renderForm();
+    mutate.mockImplementationOnce(refuse(ApiErrorCode.SkillExists));
+    await pickMarkdown();
+    await userEvent.click(screen.getByRole('button', { name: 'Import skill' }));
+    const replace = await screen.findByRole('button', { name: 'Replace it' });
+
+    mutate.mockImplementationOnce(refuse(ApiErrorCode.StaleEdit));
+    findSkill.mockResolvedValueOnce(aSkill({ name: 'my-skill', version: 4 }));
+    await userEvent.click(replace);
+    await waitFor(() => expect(toasts.error).toHaveBeenCalledWith(expect.stringContaining('changed that skill')));
+
+    mutate.mockImplementationOnce(refuse(ApiErrorCode.StaleEdit));
+    findSkill.mockRejectedValueOnce(new ApiRequestError(404, 'gone'));
+    await userEvent.click(replace);
+    expect(mutate.mock.calls[2]?.[0]).toMatchObject({ baseVersion: 4 });
+    await waitFor(() => expect(replace).not.toBeInTheDocument());
   });
 
   it('takes the offer back once another name is typed', async () => {

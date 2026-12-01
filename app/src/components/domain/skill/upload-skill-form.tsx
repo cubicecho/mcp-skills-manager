@@ -10,13 +10,19 @@ import { Code } from '@/components/ui/code';
 import { FilePickerButton } from '@/components/ui/file-picker';
 import { FormElement } from '@/components/ui/form-element';
 import { FileText, Folder } from '@/components/ui/icons';
-import { failedWith } from '@/lib/api';
+import { failedWith, isNotFound, type SkillDetail } from '@/lib/api';
 import { useFormStore } from '@/lib/form-store';
 import { formatCount, joinStats } from '@/lib/format';
-import { useImportSkill } from '@/lib/queries';
+import { useFindSkill, useImportSkill } from '@/lib/queries';
 import { type NormalizedUpload, normalizeUploadFile, normalizeUploadFolder } from '@/lib/skill-upload';
 import { useToasts } from '@/lib/toast';
 import { IDLE_IMPORT, type ImportStatus, validateSkillId } from './import-status';
+
+/** What the reader is told when the skill to replace is not what it was. */
+const STALE_MESSAGE = 'Nothing was replaced: someone else has changed that skill since. Replace it as it is now?';
+
+/** What the reader is told when there is no skill of the name to replace any more. */
+const GONE_MESSAGE = 'Nothing was replaced: that skill is gone. Importing makes a new one.';
 
 /** The form's id, which the dialog's submit button names. */
 export const UPLOAD_SKILL_FORM_ID = 'upload-skill-form';
@@ -42,32 +48,54 @@ export function UploadSkillForm({
   const navigate = useNavigate();
   const importSkill = useImportSkill();
   const [upload, setUpload] = useState<NormalizedUpload | null>(null);
-  // The name an import was refused for, because a skill has it.
-  const [taken, setTaken] = useState<string>();
+  const findSkill = useFindSkill();
+  // The skill whose name an import was refused for, as it was then: what the reader is asked about replacing.
+  const [taken, setTaken] = useState<SkillDetail>();
   const form = useAppForm({
     defaultValues: { name: '' },
     onSubmit: ({ value }) => {
       if (!upload || upload.error || importSkill.isPending) {
         return;
       }
-      send(upload, value.name, false);
+      send(upload, value.name);
     },
   });
 
-  const send = (picked: NormalizedUpload, skillName: string, replace: boolean) => {
+  /** Asks about the skill that has the name, as it is now. */
+  const offerReplacing = async (skillName: string, isChanged: boolean) => {
+    try {
+      setTaken(await findSkill(skillName));
+      if (isChanged) {
+        toast.error(STALE_MESSAGE);
+      }
+    } catch (error) {
+      if (isNotFound(error)) {
+        setTaken(undefined);
+        toast.error(GONE_MESSAGE);
+        return;
+      }
+      toast.apiError(error);
+    }
+  };
+
+  const send = (picked: NormalizedUpload, skillName: string, replaced?: SkillDetail) => {
+    const replacing = replaced && { replace: true, skillId: replaced.id, baseVersion: replaced.version };
     importSkill.mutate(
-      { name: skillName, format: picked.format, files: picked.files, replace },
+      { name: skillName, format: picked.format, files: picked.files, ...replacing },
       {
         onSuccess: (skill) => {
           onImported();
           navigate({ to: '/skills/$name', params: { name: skill.name } });
         },
         onError: (error) => {
-          if (failedWith(error, ApiErrorCode.SkillExists)) {
-            setTaken(skillName);
-          } else {
-            toast.apiError(error);
+          const isStale = failedWith(error, ApiErrorCode.StaleEdit);
+          const isTaken = failedWith(error, ApiErrorCode.SkillExists);
+          const isAskable = isStale || isTaken;
+          if (isAskable) {
+            void offerReplacing(skillName, isStale);
+            return;
           }
+          toast.apiError(error);
         },
       },
     );
@@ -135,7 +163,7 @@ export function UploadSkillForm({
             validators={{ onMount: validateSkillId, onChange: validateSkillId }}
           />
 
-          {taken === name && (
+          {taken?.name === name && (
             <Alert
               variant="warning"
               title={`There is already a skill named "${name}"`}
@@ -144,7 +172,7 @@ export function UploadSkillForm({
                 <Button
                   variant="outline"
                   disabled={pending}
-                  onClick={() => send(upload, name, true)}
+                  onClick={() => send(upload, name, taken)}
                   content="Replace it"
                 />
               }

@@ -25,14 +25,14 @@ interface Theirs {
 
 /** The editor for a supporting `.md` file's contents. */
 export function SupportingFileEditor({
-  skillName,
+  skillId,
   path,
   ref,
   onClose,
   onGone,
 }: {
-  /** The skill the file belongs to. */
-  skillName: string;
+  /** The id of the skill the file belongs to. */
+  skillId: string;
   /** The file's path relative to the skill root. */
   path: string;
   /** Lets the pane holding the editor ask whether it has unsaved edits. */
@@ -43,9 +43,9 @@ export function SupportingFileEditor({
   onGone: () => void;
 }) {
   const toast = useToasts();
-  const file = useSkillFileContent(skillName, path);
+  const file = useSkillFileContent(skillId, path);
   const { data } = file;
-  const write = useWriteSkillFile(skillName);
+  const write = useWriteSkillFile(skillId);
   const text = data && !data.binary ? data.content : undefined;
   const version = data?.version;
   // What the edits are made to: the file's text, and the version it was read at. Unset until the file arrives.
@@ -54,7 +54,7 @@ export function SupportingFileEditor({
   const [theirs, setTheirs] = useState<Theirs>();
   // Their deletion has been taken: the edits are dropped, and the file is left.
   const [isLeaving, setIsLeaving] = useState(false);
-  const fetchSkill = useFetchSkill(skillName);
+  const fetchSkill = useFetchSkill(skillId);
 
   const form = useAppForm({
     defaultValues: { content: base?.text ?? '' },
@@ -63,7 +63,7 @@ export function SupportingFileEditor({
 
   const save = (written: string, baseVersion: number | undefined) => {
     write.mutate(
-      { path, content: written, encoding: 'utf8', baseVersion },
+      { path, content: written, baseVersion },
       {
         onSuccess: (skill) => {
           toast.success(`Saved ${path}`);

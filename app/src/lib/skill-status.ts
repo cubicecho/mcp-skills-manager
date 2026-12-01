@@ -1,6 +1,6 @@
-import type { SkillSummary } from '@mcp-skills/shared';
 import { GitBranch, Layers, Lock } from '@/components/ui/icons';
 import type { IconComponent } from '@/components/ui/icons-base';
+import type { SkillSummary } from '@/lib/api';
 
 /** The facts about a skill that are worth a mark beside its name, most restrictive first. */
 export const SKILL_STATUS = {

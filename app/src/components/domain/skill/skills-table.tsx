@@ -1,4 +1,3 @@
-import type { SkillSummary } from '@mcp-skills/shared';
 import { Link } from '@tanstack/react-router';
 import { DeleteButton } from '@/components/domain/delete-button';
 import { useSkillFlags } from '@/components/domain/skill/use-skill-flags';
@@ -7,6 +6,7 @@ import { Button } from '@/components/ui/button';
 import { FileText, Folder, Pencil } from '@/components/ui/icons';
 import { Switch } from '@/components/ui/switch';
 import { Table, TableBody, TableCaption, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
+import type { SkillSummary } from '@/lib/api';
 import { formatCount, formatDate, joinStats } from '@/lib/format';
 import { useDeleteSkill } from '@/lib/queries';
 import { SKILL_STATUS, skillStatuses } from '@/lib/skill-status';
@@ -21,14 +21,14 @@ function DeleteSkillButton({ skill }: { skill: SkillSummary }) {
       name={skill.name}
       title={`Delete skill "${skill.name}"?`}
       description={`This permanently removes the skill file${skill.format === 'dir' ? ' and its directory' : ''}. It will also be dropped from any workspace that references it.`}
-      onConfirm={() => remove.mutate(skill.name, { onError: toast.apiError })}
+      onConfirm={() => remove.mutate(skill, { onError: toast.apiError })}
     />
   );
 }
 
 /** The switch for whether a skill is served on the root /mcp endpoint (global) or only on its workspaces (scoped). */
 function GlobalToggle({ skill }: { skill: SkillSummary }) {
-  const flags = useSkillFlags(skill.name);
+  const flags = useSkillFlags(skill);
   return (
     <Switch
       checked={skill.global}
@@ -68,7 +68,7 @@ export function SkillsTable({
       </TableHeader>
       <TableBody>
         {skills.map((skill) => (
-          <TableRow key={skill.name}>
+          <TableRow key={skill.id}>
             <TableHead className="font-medium">
               <div className="flex items-center gap-2">
                 <Link to="/skills/$name" params={{ name: skill.name }} className="hover:underline">
