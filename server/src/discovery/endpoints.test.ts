@@ -3,6 +3,8 @@ import { cardConnection, parseAiCatalog, parseServerCard } from '@cubicecho/mcp-
 import request from 'supertest';
 import { describe, expect, it } from 'vitest';
 import { createApp } from '../app.ts';
+import { Access } from '../auth/access.ts';
+import { signInDeps } from '../test/sign-in.ts';
 import { useTempStore } from '../test/temp-store.ts';
 import { discoveryEndpoints } from './endpoints.ts';
 
@@ -10,14 +12,16 @@ describe('discovery documents', () => {
   const temp = useTempStore();
 
   /**
-   * Builds the full app, auth guard included, over the test's store.
+   * Builds the full app, guards included, over the test's store.
+   * @param [access] - Who gets in without a credential.
    * @returns The app, ready for supertest.
    */
-  function app() {
-    return createApp({ db: temp.db, store: temp.store, port: 4321, appDistDir: path.join(temp.dir, 'no-app') });
+  function app(access: Access = Access.Guarded) {
+    const appDistDir = path.join(temp.dir, 'no-app');
+    return createApp({ db: temp.db, store: temp.store, port: 4321, appDistDir, ...signInDeps(temp.db, access) });
   }
 
-  it('serves the catalog without a token while /mcp still asks for one', async () => {
+  it('serves the catalog to anyone while /mcp asks for a key', async () => {
     const catalog = await request(app()).get('/.well-known/ai-catalog.json');
     expect(catalog.status).toBe(200);
     expect(catalog.headers['content-type']).toContain('application/ai-catalog+json');
@@ -44,9 +48,9 @@ describe('discovery documents', () => {
     });
   });
 
-  it('asks for no token when auth is off', async () => {
-    await temp.store.updateSettings({ authEnabled: false });
-    const card = parseServerCard((await request(app()).get('/mcp/server-card')).body, 'test');
+  it('asks for no key where /mcp is open', async () => {
+    const open = app(Access.TrustedNetwork);
+    const card = parseServerCard((await request(open).get('/mcp/server-card')).body, 'test');
     expect(cardConnection(card)?.requiredHeaders).toEqual([]);
   });
 
@@ -56,7 +60,7 @@ describe('discovery documents', () => {
   });
 
   it('names cards after the host, so two servers on one network stay apart', () => {
-    const [root] = discoveryEndpoints(temp.store, 'NAS.lan');
+    const [root] = discoveryEndpoints(temp.store, false, 'NAS.lan');
     expect(root?.identifier).toBe('urn:air:nas.mcp-skills:mcp:skills');
   });
 });

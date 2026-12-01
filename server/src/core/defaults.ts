@@ -12,14 +12,8 @@ export const CHANGE_DEBOUNCE_MS = 300;
 /** How long recorded skill uses are gathered before they are written, in ms. */
 export const USAGE_FLUSH_MS = 500;
 
-/** Random bytes in a generated auth token; it is written as twice as many hex characters. */
-export const AUTH_TOKEN_BYTES = 32;
-
 /** Largest JSON body the bin's own routes accept, as `express.json` reads it: one skill, its files base64. */
 export const LOCAL_BODY_LIMIT = '512mb';
-
-/** Shortest bearer token `setAuthToken` takes, in characters. */
-export const MIN_AUTH_TOKEN_LENGTH = 16;
 
 /** How long the database may take to answer before /healthz says it does not, in ms. Docker gives up after 5 s. */
 export const HEALTH_TIMEOUT_MS = 3000;
@@ -31,9 +25,6 @@ export interface GraphQLSettings {
 }
 
 export const GRAPHQL_DEFAULTS: Readonly<GraphQLSettings> = Object.freeze({ bodyLimit: '5mb' });
-
-/** How long `mcp-skills token` waits for a running server to answer, in ms. */
-export const TOKEN_REQUEST_TIMEOUT_MS = 5000;
 
 /** How long one git command may run, in ms. */
 export const GIT_TIMEOUT_MS = 60_000;
@@ -74,15 +65,86 @@ export interface SkillVersionSettings {
 
 export const SKILL_VERSION_DEFAULTS: Readonly<SkillVersionSettings> = Object.freeze({ keptPerSkill: 100 });
 
+/** Settings for signing in. */
+export interface SignInSettings {
+  /** How long after the start anyone may pair a provider while there are no accounts. */
+  setupWindowMinutes: number;
+  /** Sign-in attempts allowed per address inside one window. */
+  maxAttempts: number;
+  /** How long an attempt counts. */
+  windowMinutes: number;
+  /** Shortest `BETTER_AUTH_SECRET`. */
+  minSecretLength: number;
+  /** Fewest different characters in it. */
+  minSecretVariety: number;
+  /** Random bytes in the secret a local server makes for itself. */
+  localSecretBytes: number;
+}
+
+export const SIGN_IN_DEFAULTS: Readonly<SignInSettings> = Object.freeze({
+  setupWindowMinutes: 15,
+  maxAttempts: 10,
+  windowMinutes: 15,
+  minSecretLength: 32,
+  minSecretVariety: 8,
+  localSecretBytes: 32,
+});
+
+/** Settings for the redirects of a sign-in. */
+export interface RedirectSettings {
+  /** Redirects allowed per address inside one window. Each writes a row, and may ask the provider something. */
+  maxAttempts: number;
+  /** How long one counts. */
+  windowMinutes: number;
+}
+
+export const REDIRECT_DEFAULTS: Readonly<RedirectSettings> = Object.freeze({ maxAttempts: 60, windowMinutes: 5 });
+
+/** Settings for the OIDC provider the environment names. */
+export interface OidcSettings {
+  /** What its button says. `OIDC_NAME` overrides it. */
+  name: string;
+}
+
+export const OIDC_DEFAULTS: Readonly<OidcSettings> = Object.freeze({ name: 'SSO' });
+
+/** Settings for API keys. */
+export interface ApiKeySettings {
+  /** Random characters in a key, after its prefix. */
+  length: number;
+  /** How long the key the skills command makes for itself lives, should it not get to delete it. */
+  commandKeyMinutes: number;
+}
+
+export const API_KEY_DEFAULTS: Readonly<ApiKeySettings> = Object.freeze({ length: 64, commandKeyMinutes: 60 });
+
+/** Settings for streams that end with the credential that opened them. */
+export interface CredentialWatchSettings {
+  /** How often the credentials of open streams are checked against the database. */
+  intervalMs: number;
+}
+
+export const CREDENTIAL_WATCH_DEFAULTS: Readonly<CredentialWatchSettings> = Object.freeze({ intervalMs: 5000 });
+
 /** The environment variables the server reads. */
 export const EnvVar = {
   DataDir: 'DATA_DIR',
   Port: 'PORT',
-  Token: 'MCP_SKILLS_TOKEN',
+  /** The bearer token of versions before sign-in. Ignored. */
+  OldToken: 'MCP_SKILLS_TOKEN',
   SecureLocalNet: 'SECURE_LOCAL_NET',
   KeepAliveTimeoutMs: 'HTTP_KEEP_ALIVE_TIMEOUT_MS',
   DatabaseUrl: 'DATABASE_URL',
   DbConnectTimeoutMs: 'DB_CONNECT_TIMEOUT_MS',
   XdgDataHome: 'XDG_DATA_HOME',
   GitSshCommand: 'GIT_SSH_COMMAND',
+  AuthSecret: 'BETTER_AUTH_SECRET',
+  AppUrl: 'APP_URL',
+  TrustProxy: 'TRUST_PROXY',
+  OidcIssuer: 'OIDC_ISSUER',
+  OidcClientId: 'OIDC_CLIENT_ID',
+  OidcClientSecret: 'OIDC_CLIENT_SECRET',
+  OidcClientAuth: 'OIDC_CLIENT_AUTH',
+  OidcName: 'OIDC_NAME',
+  PublicLocalNet: 'I_KNOW_SECURE_LOCAL_NET_IS_PUBLIC',
 } as const;

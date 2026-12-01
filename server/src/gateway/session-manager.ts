@@ -4,6 +4,8 @@ import type { Server } from '@modelcontextprotocol/sdk/server/index.js';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
 import { isInitializeRequest } from '@modelcontextprotocol/sdk/types.js';
 import type { Request, Response } from 'express';
+import type { CredentialWatch } from '../auth/credential-watch.ts';
+import { identityOf } from '../auth/middleware.ts';
 import { sendError } from '../errors.ts';
 import { closeQuietly } from './close-quietly.ts';
 
@@ -11,6 +13,16 @@ import { closeQuietly } from './close-quietly.ts';
 interface Session {
   server: Server;
   transport: StreamableHTTPServerTransport;
+  /** The key that opened it, and that alone may use it; undefined where /mcp is open, and for a bridge. */
+  credentialId: string | undefined;
+}
+
+/** What a request may open a session with. */
+export interface SessionOptions {
+  /** Builds the skill server of a new session; called only when one opens. */
+  buildServer: () => Server;
+  /** Ends the session once its key no longer holds. */
+  watch: CredentialWatch;
 }
 
 /**
@@ -31,18 +43,21 @@ export class McpSessionManager {
    *
    * @param req - The request; its `Mcp-Session-Id` header picks the session.
    * @param res - The response; answered 404 for an unknown session id, 400 for a non-initialize request without one.
-   * @param buildServer - Builds the skill server of a new session; called only when one opens.
+   * @param options - What a new session is opened with.
    *
    * @remarks
    * A known session id reuses that session's transport. An initialize request without an id opens a new session.
    */
-  async handle(req: Request, res: Response, buildServer: () => Server): Promise<void> {
+  async handle(req: Request, res: Response, { buildServer, watch }: SessionOptions): Promise<void> {
+    const credential = identityOf(req)?.credential;
     const header = req.headers['mcp-session-id'];
     const id = typeof header === 'string' ? header : undefined;
 
     if (id) {
       const existing = this.sessions.get(id);
-      if (!existing) {
+      // Another key's session is one there is not: its id is no way in.
+      const isTheirs = existing?.credentialId === credential?.id;
+      if (!existing || isTheirs === false) {
         sendError(res, HttpStatus.NotFound, `Unknown MCP session "${id}"`);
         return;
       }
@@ -76,12 +91,14 @@ export class McpSessionManager {
       // notifications still flow over the client's standalone GET SSE stream.
       enableJsonResponse: true,
       onsessioninitialized: (newId) => {
-        this.sessions.set(newId, { server, transport });
+        this.sessions.set(newId, { server, transport, credentialId: credential?.id });
       },
     });
     // Set BEFORE connect() so the SDK chains it ahead of its own teardown, which fires the skill server's
     // onclose. Calling server.close() here would re-enter transport.close() from inside its own onclose.
+    const unfollow = credential && watch.follow(credential, () => void closeQuietly(transport, 'MCP session'));
     transport.onclose = () => {
+      unfollow?.();
       const closedId = transport.sessionId;
       if (closedId) {
         this.sessions.delete(closedId);

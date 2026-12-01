@@ -1,10 +1,10 @@
 // Exports and imports the deployed server's skills, through the server, which must be running:
 // `docker compose exec mcp-skills-manager node server/dist/skills.js export <dir>`.
-import { resolveAuth } from './auth.ts';
+import { withCommandKey } from './auth/keys.ts';
 import { readSettings } from './config/records.ts';
 import { databaseUrl } from './db/database-url.ts';
 import { openPostgres } from './db/postgres.ts';
-import { errorMessage } from './errors.ts';
+import { errorMessage, loggableError } from './errors.ts';
 import { resolvePort } from './http-tuning.ts';
 import { isTransferCommand, parseTransfer, runTransfer } from './transfer/commands.ts';
 import { API_TRANSFER_PATH } from './transfer/router.ts';
@@ -31,9 +31,8 @@ async function main(): Promise<number> {
     if (settings === null) {
       throw new Error('The server has not started on this database yet. Start it first.');
     }
-    const { enabled, token } = resolveAuth(settings);
     const url = `http://127.0.0.1:${resolvePort(settings.port)}${API_TRANSFER_PATH}`;
-    return await runTransfer(httpVault(url, enabled ? token : null), request, console.error);
+    return await withCommandKey(database.db, (key) => runTransfer(httpVault(url, key), request, console.error));
   } finally {
     await database.close();
   }
@@ -44,6 +43,6 @@ main()
     process.exitCode = code;
   })
   .catch((error: unknown) => {
-    console.error(errorMessage(error));
+    console.error(errorMessage(loggableError(error)));
     process.exitCode = 1;
   });

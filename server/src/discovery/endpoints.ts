@@ -6,7 +6,6 @@ import {
   hostSlug,
   type KeyValueInput,
 } from '@cubicecho/mcp-discovery';
-import { isAuthEffective } from '../auth.ts';
 import type { ConfigStore } from '../config/store.ts';
 import { SERVER_VERSION } from '../version.ts';
 
@@ -19,10 +18,10 @@ const REPOSITORY = { url: 'https://github.com/cubicecho/mcp-skills-manager', sou
 /** The path of the endpoint that serves every global skill. */
 const ROOT_PATH = '/mcp';
 
-/** The header a client must send when bearer auth is on; its value is never in the card. */
+/** The header a client must send where /mcp is not open; its value is never in the card. */
 const AUTH_HEADER: KeyValueInput = {
   name: 'Authorization',
-  description: 'Bearer <token>, MCP_SKILLS_TOKEN, or the token the server generated on its first start',
+  description: 'Bearer <API key>, made in the web app under Settings',
   isRequired: true,
   isSecret: true,
 };
@@ -30,13 +29,14 @@ const AUTH_HEADER: KeyValueInput = {
 /**
  * The MCP endpoints this server makes discoverable: `/mcp`, and `/mcp/w/<slug>` for each enabled workspace.
  *
- * @param store - Where the workspaces and auth settings are read from; read on every call.
+ * @param store - Where the workspaces are read from; read on every call.
+ * @param isOpen - Whether /mcp answers without a key.
  * @param [host] - The machine's hostname, which keeps card names apart when two servers share a network.
  * @returns The endpoints, each with a card builder that names the URL the request came in on.
  */
-export function discoveryEndpoints(store: ConfigStore, host = hostname()): AdvertisedEndpoint[] {
+export function discoveryEndpoints(store: ConfigStore, isOpen: boolean, host = hostname()): AdvertisedEndpoint[] {
   const slug = hostSlug(host);
-  const headers = isAuthEffective(store.getSettings()) ? [AUTH_HEADER] : [];
+  const headers = isOpen ? [] : [AUTH_HEADER];
   const endpoint = (path: string, name: string, description: string, title: string): AdvertisedEndpoint => ({
     path,
     identifier: airIdentifier(`${slug}.mcp-skills`, name),

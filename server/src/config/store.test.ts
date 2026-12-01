@@ -340,11 +340,9 @@ describe('ConfigStore skillToolMode resolution', () => {
     expect(temp.store.getSkillToolModeForWorkspace(pinned)).toBe('per-skill'); // override wins over global
   });
 
-  it('omits the auth token from the settings view', async () => {
+  it('shows the settings that can be changed', async () => {
     const view = temp.store.getSettingsView();
-    expect(view).not.toHaveProperty('authToken');
     expect(Object.keys(view).sort()).toEqual([
-      'authEnabled',
       'authoringEnabled',
       'disabledAuthoringTools',
       'httpLiveUpdates',

@@ -2,6 +2,7 @@ import { existsSync } from 'node:fs';
 import { chmod, cp, lstat, mkdir, mkdtemp, readdir, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
+import { inspect } from 'node:util';
 import { drizzle } from 'drizzle-orm/pglite';
 import { migrate } from 'drizzle-orm/pglite/migrator';
 import request from 'supertest';
@@ -9,6 +10,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createApp } from '../app.ts';
 import { MIGRATIONS_FOLDER } from '../db/database.ts';
 import { openMemoryDatabase } from '../db/pglite.ts';
+import { settings } from '../db/tables/settings.ts';
+import { signInDeps, signInPerson } from '../test/sign-in.ts';
 import { useTestDb } from '../test/test-db.ts';
 import { readSettings, readUsage, readWorkspaces } from './records.ts';
 import { ConfigStore } from './store.ts';
@@ -63,12 +66,10 @@ describe('the first start on an old data dir', () => {
     expect(store.getSkill('review')?.files.map((file) => file.path)).toContain('references/checklist.md');
   });
 
-  it('serves the same settings, workspaces, usage and skills, over the same token', async () => {
+  it('serves the same settings, workspaces, usage and skills, and drops the token unread', async () => {
     await start();
     expect(store.getSettings()).toEqual({
       port: 4100,
-      authToken: 'fixture-token',
-      authEnabled: true,
       authoringEnabled: true,
       disabledAuthoringTools: ['delete_skill', 'not_a_tool'],
       skillToolMode: 'loader',
@@ -92,16 +93,30 @@ describe('the first start on an old data dir', () => {
     expect(store.getUsage('release')).toEqual({ count: 2, lastUsedAt: null });
     expect(store.getSkills().map((skill) => skill.name)).toEqual(['release', 'review']);
 
-    const app = createApp({ db: database.db, store, port: 4100, appDistDir: at('no-app') });
-    expect((await request(app).get('/api/status')).status).toBe(401);
-    const status = await request(app).get('/api/status').set('Authorization', 'Bearer fixture-token');
-    expect(status.body).toMatchObject({ skillCount: 2, workspaceCount: 2 });
+    // The old token opens nothing, and is nowhere.
+    const signIn = signInDeps(database.db);
+    const app = createApp({ db: database.db, store, port: 4100, appDistDir: at('no-app'), ...signIn });
+    for (const path of ['/api/status', '/mcp']) {
+      const answer = await request(app).get(path).set('Authorization', 'Bearer fixture-token');
+      expect([path, answer.status]).toEqual([path, 401]);
+    }
+    expect(JSON.stringify(await database.db.select().from(settings))).not.toContain('fixture-token');
+    for (const method of ['log', 'warn', 'error'] as const) {
+      expect(JSON.stringify(vi.mocked(console[method]).mock.calls)).not.toContain('fixture-token');
+    }
+  });
+
+  it('quotes nothing of settings that are no JSON, which hold a token', async () => {
+    await writeFile(at('config/settings.json'), '{ "authToken": "fixture-token" "port": 1 }');
+    const failure = await start().catch((error: unknown) => error);
+    expect(inspect(failure, { depth: null })).toContain('settings.json is not valid JSON');
+    expect(inspect(failure, { depth: null })).not.toContain('fixture-token');
   });
 
   it('keeps what it imported as *.imported, and leaves what it could not', async () => {
-    const settings = await readFile(at('config/settings.json'), 'utf8');
+    const before = await readFile(at('config/settings.json'), 'utf8');
     await start();
-    expect(await readFile(at('config/settings.json.imported'), 'utf8')).toBe(settings);
+    expect(await readFile(at('config/settings.json.imported'), 'utf8')).toBe(before);
     for (const file of ['config/workspaces/team.json', 'config/workspaces/odd-name.json', 'usage.json']) {
       expect(existsSync(at(file)), file).toBe(false);
       expect(existsSync(at(`${file}.imported`)), file).toBe(true);
@@ -173,16 +188,14 @@ describe('the first start on an old data dir', () => {
     const other = new ConfigStore({ db: database.db, dataDir });
     await Promise.all([start(), other.init()]);
     expect((await readWorkspaces(database.db)).map((workspace) => workspace.slug).sort()).toEqual(['misnamed', 'team']);
-    expect(other.getSettings().authToken).toBe('fixture-token');
+    expect(other.getSettings().port).toBe(4100);
     await other.close();
   });
 
-  it('starts an empty data dir with defaults, a token and the starter content', async () => {
+  it('starts an empty data dir with defaults and the starter content', async () => {
     await rm(dataDir, { recursive: true });
     await mkdir(dataDir);
     await start();
-    expect(store.getSettings().authToken).toMatch(/^[0-9a-f]{64}$/);
-    expect((await readSettings(database.db))?.authToken).toBe(store.getSettings().authToken);
     expect(store.getWorkspaces().map((workspace) => workspace.slug)).toEqual(['examples']);
     expect(existsSync(at('config'))).toBe(false);
   });
@@ -302,7 +315,7 @@ describe('the first start on a database the version before made', { timeout: OWN
     const database = openMemoryDatabase();
     await migrate(drizzle({ client: database.client }), { migrationsFolder: path.join(dataDir, 'drizzle') });
     await database.client.exec(`
-      insert into settings (auth_token) values ('kept-token');
+      insert into settings (auth_token, port) values ('old-token', 4200);
       insert into workspaces (name, slug) values ('Team', 'team');
       insert into workspace_skills (workspace_id, skill_name, position)
         select id, n, p from workspaces, (values ('review', 0), ('ghost', 1), ('release', 2)) as s (n, p);
@@ -312,7 +325,7 @@ describe('the first start on a database the version before made', { timeout: OWN
     await database.ensureSchema();
     const store = new ConfigStore({ db: database.db, dataDir });
     await store.init();
-    expect(store.getSettings().authToken).toBe('kept-token');
+    expect(store.getSettings().port).toBe(4200);
     expect(store.getSkills().map(({ name, description }) => [name, description])).toEqual([
       ['release', 'Cut a release'],
       ['review', 'Review a change'],
@@ -326,5 +339,54 @@ describe('the first start on a database the version before made', { timeout: OWN
     await database.close();
     await rm(dataDir, { recursive: true, force: true });
     vi.restoreAllMocks();
+  });
+});
+
+/** The last migration of the version before sign-in. */
+const LAST_BEFORE_SIGN_IN = 'workspace_versions';
+
+describe('a database from before sign-in', { timeout: OWN_DATABASE_TIMEOUT_MS }, () => {
+  it('keeps everything but the token and whether one was asked for', async () => {
+    const folder = await mkdtemp(path.join(tmpdir(), 'mcp-skills-upgrade-'));
+    const migrations = (await readdir(MIGRATIONS_FOLDER)).sort();
+    const last = migrations.findIndex((name) => name.endsWith(LAST_BEFORE_SIGN_IN));
+    for (const name of migrations.slice(0, last + 1)) {
+      await cp(path.join(MIGRATIONS_FOLDER, name), path.join(folder, name), { recursive: true });
+    }
+    const database = openMemoryDatabase();
+    await migrate(drizzle({ client: database.client }), { migrationsFolder: folder });
+    await database.client.exec(`
+      insert into settings (auth_token, auth_enabled, port, lan_advertise, skills_imported_at)
+        values ('old-token', false, 4300, true, now());
+      insert into skills (name, body, version) values ('review', 'the body', 3);
+      insert into skill_versions (skill_id, version, change, format, description, body, tags, frontmatter, saved_at)
+        select id, 2, 'edited', 'file', '', 'before', '[]', '{}', now() from skills;
+      insert into workspaces (name, slug) values ('Team', 'team');
+      insert into workspace_skills (workspace_id, skill_id, position)
+        select workspaces.id, skills.id, 0 from workspaces, skills;
+      insert into skill_usage (skill_id, count) select id, 7 from skills;
+    `);
+
+    await database.ensureSchema();
+    const store = new ConfigStore({ db: database.db, dataDir: folder });
+    await store.init();
+    expect(store.getSettings()).toMatchObject({ port: 4300, lanAdvertise: true });
+    expect(store.requireSkill('review')).toMatchObject({ version: 3, body: 'the body' });
+    expect(await store.getVersions('review')).toMatchObject([{ version: 2 }]);
+    expect(store.getWorkspace('team')?.skills).toEqual(['review']);
+    expect(store.getUsage('review').count).toBe(7);
+    const columns = await database.client.query(
+      "select column_name from information_schema.columns where table_name = 'settings' and column_name in ('auth_token', 'auth_enabled')",
+    );
+    expect(columns.rows).toEqual([]);
+
+    // Nobody has an account yet, so the first to sign in runs it.
+    const { auth } = signInDeps(database.db);
+    await signInPerson(auth, 'first@example.com');
+    const { rows } = await database.client.query('select email, role from users');
+    expect(rows).toEqual([{ email: 'first@example.com', role: 'admin' }]);
+    await store.close();
+    await database.close();
+    await rm(folder, { recursive: true, force: true });
   });
 });

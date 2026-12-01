@@ -11,9 +11,6 @@ export const settings = pgTable(
     singleton: boolean('singleton').notNull().default(true),
     /** HTTP port. Env PORT wins. */
     port: integer('port').notNull().default(DEFAULT_PORT),
-    /** The bearer token for /api and /mcp. Null until a token is generated. Env MCP_SKILLS_TOKEN wins. */
-    authToken: text('auth_token'),
-    authEnabled: boolean('auth_enabled').notNull().default(true),
     /** Whether agents may author skills over MCP. */
     authoringEnabled: boolean('authoring_enabled').notNull().default(true),
     /** Authoring tools left out of every MCP endpoint. */

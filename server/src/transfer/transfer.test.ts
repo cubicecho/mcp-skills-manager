@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createApp } from '../app.ts';
+import { makeKey, signInDeps } from '../test/sign-in.ts';
 import { useTempStore } from '../test/temp-store.ts';
 import { parseTransfer, runTransfer, type TransferCommand } from './commands.ts';
 import { httpVault, isReachable, type SkillVault, storeVault } from './vault.ts';
@@ -17,10 +18,9 @@ describe('export and import', () => {
   let server: Server;
   let base: string;
   let lines: string[];
+  let apiKey: string;
 
   beforeEach(async () => {
-    vi.stubEnv('SECURE_LOCAL_NET', '');
-    vi.stubEnv('MCP_SKILLS_TOKEN', 'api-token');
     dir = path.join(await mkdtemp(path.join(tmpdir(), 'mcp-skills-transfer-')), 'out');
     lines = [];
     await temp.store.importSkill({
@@ -32,7 +32,10 @@ describe('export and import', () => {
         { path: 'bin/run.sh', content: Buffer.from('echo'), executable: true },
       ],
     });
-    const app = createApp({ db: temp.db, store: temp.store, port: 1, bridgeToken: BRIDGE_TOKEN, appDistDir: dir });
+    const signIn = signInDeps(temp.db);
+    apiKey = (await makeKey(temp.db, signIn.auth)).key;
+    const { db, store } = temp;
+    const app = createApp({ db, store, port: 1, bridgeToken: BRIDGE_TOKEN, appDistDir: dir, ...signIn });
     server = await new Promise((resolve) => {
       const listening = app.listen(0, '127.0.0.1', () => resolve(listening));
     });
@@ -53,7 +56,7 @@ describe('export and import', () => {
   it.each([
     ['the store', () => storeVault(temp.store)],
     ['a server the bin started', () => httpVault(`${base}/local/skills`, BRIDGE_TOKEN)],
-    ['a deployed server', () => httpVault(`${base}/api/transfer`, 'api-token')],
+    ['a deployed server', () => httpVault(`${base}/api/transfer`, apiKey)],
   ])('round-trips every skill through %s', async (_what, vaultOf) => {
     const vault = vaultOf();
     expect(await run(vault, 'export')).toBe(0);
@@ -127,9 +130,9 @@ describe('export and import', () => {
     expect(await readdir(dir)).not.toContain('guide');
   });
 
-  it('refuses a caller without the token', async () => {
-    await expect(httpVault(`${base}/local/skills`, 'api-token').names()).rejects.toThrow('Unauthorized');
-    await expect(httpVault(`${base}/api/transfer`, BRIDGE_TOKEN).names()).rejects.toThrow('Unauthorized');
+  it('refuses a caller with the wrong credential', async () => {
+    await expect(httpVault(`${base}/local/skills`, apiKey).names()).rejects.toThrow('Unauthorized');
+    await expect(httpVault(`${base}/api/transfer`, BRIDGE_TOKEN).names()).rejects.toThrow('API key');
   });
 
   it('tells a server that is gone from one that refuses', async () => {

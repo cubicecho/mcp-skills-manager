@@ -19,7 +19,6 @@
   "scripts": {
     "dev": "concurrently \"npm run dev:server\" \"npm run dev:app\"",
     "dev:app": "npm run dev -w app",
-    "dev:token": "npm run --silent token -w server",
     "dev:server": "npm run dev -w server",
     "build": "npm run codegen && npm run build -w shared && npm run build -w server && npm run build -w app",
     "build:app": "npm run build -w app",

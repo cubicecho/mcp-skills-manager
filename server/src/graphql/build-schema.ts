@@ -1,20 +1,28 @@
-import { OPERATION_LIMIT_DEFAULTS } from '@cubicecho/server-kit/graphql';
+import { forbidden, OPERATION_LIMIT_DEFAULTS } from '@cubicecho/server-kit/graphql';
 import { buildSchema } from '@vantreeseba/drizzle-graphql';
+import { applyPermissions } from '@vantreeseba/graphql-casl';
 import { extendSchema, type GraphQLFieldMap, GraphQLObjectType, GraphQLSchema, parse } from 'graphql';
 import type { DB } from '../db/database.ts';
+import { AUTH_TYPE_DEFS } from './auth-defs.ts';
+import { authMutations, authQueries } from './auth-resolvers.ts';
 import type { Context } from './context.ts';
 import { asGraphQLError } from './errors.ts';
+import { permissions } from './permissions.ts';
 import { derivedFields, mutations, queries, subscribeToChanges, syncedSkill } from './resolvers.ts';
 import { TYPE_DEFS } from './type-defs.ts';
 
-/** Columns that are never served: the token, which is only written, and what says how the row is kept. */
-const PRIVATE_COLUMNS = { settings: ['authToken', 'singleton', 'skillsImportedAt'] };
+/** Columns that are never served: what says how the row is kept. */
+const PRIVATE_COLUMNS = { settings: ['singleton', 'skillsImportedAt'] };
 
 /**
  * Tables that are never served. They are how files are stored: `Skill.files`, `SkillVersion.files` and
- * `skillFileContent` say what is in them, and no list carries a file's bytes.
+ * `skillFileContent` say what is in them, and no list carries a file's bytes. And those of signing in, which hold
+ * secrets: `me`, `mySessions`, `apiKeys` and `ssoSetup` say what may be said of them.
  */
-const PRIVATE_TABLES = ['fileBlobs', 'skillFiles', 'skillVersionFiles'];
+const PRIVATE_TABLES = [
+  ...['fileBlobs', 'skillFiles', 'skillVersionFiles'],
+  ...['users', 'accounts', 'sessions', 'verifications', 'apikeys', 'ssoProviders'],
+];
 
 /** What a field that runs a query of its own costs. */
 const QUERY_COST = 5;
@@ -66,7 +74,7 @@ function resolveFields(
  * Builds the served schema: reads generated from the tables, and hand-written writes.
  *
  * @param db - The database the generated reads query. Tests pass PGlite.
- * @returns The schema.
+ * @returns The schema, with its permissions applied.
  *
  * @remarks
  * No write is generated. One would go around the store, and with it the guards, the version history, the copy in
@@ -87,9 +95,9 @@ export function createSchema(db: DB): GraphQLSchema {
   // With every generated write off there is no Mutation root to extend.
   const mutation = new GraphQLObjectType({ name: 'Mutation', fields: {} });
   const base = new GraphQLSchema({ ...generated.toConfig(), mutation });
-  const schema = extendSchema(base, parse(TYPE_DEFS));
-  resolveFields(schema, 'Query', queries);
-  resolveFields(schema, 'Mutation', mutations);
+  const schema = extendSchema(extendSchema(base, parse(TYPE_DEFS)), parse(AUTH_TYPE_DEFS));
+  resolveFields(schema, 'Query', { ...queries, ...authQueries });
+  resolveFields(schema, 'Mutation', { ...mutations, ...authMutations });
   for (const [typeName, resolvers] of Object.entries(derivedFields)) {
     resolveFields(schema, typeName, resolvers, typeName === 'SkillVersion' ? QUERY_COST : undefined);
   }
@@ -100,5 +108,8 @@ export function createSchema(db: DB): GraphQLSchema {
   }
   stateChanged.subscribe = subscribeToChanges as typeof stateChanged.subscribe;
   stateChanged.resolve = (change) => change;
-  return schema;
+  return applyPermissions(schema, permissions, {
+    fallbackError: (_original, _parent, _args, _context, info) =>
+      forbidden(`Not authorized to call ${info.parentType.name}.${info.fieldName}.`),
+  });
 }

@@ -1,6 +1,6 @@
 // Only the bin (cli.ts) and the tests import this: a deployed server never runs on PGlite.
 import { existsSync } from 'node:fs';
-import { mkdir, readFile } from 'node:fs/promises';
+import { chmod, mkdir, readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { PGlite } from '@electric-sql/pglite';
 import { drizzle } from 'drizzle-orm/pglite';
@@ -9,6 +9,9 @@ import { TESTED_POSTGRES_MAJOR } from './consts.ts';
 import { lockDataDir } from './data-dir-lock.ts';
 import { type Database, MIGRATIONS_FOLDER, requireKnownMigrations } from './database.ts';
 import { relations } from './relations.ts';
+
+/** The mode of a folder only its owner opens. */
+const OWNER_ONLY = 0o700;
 
 /** A PGlite instance, when the caller needs it beside the database. */
 export interface PgliteDatabase extends Database {
@@ -58,6 +61,9 @@ export async function openLocalDatabase(dataDir: string): Promise<Database> {
   const lock = await lockDataDir(`${dir}.lock`);
   try {
     await requireSameMajor(dir);
+    // It holds sessions, so it is its owner's alone.
+    await mkdir(dir, { recursive: true, mode: OWNER_ONLY });
+    await chmod(dir, OWNER_ONLY);
     const client = await PGlite.create(dir);
     const database = wrap(client, `PGlite ${dir}`);
     return {

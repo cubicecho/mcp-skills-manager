@@ -67,14 +67,13 @@ describe('management REST API', () => {
   });
 
   describe('status, settings and reload', () => {
-    it('reports counts, the listening port and the effective auth state', async () => {
+    it('reports counts and the listening port', async () => {
       const res = await request(api).get('/api/status');
       expect(res.status).toBe(200);
-      expect(res.body).toMatchObject({ skillCount: 1, workspaceCount: 1, authEnabled: true, port: 4321 });
+      expect(res.body).toMatchObject({ skillCount: 1, workspaceCount: 1, port: 4321 });
       expect(typeof res.body.version).toBe('string');
       expect(typeof res.body.uptimeSeconds).toBe('number');
       expect(Object.keys(res.body).sort()).toEqual([
-        'authEnabled',
         'port',
         'skillCount',
         'uptimeSeconds',
@@ -83,16 +82,9 @@ describe('management REST API', () => {
       ]);
     });
 
-    it('reports auth as off when SECURE_LOCAL_NET overrides settings', async () => {
-      vi.stubEnv('SECURE_LOCAL_NET', 'true');
-      const res = await request(api).get('/api/status');
-      expect(res.body.authEnabled).toBe(false);
-    });
-
-    it('returns the token-free settings view and applies a patch', async () => {
+    it('returns the settings view and applies a patch', async () => {
       const before = await request(api).get('/api/settings');
       expect(before.body).toEqual({
-        authEnabled: true,
         authoringEnabled: true,
         disabledAuthoringTools: [],
         skillToolMode: 'per-skill',
@@ -120,7 +112,7 @@ describe('management REST API', () => {
     it('rejects an unknown settings key and leaves settings alone', async () => {
       const res = await request(api).patch('/api/settings').send({ authEnabled: false });
       expectValidationFailure(res, 'authEnabled');
-      expect(temp.store.getSettings().authEnabled).toBe(true);
+      expect(temp.store.getSettings()).not.toHaveProperty('authEnabled');
     });
 
     it('reloads from the database and reports the counts', async () => {

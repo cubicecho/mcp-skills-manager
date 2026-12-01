@@ -4,8 +4,9 @@ import { OPERATION_LIMIT_DEFAULTS } from '@cubicecho/server-kit/graphql';
 import { PAGE_DEFAULTS } from '@mcp-skills/shared';
 import { parse, print, separateOperations, validate } from 'graphql';
 import request from 'supertest';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
 import { createApp } from '../app.ts';
+import { bearer, signInDeps, signInPerson } from '../test/sign-in.ts';
 import { useTempStore } from '../test/temp-store.ts';
 import { createSchema } from './build-schema.ts';
 
@@ -25,11 +26,12 @@ const PAGES: Readonly<Record<string, number>> = {
 describe("the web app's operations", () => {
   const temp = useTempStore();
   let app: ReturnType<typeof createApp>;
+  let authorization: string;
 
-  beforeEach(() => {
-    vi.stubEnv('SECURE_LOCAL_NET', 'true');
-    app = createApp({ db: temp.db, store: temp.store, port: 4321, appDistDir: `${temp.dir}/no-app` });
-    return () => vi.unstubAllEnvs();
+  beforeEach(async () => {
+    const signIn = signInDeps(temp.db);
+    authorization = bearer((await signInPerson(signIn.auth)).token);
+    app = createApp({ db: temp.db, store: temp.store, port: 4321, appDistDir: `${temp.dir}/no-app`, ...signIn });
   });
 
   it('are all valid', () => {
@@ -44,7 +46,10 @@ describe("the web app's operations", () => {
     for (const { name, query } of queries.filter((operation) => /^query /m.test(operation.query))) {
       const limit = PAGES[name];
       const variables = { id, name: 'notes', path: 'a.md', version: 1, limit };
-      const { body } = await request(app).post('/graphql').send({ query, variables });
+      const { body } = await request(app)
+        .post('/graphql')
+        .set('Authorization', authorization)
+        .send({ query, variables });
       expect([name, body.errors]).toEqual([name, undefined]);
     }
     expect(Math.max(...Object.values(PAGES))).toBeLessThanOrEqual(OPERATION_LIMIT_DEFAULTS.maxPageSize);
@@ -61,6 +66,7 @@ describe("the web app's operations", () => {
     do {
       const { body } = await request(app)
         .post('/graphql')
+        .set('Authorization', authorization)
         .send({ query, variables: { limit: 3, after } });
       const rows: { name: string; cursor: string }[] = body.data.skills;
       names.push(...rows.map((row) => row.name));

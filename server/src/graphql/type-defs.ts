@@ -31,8 +31,6 @@ export const TYPE_DEFS = `
     uptimeSeconds: Int!
     skillCount: Int!
     workspaceCount: Int!
-    "Whether a token is needed, SECURE_LOCAL_NET considered."
-    authEnabled: Boolean!
     port: Int!
   }
 
@@ -203,8 +201,6 @@ export const TYPE_DEFS = `
     "Returns the id of the workspace it deleted. Refused when it has changed since \`baseVersion\`."
     deleteWorkspace(id: UUID!, baseVersion: Int): UUID!
     updateSettings(input: UpdateSettingsInput!): Setting!
-    "Replaces the stored bearer token, which nothing here reads back. Refused while MCP_SKILLS_TOKEN sets it."
-    setAuthToken(token: String!): Boolean!
     "Reads everything from the database again, for changes another server made."
     reload: ServerStatus!
   }
