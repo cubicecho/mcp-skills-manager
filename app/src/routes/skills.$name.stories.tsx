@@ -83,7 +83,7 @@ export const KeepsUnsavedEditsOfADeletedSkill: Story = {
       expect(canvas.getByText('Someone else deleted this skill')).toBeVisible();
     });
     await expect(canvas.getByRole('textbox', { name: 'Skill body' })).toHaveValue('Precious');
-    await userEvent.click(canvas.getByRole('button', { name: 'Look for "commit-messages" again' }));
+    await userEvent.click(canvas.getByRole('button', { name: 'Look again' }));
     await userEvent.click(await within(canvasElement.ownerDocument.body).findByRole('button', { name: 'Leave it' }));
     await expect(await canvas.findByRole('heading', { name: 'Later' })).toBeVisible();
   },
