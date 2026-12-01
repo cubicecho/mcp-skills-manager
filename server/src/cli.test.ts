@@ -94,6 +94,27 @@ describe('the mcp-skills bin', { timeout: PROCESS_TEST_TIMEOUT_MS }, () => {
     await Promise.all([first.close(), second.close()]);
   });
 
+  it.each([['help'], ['--help'], ['export', '-h']])(
+    'says how it is used for %s, and starts nothing',
+    async (...args) => {
+      const { stdout, stderr } = await run(process.execPath, [CLI, ...args], { env });
+      // stdout is the MCP channel.
+      expect(stdout).toBe('');
+      for (const said of [
+        'serve',
+        'daemon start',
+        'export <dir>',
+        'import <dir>',
+        '--data-dir',
+        '--workspace',
+        '--key',
+      ]) {
+        expect(stderr).toContain(said);
+      }
+      expect(await readState(statePaths(defaultStateDir('mcp-skills-manager', dataDir, env)))).toBeNull();
+    },
+  );
+
   it('keeps a session going when the daemon crashes', async () => {
     const client = await stdioClient();
     const paths = statePaths(defaultStateDir('mcp-skills-manager', dataDir, env));
