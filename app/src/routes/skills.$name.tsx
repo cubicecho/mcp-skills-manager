@@ -85,13 +85,13 @@ function SkillPage() {
           <Alert
             variant="warning"
             title="Someone else deleted this skill"
-            description="It cannot be saved any more. Copy what you want to keep before you leave the page."
+            description="It cannot be saved any more. Copy what you want to keep."
             actionSlot={
               <ConfirmButton
                 variant="outline"
-                content={`Look for "${skill.name}" again`}
+                content="Look again"
                 title="Leave the deleted skill?"
-                description="Edits that were not saved are lost with it."
+                description={`Opens the skill named "${skill.name}" now, if there is one. Edits that were not saved are lost.`}
                 confirmLabel="Leave it"
                 onConfirm={reopen}
               />
