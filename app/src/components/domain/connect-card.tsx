@@ -20,6 +20,7 @@ export function ConnectCard({
   const toast = useToasts();
   return (
     <CardLayout
+      level={2}
       iconSlot={<Plug />}
       title={`Connect: ${label}`}
       description={description}
