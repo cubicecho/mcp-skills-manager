@@ -31,7 +31,7 @@ changes too (`workspaces.version`): an edit or delete with a `baseVersion` that 
 (`lockFresh`), and an append (`addSkillToWorkspace`) takes none. A migration may leave placeholder skills (named, empty) that only the first import meets.
 
 **Export and import** (`server/src/transfer/`) go through a `SkillVault`: the store itself, or a running server's
-transfer routes (`/local/skills` with the bridge token for the bin, `/api/transfer` with the API token for
+transfer routes (`/local/skills` with the bridge token for the bin, `/api/transfer` with a key it makes for itself for
 `skills.js`). `config/skill-dir.ts` reads and writes skills as files for them, for git, and for the first-start import.
 
 A directory skill's **prompts** — each `prompts/<name>.md` — are served as MCP
@@ -107,8 +107,8 @@ The server is **discoverable**: `server/src/discovery/endpoints.ts` builds an MC
 Server Card for `/mcp` and each enabled workspace, and `app.ts` serves them with
 the AI Catalog at `/.well-known/ai-catalog.json` through
 `@cubicecho/mcp-discovery`'s `discoveryMiddleware`. It is mounted **ahead of the
-auth guard**, because the documents are public (they never carry the token; a
-card just says `Authorization` is required when auth is on). The mDNS
+guards**, because the documents are public (they never carry a credential; a
+card just says `Authorization` is required where `/mcp` is not open). The mDNS
 announcement (`_mcp._tcp`) is opt-in: `settings.lanAdvertise`, default false.
 `createAdvertiser` (from `@cubicecho/mcp-discovery/mdns`) starts and stops it to match the setting on every store
 `change` event (a toggle in the UI writes the settings, so it arrives there too),
@@ -160,7 +160,31 @@ npm run db:up / db:down  # a local Postgres (docker-compose.dev.yml)
 | **graphql-yoga 6 + @vantreeseba/drizzle-graphql** | `/graphql`: reads generated from the tables, no generated write; every mutation is hand-written in `server/src/graphql/resolvers.ts` |
 | **Node ≥26 type stripping** | Server dev runs `.ts` directly (`node --watch`), no build step; `tsc` with `rewriteRelativeImportExtensions` emits `dist/` for prod — so **use `.ts` extensions in all relative imports** in `server/` and `shared/` |
 | **Vite + React 19 + shadcn/ui + TanStack Router/Query** | Same frontend stack as sibling repos — GraphQL documents typed by codegen, with TanStack Query as the cache; `react-markdown` + `remark-gfm` for the editor preview |
-| **Single bearer token auth** | `MCP_SKILLS_TOKEN` env or generated into the settings row; guards `/api/*`, `/graphql` and `/mcp*`; `SECURE_LOCAL_NET=true` disables auth entirely (trusted-network escape hatch) |
+| **better-auth (through `@cubicecho/server-kit/auth`) + `@better-auth/api-key` + `@cubicecho/better-auth-oidc-pairing`** | People sign in through OIDC, agents send keys; see "Signing in". `better-auth`, `@better-auth/sso` and `@better-auth/api-key` move together, in the kit's range |
+| **@vantreeseba/graphql-casl** | Who may call what on `/graphql`, applied to the schema |
+
+## Signing in
+
+`server/src/auth/` holds it. `Access` (`access.ts`) says who gets in without a credential: nobody (`guarded`), anyone on a
+trusted network (`SECURE_LOCAL_NET`), or anyone on this computer (`loopback`: the bin on 127.0.0.1, which ignores the
+sign-in environment and keeps its secret in `<data dir>/session-secret`). The last two sign whoever opens the web app in
+as the local admin (`signInLocally`) and leave `/mcp` open.
+
+- **Credentials come in headers only.** `caller.ts` reads them; a bearer that starts with `mcps_` is a key, any other a
+  session. No cookie is read, so no page can spend one. better-auth's REST routes are not mounted, but for the two
+  redirects of a sign-in.
+- **`createOriginGuard` runs before everything:** a request whose `Origin` is not ours is refused, and where nobody signs
+  in so is a `Host` that is not (DNS rebinding).
+- **`/graphql` is guarded by `graphql/permissions.ts`**, a whitelist of every field; a test pins that each has a rule. An
+  API key never reaches keys, sessions, sign-in or settings. A subscription checks its caller itself
+  (`subscribeToChanges`): graphql-middleware does not wrap `subscribe`.
+- **Anything left open follows its credential** (`credential-watch.ts`): a revocation calls `watch.check()`, an expiry is
+  found by looking.
+- **The tables of signing in are never generated into GraphQL** (`PRIVATE_TABLES`).
+- **No secret is logged.** better-auth logs through `auth/log.ts`, errors through `loggableError`: a failed query's
+  message holds its values.
+- In the app, `lib/session.ts` holds the session. One that ends is asked for over the page (`SignInGate`), which stays
+  mounted with its unsaved edits.
 
 ## Key Conventions
 
@@ -212,7 +236,7 @@ Lists are read page by page (`readAll`), since the server cuts every list; `serv
 holds each operation to the server's limits at the page sizes in `shared/src/defaults.ts`.
 
 **Live updates:** `app/src/lib/live-updates.ts` follows the `stateChanged` subscription over SSE with `fetch`, as an
-`EventSource` can send no header and the token never goes in a URL. It reconnects, and while it is not connected the
+`EventSource` can send no header and a session never goes in a URL. It reconnects, and while it is not connected the
 queries poll instead (`useIsLive`). It lets go of the stream while the page is hidden.
 
 **Stories are tests.** Every app-owned component in `components/domain/` and `components/layouts/`, and every route, has an

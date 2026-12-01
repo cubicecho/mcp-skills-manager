@@ -85,11 +85,11 @@ description: Write clear, conventional git commit messages.
         <p>Everything lives under <code>DATA_DIR</code> (default <code>./data</code> locally,
           <code>/data</code> in Docker). Config files are written atomically with mode <code>0600</code>. Edits on
           disk are watched (debounced) and hot-reloaded; you can also force a re-read:</p>
-        <pre class="code"><code>curl -X POST -H "Authorization: Bearer $MCP_SKILLS_TOKEN" \
+        <pre class="code"><code>curl -X POST -H "Authorization: Bearer $API_KEY" \
   http://localhost:3000/api/reload</code></pre>
         <pre class="code"><code>data/
 ├── config/
-│   ├── settings.json          <span class="cmt"># port, auth token, auth/authoring toggles, tool mode, httpLiveUpdates</span>
+│   ├── settings.json          <span class="cmt"># port, authoring toggle, tool mode, httpLiveUpdates</span>
 │   └── workspaces/
 │       └── &lt;slug&gt;.json        <span class="cmt"># one file per workspace</span>
 └── skills/
@@ -105,22 +105,24 @@ description: Write clear, conventional git commit messages.
             <tbody>
               <tr><td><code>DATA_DIR</code></td><td><code>./data</code></td><td>Root directory for skills and config</td></tr>
               <tr><td><code>PORT</code></td><td><code>3000</code></td><td>HTTP listen port (or <code>settings.json</code>)</td></tr>
-              <tr><td><code>MCP_SKILLS_TOKEN</code></td><td>—</td><td>Bearer token; overrides <code>settings.json</code></td></tr>
-              <tr><td><code>SECURE_LOCAL_NET</code></td><td><code>false</code></td><td><code>true</code> disables auth entirely (trusted networks only)</td></tr>
+              <tr><td><code>BETTER_AUTH_SECRET</code></td><td>—</td><td>Required by the server: signs sessions, 32 random characters or more</td></tr>
+              <tr><td><code>APP_URL</code></td><td><code>http://localhost:&lt;port&gt;</code></td><td>Where people open the server</td></tr>
+              <tr><td><code>OIDC_ISSUER</code>, <code>OIDC_CLIENT_ID</code>, <code>OIDC_CLIENT_SECRET</code></td><td>—</td><td>The provider people sign in with; or pair one on the sign-in page</td></tr>
+              <tr><td><code>SECURE_LOCAL_NET</code></td><td><code>false</code></td><td><code>true</code> signs in whoever opens the web UI and opens <code>/mcp</code> (trusted networks only)</td></tr>
             </tbody>
           </table>
         </div>
-        <p>If no token is configured and <code>SECURE_LOCAL_NET</code> is not set, a random token is generated into
-          <code>settings.json</code> on first run and logged once.</p>
+        <p>People sign in through OpenID Connect; the first to do so is the admin. Agents send an API key made under
+          <strong>Settings</strong>.</p>
 
         <h2 id="api">REST API</h2>
-        <p>Management API under <code>/api</code>, bearer auth, JSON in/out. Errors are non-2xx with
+        <p>Management API under <code>/api</code>, with an API key or a session, JSON in/out. Errors are non-2xx with
           <code>{ "error": "...", "detail": "..." }</code>.</p>
         <div class="table-scroll">
           <table>
             <thead><tr><th>Method &amp; path</th><th>Purpose</th></tr></thead>
             <tbody>
-              <tr><td><code>GET /api/status</code></td><td>Version, uptime, skill/workspace counts, auth mode, port</td></tr>
+              <tr><td><code>GET /api/status</code></td><td>Version, uptime, skill/workspace counts, port</td></tr>
               <tr><td><code>GET /api/settings</code></td><td>Read auth/authoring toggles, tool mode, live updates</td></tr>
               <tr><td><code>PATCH /api/settings</code></td><td>Update <code>authoringEnabled</code> / <code>disabledAuthoringTools</code> / <code>skillToolMode</code> / <code>httpLiveUpdates</code></td></tr>
               <tr><td><code>GET /api/skills</code></td><td>List skills (summaries)</td></tr>
@@ -153,8 +155,8 @@ description: Write clear, conventional git commit messages.
             </tbody>
           </table>
         </div>
-        <p>The HTTP endpoints speak streamable HTTP and require the bearer token (unless <code>authEnabled</code> is
-          false). Disabled workspaces return 404; auth failures return 401 before any MCP handling.</p>
+        <p>The HTTP endpoints speak streamable HTTP and require an API key (unless <code>SECURE_LOCAL_NET</code> is
+          on). Disabled workspaces return 404; auth failures return 401 before any MCP handling.</p>
 
         <h3 id="list-skills">Discovering skills</h3>
         <p>Every endpoint exposes two discovery meta-tools. <code>list_skills</code> returns a text catalogue of the
@@ -204,11 +206,9 @@ description: Write clear, conventional git commit messages.
 
         <h2 id="security">Security notes</h2>
         <ul class="notes">
-          <li><strong>The auth token is plaintext</strong> in <code>settings.json</code>. Files are mode
-            <code>0600</code>, but anyone with read access to <code>DATA_DIR</code> can read it. Protect the
-            directory.</li>
-          <li><strong>One bearer token guards everything.</strong> Treat it like a password. Set it via
-            <code>MCP_SKILLS_TOKEN</code>.</li>
+          <li><strong>Give each agent a key of its own</strong>, so one can be revoked without the others. Only a key's hash
+            is kept.</li>
+          <li><strong>Everyone your provider vouches for can sign in.</strong> Use one you run or trust.</li>
           <li><strong>Don't expose the server directly to the internet</strong> — it speaks plain HTTP. Put it
             behind a TLS-terminating reverse proxy, or bind to localhost / a private network.</li>
           <li><strong>Skills are content, not code</strong> — the server serves markdown; it doesn't execute
