@@ -97,15 +97,22 @@ jobs:
           ask | jq -e '.errors[0].extensions.code == "UNAUTHENTICATED"'
           test "$(mcp -H "Authorization: Bearer $API_KEY")" = 200
           test "$(status -H "x-api-key: $API_KEY" http://127.0.0.1:3000/api/status)" = 200
-          ask -H "Authorization: Bearer $SESSION" | jq -e '.data.skills[0].name == "getting-started"'
-          test "$(status -H "Authorization: Bearer $SESSION" -H 'Origin: https://evil.example' http://127.0.0.1:3000/api/status)" = 403
+          ask -H "Authorization: Bearer $API_KEY" | jq -e '.data.skills[0].name == "getting-started"'
+          # The session was given for being on a network that is no longer trusted.
+          ask -H "Authorization: Bearer $SESSION" | jq -e '.errors[0].extensions.code == "UNAUTHENTICATED"'
+          test "$(status -H "Authorization: Bearer $API_KEY" -H 'Origin: https://evil.example' http://127.0.0.1:3000/api/status)" = 403
+          docker compose logs --no-color >> boot.log
       - name: A changed setting survives a restart, and a key cannot change one
         run: |
           patch() { curl -sS -o /dev/null -w '%{http_code}' -X PATCH "$@" -H 'Content-Type: application/json' -d '{"skillToolMode":"loader"}' http://127.0.0.1:3000/api/settings; }
+          echo "FIRST_SESSION=$SESSION" >> "$GITHUB_ENV"
+          docker compose up -d --wait --wait-timeout 120
+          SESSION="$(curl -sS -H 'Content-Type: application/json' -d '{"query":"mutation { signInLocally { token } }"}' http://127.0.0.1:3000/graphql | jq -er '.data.signInLocally.token')"
+          echo "::add-mask::$SESSION"; echo "SESSION=$SESSION" >> "$GITHUB_ENV"
           test "$(patch -H "Authorization: Bearer $API_KEY")" = 403
           test "$(patch -H "Authorization: Bearer $SESSION")" = 200
-          SECURE_LOCAL_NET= docker compose restart mcp-skills-manager
-          SECURE_LOCAL_NET= docker compose up -d --wait --wait-timeout 120
+          docker compose restart mcp-skills-manager
+          docker compose up -d --wait --wait-timeout 120
           curl -fsS -H "Authorization: Bearer $API_KEY" http://127.0.0.1:3000/api/settings | jq -e '.skillToolMode == "loader"'
       - name: Skills are exported and imported through the running server
         run: |
@@ -124,9 +131,9 @@ jobs:
           test "$(curl -s -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $API_KEY" http://127.0.0.1:3000/api/status)" = 401
       - name: No secret is logged, and the ignored token is said to be
         run: |
-          docker compose logs --no-color > boot.log
+          docker compose logs --no-color >> boot.log
           test "$(grep -c 'MCP_SKILLS_TOKEN is ignored' boot.log)" -ge 1
-          for secret in "$BETTER_AUTH_SECRET" ci-old-token "$SESSION" "$API_KEY"; do
+          for secret in "$BETTER_AUTH_SECRET" ci-old-token "$FIRST_SESSION" "$SESSION" "$API_KEY"; do
             if grep -qF "$secret" boot.log; then echo "::error::A secret is in the log"; exit 1; fi
           done
       - name: Logs
