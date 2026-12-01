@@ -1,5 +1,5 @@
 import { conflict, ErrorCode, parseOrThrow } from '@cubicecho/server-kit/graphql';
-import type { SkillFile } from '@mcp-skills/shared';
+import type { Skill, SkillFile } from '@mcp-skills/shared';
 import { resolveSelection, singularizeMapper } from '@vantreeseba/drizzle-graphql';
 import { eq } from 'drizzle-orm';
 import { GraphQLError, type GraphQLFieldResolver, type GraphQLResolveInfo } from 'graphql';
@@ -7,7 +7,6 @@ import { z } from 'zod';
 import { statusOf, workspacePath } from '../api/router.ts';
 import { resolveAuth } from '../auth.ts';
 import { workspaceSlug } from '../config/records.ts';
-import type { StoredSkill } from '../config/skill-content.ts';
 import { readSkill, readVersionEntries } from '../config/skill-records.ts';
 import { listEntries } from '../config/skill-tree.ts';
 import { EnvVar, MIN_AUTH_TOKEN_LENGTH } from '../core/defaults.ts';
@@ -140,7 +139,7 @@ function parentId(parent: { id?: string }): string {
  * @param call - The call.
  * @returns The skill, from memory unless another server made it.
  */
-async function parentSkill({ ctx, parent }: Call<unknown>): Promise<StoredSkill> {
+async function parentSkill({ ctx, parent }: Call<unknown>): Promise<Skill> {
   const id = parentId(parent);
   return ctx.store.findSkill(id) ?? readSkill(ctx.db, id);
 }
@@ -214,16 +213,19 @@ export const mutations: Readonly<Record<string, Resolver>> = {
     const skill = await call.ctx.actions.editSkill(skillRef(call.args), replacements, path ?? undefined);
     return skillRow(call, skill.name);
   }),
-  deleteSkill: field<{ id: string }>(async ({ args, ctx }) => {
-    await ctx.actions.deleteSkill(skillRef(args));
+  deleteSkill: field<{ id: string; baseVersion?: number | null }>(async ({ args, ctx }) => {
+    await ctx.actions.deleteSkill(skillRef(args), args.baseVersion ?? undefined);
     return args.id;
   }),
-  restoreSkillVersion: field<{ id: string; version: number }>(async (call) => {
-    const skill = await call.ctx.actions.restoreVersion(skillRef(call.args), call.args.version);
+  restoreSkillVersion: field<{ id: string; version: number; baseVersion?: number | null }>(async (call) => {
+    const { version, baseVersion } = call.args;
+    const skill = await call.ctx.actions.restoreVersion(skillRef(call.args), version, baseVersion ?? undefined);
     return skillRow(call, skill.name);
   }),
-  linkSkillSource: field<{ id: string; source: Input }>(async (call) => {
-    const skill = await call.ctx.actions.linkSource(skillRef(call.args), withoutNulls(call.args.source));
+  linkSkillSource: field<{ id: string; source: Input; baseVersion?: number | null }>(async (call) => {
+    const { source, baseVersion } = call.args;
+    const ref = skillRef(call.args);
+    const skill = await call.ctx.actions.linkSource(ref, withoutNulls(source), baseVersion ?? undefined);
     return skillRow(call, skill.name);
   }),
   unlinkSkillSource: field<{ id: string }>(async (call) => {

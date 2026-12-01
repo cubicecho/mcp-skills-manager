@@ -64,6 +64,7 @@ export interface ApiDeps {
  */
 function toSummary(store: ConfigStore, skill: Skill): SkillSummary {
   return {
+    id: skill.id,
     name: skill.name,
     description: skill.description,
     format: skill.format,
@@ -169,13 +170,13 @@ export function createApiRouter(deps: ApiDeps): Router {
   });
 
   router.delete('/skills/:name', async (req, res) => {
-    await actions.deleteSkill(skillRef(req));
+    await actions.deleteSkill(skillRef(req), req.query.baseVersion);
     res.status(HttpStatus.NoContent).end();
   });
 
   // Link a skill to a folder in a git repo and replace its content with that folder.
   router.put('/skills/:name/source', async (req, res) => {
-    res.json(toDetail(store, await actions.linkSource(skillRef(req), req.body)));
+    res.json(toDetail(store, await actions.linkSource(skillRef(req), req.body, req.query.baseVersion)));
   });
 
   // Drop a skill's git link; its content stays as last synced and becomes editable again.
@@ -202,7 +203,8 @@ export function createApiRouter(deps: ApiDeps): Router {
 
   // Put a kept version's content back, as a new version.
   router.post('/skills/:name/versions/:version/restore', async (req, res) => {
-    res.json(toDetail(store, await actions.restoreVersion(skillRef(req), req.params.version)));
+    const { version } = req.params;
+    res.json(toDetail(store, await actions.restoreVersion(skillRef(req), version, req.query.baseVersion)));
   });
 
   // Export a skill as a .zip download.

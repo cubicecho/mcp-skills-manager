@@ -5,7 +5,16 @@ export interface StateChange {
   skills: boolean;
   workspaces: boolean;
   settings: boolean;
+  /** How often skills were loaded. */
+  usage: boolean;
 }
+
+const NO_CHANGE: Readonly<StateChange> = Object.freeze({
+  skills: false,
+  workspaces: false,
+  settings: false,
+  usage: false,
+});
 
 /**
  * Tells whether two lists hold the same objects. The store replaces an object it changes.
@@ -27,6 +36,7 @@ function isSameList(a: readonly unknown[], b: readonly unknown[]): boolean {
  */
 function compare(before: ConfigState, after: ConfigState): StateChange {
   return {
+    ...NO_CHANGE,
     skills: isSameList(before.skills, after.skills) === false,
     workspaces: isSameList(before.workspaces, after.workspaces) === false,
     settings: before.settings !== after.settings,
@@ -45,25 +55,33 @@ export function watchChanges(store: ConfigStore, signal?: AbortSignal): AsyncGen
   let pending: StateChange | null = null;
   let isDone = signal?.aborted === true;
   let wake = (): void => {};
-  const onChange = (state: ConfigState): void => {
-    const change = compare(last, state);
-    last = state;
+  const announce = (change: StateChange): void => {
+    const { skills, workspaces, settings, usage } = pending ?? NO_CHANGE;
     pending = {
-      skills: change.skills || pending?.skills === true,
-      workspaces: change.workspaces || pending?.workspaces === true,
-      settings: change.settings || pending?.settings === true,
+      skills: change.skills || skills,
+      workspaces: change.workspaces || workspaces,
+      settings: change.settings || settings,
+      usage: change.usage || usage,
     };
     wake();
   };
+  const onChange = (state: ConfigState): void => {
+    const change = compare(last, state);
+    last = state;
+    announce(change);
+  };
+  const onUsage = (): void => announce({ ...NO_CHANGE, usage: true });
   const stop = (): void => {
     isDone = true;
     store.off('change', onChange);
+    store.off('usage', onUsage);
     signal?.removeEventListener('abort', stop);
     wake();
   };
   // Before the first read, so nothing that happens meanwhile is missed.
   if (isDone === false) {
     store.on('change', onChange);
+    store.on('usage', onUsage);
     signal?.addEventListener('abort', stop);
   }
   const stream: AsyncGenerator<StateChange, void> = {

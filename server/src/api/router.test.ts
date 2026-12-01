@@ -235,6 +235,7 @@ describe('management REST API', () => {
         'files',
         'format',
         'global',
+        'id',
         'name',
         'path',
         'readOnly',
@@ -410,6 +411,34 @@ describe('management REST API', () => {
         .delete('/api/skills/getting-started/files')
         .query({ path: 'a.md', baseVersion: 1 });
       expect(deleted.status).toBe(409);
+    });
+
+    it('replaces by upload only the skill and version it was offered for', async () => {
+      const upload = {
+        name: 'getting-started',
+        format: 'file',
+        files: [{ path: 'x.md', content: '# New' }],
+        replace: true,
+      };
+      const replace = (meant: object) =>
+        request(api)
+          .post('/api/skills/import')
+          .send({ ...upload, ...meant });
+      const { body: seen } = await request(api).get('/api/skills/getting-started');
+      const other = await replace({ skillId: '01980000-0000-7000-8000-000000000000', baseVersion: 1 });
+      expect([other.status, other.body.code]).toEqual([409, 'stale_edit']);
+      await request(api).patch('/api/skills/getting-started').send({ body: 'theirs' });
+      const stale = await replace({ skillId: seen.id, baseVersion: 1 });
+      expect([stale.status, stale.body.code]).toEqual([409, 'stale_edit']);
+      expect((await replace({ skillId: seen.id, baseVersion: 2 })).body.body).toBe('# New');
+
+      // A file upload names the skill the same way.
+      const file = { path: 'a.md', content: 'a', baseVersion: 3 };
+      const put = (skillId: string, body: object) =>
+        request(api).put('/api/skills/getting-started/files').query({ skillId }).send(body);
+      expect((await put('01980000-0000-7000-8000-000000000000', file)).status).toBe(404);
+      expect((await put(seen.id, file)).status).toBe(200);
+      expect((await put(seen.id, { ...file, content: 'b' })).body.code).toBe('stale_edit');
     });
 
     it('replaces a skill by upload only when asked to, and never a linked one', async () => {

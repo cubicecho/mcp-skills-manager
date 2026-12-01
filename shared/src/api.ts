@@ -92,6 +92,10 @@ export const importSkillRequestSchema = z.object({
   files: z.array(skillFileContentSchema).min(1).max(MAX_SKILL_FILES),
   /** Replace the skill that has the name, keeping its settings; its content stays in the version history. */
   replace: z.boolean().optional(),
+  /** The skill to replace: refused when another one has the name by now. */
+  skillId: z.uuid().optional(),
+  /** The version of it that is replaced: refused when its content has changed since. */
+  baseVersion: baseVersionSchema,
 });
 /** What POST /api/skills/import accepts. */
 export type ImportSkillRequest = z.infer<typeof importSkillRequestSchema>;
@@ -107,7 +111,11 @@ export const importGitSkillRequestSchema = gitSourceSchema.extend({
 export type ImportGitSkillRequest = z.infer<typeof importGitSkillRequestSchema>;
 
 /** Body of PUT /api/skills/:name/files: add or overwrite one supporting file; promotes a `file` skill to `dir`. */
-export const writeSkillFileRequestSchema = skillFileContentSchema.extend({ baseVersion: baseVersionSchema });
+export const writeSkillFileRequestSchema = skillFileContentSchema.extend({
+  baseVersion: baseVersionSchema,
+  /** Refuse it when the path already holds a file or folder, whoever made it. */
+  mustBeNew: z.boolean().optional(),
+});
 /** What PUT /api/skills/:name/files accepts. */
 export type WriteSkillFileRequest = z.infer<typeof writeSkillFileRequestSchema>;
 
@@ -253,6 +261,8 @@ export const ApiErrorCode = {
   StaleEdit: 'stale_edit',
   /** An upload's name is taken, and it may replace what has it. */
   SkillExists: 'skill_exists',
+  /** A new file's path already holds something. */
+  PathExists: 'path_exists',
 } as const;
 /** A failure a client can do something about, one of {@link ApiErrorCode}. */
 export type ApiErrorCode = (typeof ApiErrorCode)[keyof typeof ApiErrorCode];

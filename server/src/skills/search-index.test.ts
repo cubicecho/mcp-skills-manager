@@ -5,6 +5,7 @@ import { BODY_PATH, SkillSearchIndex } from './search-index.ts';
 
 function skill(overrides: Partial<Skill> & Pick<Skill, 'name'>): Skill {
   return {
+    id: '01980000-0000-7000-8000-000000000000',
     description: '',
     body: '',
     frontmatter: {},
