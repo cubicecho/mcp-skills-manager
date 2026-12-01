@@ -1,7 +1,6 @@
 import { conflict, ErrorCode, parseOrThrow } from '@cubicecho/server-kit/graphql';
 import type { Skill, SkillFile } from '@mcp-skills/shared';
 import { resolveSelection, singularizeMapper } from '@vantreeseba/drizzle-graphql';
-import { eq } from 'drizzle-orm';
 import { GraphQLError, type GraphQLFieldResolver, type GraphQLResolveInfo } from 'graphql';
 import { z } from 'zod';
 import { statusOf, workspacePath } from '../api/router.ts';
@@ -11,7 +10,6 @@ import { readSkill, readVersionEntries } from '../config/skill-records.ts';
 import { listEntries } from '../config/skill-tree.ts';
 import { EnvVar, MIN_AUTH_TOKEN_LENGTH } from '../core/defaults.ts';
 import { settings } from '../db/tables/settings.ts';
-import { workspaces } from '../db/tables/workspaces.ts';
 import type { Replacement } from '../skills/replacements.ts';
 import { watchChanges } from './changes.ts';
 import type { Context } from './context.ts';
@@ -95,18 +93,6 @@ async function selectedRow(
  */
 function skillRow(call: Call<unknown>, name: string): Promise<unknown> {
   return selectedRow(call, 'skills', call.ctx.store.requireSkill(name).id);
-}
-
-/**
- * Answers a field with a workspace that was just written.
- *
- * @param call - The call.
- * @param slug - Its slug now.
- * @returns The row.
- */
-async function workspaceRow(call: Call<unknown>, slug: string): Promise<unknown> {
-  const [row] = await call.ctx.db.select({ id: workspaces.id }).from(workspaces).where(eq(workspaces.slug, slug));
-  return row === undefined ? null : selectedRow(call, 'workspaces', row.id);
 }
 
 /**
@@ -255,24 +241,22 @@ export const mutations: Readonly<Record<string, Resolver>> = {
   }),
   createWorkspace: field<{ input: Input }>(async (call) => {
     const workspace = await call.ctx.actions.createWorkspace(withoutNulls(call.args.input));
-    return workspaceRow(call, workspace.slug);
+    return selectedRow(call, 'workspaces', workspace.id);
   }),
   updateWorkspace: field<{ id: string; input: Input }>(async (call) => {
-    const { actions, store } = call.ctx;
-    const existing = await store.requireWorkspaceById(requireId(call.args.id));
-    const workspace = await actions.updateWorkspace(existing, withoutNulls(call.args.input, ['skillToolMode']));
-    return workspaceRow(call, workspace.slug);
+    const input = withoutNulls(call.args.input, ['skillToolMode']);
+    const { id } = await call.ctx.actions.updateWorkspace({ id: requireId(call.args.id) }, input);
+    return selectedRow(call, 'workspaces', id);
   }),
   addSkillToWorkspace: field<{ id: string; skillId: string }>(async (call) => {
     const { store } = call.ctx;
-    const { slug } = await store.requireWorkspaceById(requireId(call.args.id));
-    const { name } = store.requireSkill(skillRef({ id: call.args.skillId }));
-    await store.addSkillToWorkspace(slug, name);
-    return workspaceRow(call, slug);
+    const skill = skillRef({ id: call.args.skillId });
+    store.requireSkill(skill);
+    const { id } = await store.addSkillToWorkspace({ id: requireId(call.args.id) }, skill);
+    return selectedRow(call, 'workspaces', id);
   }),
-  deleteWorkspace: field<{ id: string }>(async ({ args, ctx }) => {
-    const { slug } = await ctx.store.requireWorkspaceById(requireId(args.id));
-    await ctx.store.deleteWorkspace(slug);
+  deleteWorkspace: field<{ id: string; baseVersion?: number | null }>(async ({ args, ctx }) => {
+    await ctx.actions.deleteWorkspace({ id: requireId(args.id) }, args.baseVersion ?? undefined);
     return args.id;
   }),
   updateSettings: field<{ input: Input }>(async (call) => {

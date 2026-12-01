@@ -139,6 +139,7 @@ export const WORKSPACE_ROW: WorkspacesQuery['workspaces'][number] = {
   description: 'Server work',
   skillToolMode: null,
   path: '/mcp/w/backend',
+  version: 3,
   cursor: 'after-backend',
 };
 
@@ -165,7 +166,12 @@ export function appRoutes(overrides: ApiRoutes = {}): ApiRoutes {
     Workspaces: { workspaces: [WORKSPACE_ROW] },
     WorkspaceSkills: {
       workspaceSkills: [
-        { workspaceId: WORKSPACE_ID, position: 0, skill: { name: 'commit-messages' }, cursor: 'after-member' },
+        {
+          workspaceId: WORKSPACE_ID,
+          position: 0,
+          skill: { id: A_SKILL_ID, name: 'commit-messages' },
+          cursor: 'after-member',
+        },
       ],
     },
     ...overrides,

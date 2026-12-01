@@ -37,3 +37,13 @@ export const workspaceConfigSchema = z
 
 /** One workspace's parsed config, defaults filled in. */
 export type WorkspaceConfig = z.infer<typeof workspaceConfigSchema>;
+
+/** One workspace as the server keeps it. */
+export const workspaceSchema = workspaceConfigSchema.extend({
+  id: z.uuid(),
+  /** Counts its changes, from 1. An edit carries the one it was based on. */
+  version: z.number().int().positive(),
+});
+
+/** A workspace with its identity and version. */
+export type Workspace = z.infer<typeof workspaceSchema>;

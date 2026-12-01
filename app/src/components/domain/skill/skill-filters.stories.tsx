@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
-import { expect, fn, userEvent, within } from 'storybook/test';
+import { expect, fn, userEvent, waitFor, within } from 'storybook/test';
 import { NO_FILTERS } from '@/lib/skill-list';
 import { SkillFilters } from './skill-filters';
 
@@ -24,6 +24,8 @@ export const NothingFiltered: Story = {
     await userEvent.click(await body.findByRole('combobox', { name: 'Filter by tag' }));
     await userEvent.click(await body.findByRole('option', { name: 'ops' }));
     await expect(args.onChange).toHaveBeenCalledWith({ tag: 'ops' });
+    // The closing list hides the page from assistive technology, which axe would report.
+    await waitFor(() => expect(canvasElement.querySelector('[aria-hidden="true"] input')).toBeNull());
   },
 };
 

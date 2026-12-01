@@ -101,7 +101,7 @@ describe('MCP HTTP router', () => {
     });
 
     it('answers 404 for an unknown workspace and for a disabled one', async () => {
-      await temp.store.saveWorkspace({ name: 'Off', slug: 'off', enabled: false, skills: [] });
+      await temp.store.createWorkspace({ name: 'Off', slug: 'off', enabled: false, skills: [] });
       server = await boot(temp.store);
       const answers = {
         nope: 'Unknown workspace "nope": the workspaces are examples, off',

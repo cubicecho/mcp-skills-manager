@@ -3,6 +3,7 @@ import { useState } from 'react';
 import { BookMarked } from '@/components/app-icons';
 import { ServerStats } from '@/components/domain/server-stats';
 import { NewSkillDialog } from '@/components/domain/skill/new-skill-dialog';
+import { ThemeMenu } from '@/components/domain/theme-menu';
 import { EmptyState } from '@/components/empty-state';
 import { LoadState } from '@/components/load-state';
 import { AppBarItem, Sidebar, SidebarItem, type SidebarItemStatus, SidebarSection } from '@/components/sidebar';
@@ -217,7 +218,7 @@ export function AppLayout({
               iconSlot={<Lock />}
             />
           )}
-          <ThemePicker variant="compact" />
+          <ThemeMenu />
         </>
       }
       // Pages bring their own inset and scroll their own body (PageLayout). Under `md` a skill's file

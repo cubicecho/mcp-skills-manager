@@ -475,7 +475,8 @@ new file over an old one. A body may be 5 MB.
 Files and downloads stay on plain HTTP, which carries bytes better: `POST /api/skills/import`,
 `PUT /api/skills/:name/files`, `GET /api/skills/:name/export` and `/api/transfer`. A REST call on an existing skill may
 add `?skillId=<id>`: it is then answered 404 when that skill is gone, even when another has its name. `PUT …/files` takes `baseVersion` beside the file, and an import that replaces takes
-`skillId` and `baseVersion` in its body.
+`skillId` and `baseVersion` in its body. A workspace edit does the same: `PATCH` takes `baseVersion` in its body, `DELETE` takes `?baseVersion=`,
+`?workspaceId=<id>` names the workspace by id, and `skillIds` lists its members by id.
 
 `GET /healthz` needs no token: `{ ok, version }`, and 503 while the database does not answer.
 

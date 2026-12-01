@@ -140,6 +140,8 @@ export const TYPE_DEFS = `
     description: String
     "Names of skills, in order."
     skills: [String!]
+    "The members by id, instead of \`skills\`. A skill deleted since is left out."
+    skillIds: [UUID!]
     "per-skill or loader. Left out, the server's setting holds."
     skillToolMode: String
   }
@@ -150,10 +152,14 @@ export const TYPE_DEFS = `
     name: String
     enabled: Boolean
     description: String
-    "Every member, in order."
+    "Every member by name, in order."
     skills: [String!]
+    "Every member by id, in order, instead of \`skills\`. A skill deleted since is left out."
+    skillIds: [UUID!]
     "Null clears the override."
     skillToolMode: String
+    "The version the edit was based on. It is refused when the workspace, or which skills it lists, has changed since."
+    baseVersion: Int
   }
 
   "The fields to change; one left out, or null, is kept."
@@ -194,8 +200,8 @@ export const TYPE_DEFS = `
     updateWorkspace(id: UUID!, input: UpdateWorkspaceInput!): Workspace!
     "Appends a skill to a workspace; one already listed stays where it is."
     addSkillToWorkspace(id: UUID!, skillId: UUID!): Workspace!
-    "Returns the id of the workspace it deleted."
-    deleteWorkspace(id: UUID!): UUID!
+    "Returns the id of the workspace it deleted. Refused when it has changed since \`baseVersion\`."
+    deleteWorkspace(id: UUID!, baseVersion: Int): UUID!
     updateSettings(input: UpdateSettingsInput!): Setting!
     "Replaces the stored bearer token, which nothing here reads back. Refused while MCP_SKILLS_TOKEN sets it."
     setAuthToken(token: String!): Boolean!

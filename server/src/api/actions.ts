@@ -1,6 +1,6 @@
 // What an operator does to skills, workspaces and settings, checked once for both doors: the REST API and GraphQL.
 // Agents' tools (gateway/authoring-tools.ts) have their own, narrower, rules and call the same store.
-import type { Skill, WorkspaceConfig } from '@mcp-skills/shared';
+import type { Skill, Workspace } from '@mcp-skills/shared';
 import {
   createSkillFolderRequestSchema,
   createSkillRequestSchema,
@@ -20,7 +20,7 @@ import {
   writeSkillFileRequestSchema,
 } from '@mcp-skills/shared';
 import { z } from 'zod';
-import type { ConfigStore, SkillRef } from '../config/store.ts';
+import type { ConfigStore, SkillRef, WorkspaceRef } from '../config/store.ts';
 import { HttpError } from '../errors.ts';
 import { applyReplacements, type Replacement } from '../skills/replacements.ts';
 import { resolveSkillName } from '../skills/skill-name.ts';
@@ -72,6 +72,21 @@ function requireSlug(slug: string): string {
   return parsed.data;
 }
 
+/**
+ * Says which skills a request lists, by id where it gives ids.
+ *
+ * @param request - The request.
+ * @returns The skills, or undefined when it lists none. Throws 400 when it lists them both ways.
+ */
+function requestedMembers(request: { skills?: string[]; skillIds?: string[] }): SkillRef[] | undefined {
+  const { skills, skillIds } = request;
+  const isListedTwice = skills !== undefined && skillIds !== undefined;
+  if (isListedTwice) {
+    throw new HttpError(HttpStatus.BadRequest, 'List the members in "skills" or in "skillIds", not in both');
+  }
+  return skillIds?.map((id) => ({ id })) ?? skills;
+}
+
 /** The operator's actions. Each parses its request, and throws a ZodError or an HttpError for one it refuses. */
 export interface Actions {
   createSkill: (request: unknown) => Promise<Skill>;
@@ -91,8 +106,9 @@ export interface Actions {
   createFolder: (ref: SkillRef, request: unknown) => Promise<Skill>;
   movePath: (ref: SkillRef, request: unknown) => Promise<Skill>;
   deletePath: (ref: SkillRef, path: unknown, baseVersion: unknown) => Promise<Skill>;
-  createWorkspace: (request: unknown) => Promise<WorkspaceConfig>;
-  updateWorkspace: (existing: WorkspaceConfig, request: unknown) => Promise<WorkspaceConfig>;
+  createWorkspace: (request: unknown) => Promise<Workspace>;
+  updateWorkspace: (ref: WorkspaceRef, request: unknown) => Promise<Workspace>;
+  deleteWorkspace: (ref: WorkspaceRef, baseVersion?: unknown) => Promise<void>;
   updateSettings: (request: unknown) => Promise<void>;
 }
 
@@ -193,37 +209,21 @@ export function createActions(store: ConfigStore): Actions {
       return store.deleteSupportingFile(ref, z.string().parse(path), parseBaseVersion(baseVersion));
     },
     createWorkspace: async (request) => {
-      const { slug: chosen, enabled = true, skills = [], ...fields } = createWorkspaceRequestSchema.parse(request);
+      const { slug: chosen, enabled = true, skills, skillIds, ...fields } = createWorkspaceRequestSchema.parse(request);
       const slug = requireSlug(chosen ?? slugify(fields.name));
-      if (store.getWorkspace(slug) !== undefined) {
-        throw new HttpError(HttpStatus.Conflict, `Workspace "${slug}" already exists`);
-      }
-      return store.saveWorkspace(workspaceConfigSchema.parse({ ...fields, slug, enabled, skills }));
+      const members = requestedMembers({ skills, skillIds });
+      return store.createWorkspace(workspaceConfigSchema.parse({ ...fields, slug, enabled }), members);
     },
-    updateWorkspace: async (existing, request) => {
-      const update = updateWorkspaceRequestSchema.parse(request);
-      // Auto-slug: renaming re-derives the slug (and thus the URL). Keep the old
-      // slug when the name is unchanged so member-only edits never move the URL.
-      const name = update.name ?? existing.name;
-      const slug = update.name !== undefined ? requireSlug(slugify(name)) : existing.slug;
-      const collidesWithAnother = slug !== existing.slug && store.getWorkspace(slug) !== undefined;
-      if (collidesWithAnother) {
-        throw new HttpError(HttpStatus.Conflict, `Workspace "${slug}" already exists`);
-      }
-      // skillToolMode: undefined → keep; null → clear the override (inherit global); a value → set it.
-      const skillToolMode =
-        update.skillToolMode === undefined ? existing.skillToolMode : (update.skillToolMode ?? undefined);
-      const next = workspaceConfigSchema.parse({
-        ...existing,
-        name,
-        slug,
-        enabled: update.enabled ?? existing.enabled,
-        description: update.description ?? existing.description,
-        skills: update.skills ?? existing.skills,
-        skillToolMode,
-      });
-      return store.saveWorkspace(next, existing.slug);
+    updateWorkspace: async (ref, request) => {
+      const { baseVersion, skills, skillIds, ...fields } = updateWorkspaceRequestSchema.parse(request);
+      const members = requestedMembers({ skills, skillIds });
+      // A new name makes a new slug, and with it the endpoint's address.
+      const slug = fields.name === undefined ? undefined : requireSlug(slugify(fields.name));
+      const patch = { ...fields, slug, skills: members };
+      const given = Object.fromEntries(Object.entries(patch).filter(([, value]) => value !== undefined));
+      return store.updateWorkspace(ref, given, baseVersion);
     },
+    deleteWorkspace: async (ref, baseVersion) => store.deleteWorkspace(ref, parseBaseVersion(baseVersion)),
     updateSettings: async (request) => {
       await store.updateSettings(updateSettingsRequestSchema.parse(request));
     },

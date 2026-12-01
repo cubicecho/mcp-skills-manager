@@ -75,7 +75,7 @@ describe('the API client', () => {
           });
     });
     const workspaces = await listWorkspaces();
-    expect(workspaces.map(({ slug, skills }) => [slug, skills])).toEqual([
+    expect(workspaces.map(({ slug, skills }) => [slug, skills.map((skill) => skill.name)])).toEqual([
       ['a', ['three']],
       ['b', ['one', 'two']],
     ]);

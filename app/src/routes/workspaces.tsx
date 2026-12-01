@@ -33,7 +33,7 @@ function DeleteWorkspaceButton({ workspace }: { workspace: Workspace }) {
       name={workspace.name}
       title={`Delete workspace "${workspace.name}"?`}
       description="This removes the workspace and its endpoint. The skills themselves are not deleted."
-      onConfirm={() => remove.mutate(workspace.id, { onError: toast.apiError })}
+      onConfirm={() => remove.mutate(workspace, { onError: toast.apiError })}
     />
   );
 }

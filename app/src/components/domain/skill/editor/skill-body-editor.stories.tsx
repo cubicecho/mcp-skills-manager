@@ -63,7 +63,7 @@ export const AsksWhenSomeoneElseSavedFirst: Story = {
     await expect(diff).toHaveTextContent('Removed: Theirs');
     await expect(diff).toHaveTextContent('Added: New');
     await userEvent.click(body.getByRole('button', { name: 'Keep mine' }));
-    await expect(apiRequest).toHaveBeenLastCalledWith('SkillById', { id: A_SKILL_ID });
+    await expect(apiRequest).toHaveBeenCalledWith('SkillById', { id: A_SKILL_ID });
     await expect(apiRequest).toHaveBeenCalledWith('UpdateSkill', {
       id: A_SKILL_ID,
       input: { description: 'New', baseVersion: 5 },

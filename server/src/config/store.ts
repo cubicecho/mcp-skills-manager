@@ -11,6 +11,7 @@ import type {
   SkillVersionDetail,
   SkillVersionSummary,
   UpdateSkillRequest,
+  Workspace,
   WorkspaceConfig,
 } from '@mcp-skills/shared';
 import {
@@ -85,7 +86,22 @@ export interface ConfigState {
   /** Every skill, sorted by name. */
   skills: Skill[];
   /** Every workspace, sorted by display name. */
-  workspaces: WorkspaceConfig[];
+  workspaces: Workspace[];
+}
+
+/** Which workspace a call means: by slug, or by id, which a later workspace of the same slug does not have. */
+export type WorkspaceRef = string | { id: string };
+
+/** A change to a workspace. */
+export interface WorkspacePatch {
+  name?: string;
+  slug?: string;
+  enabled?: boolean;
+  description?: string;
+  /** Every member, in order. */
+  skills?: readonly SkillRef[];
+  /** Null clears the override. */
+  skillToolMode?: WorkspaceConfig['skillToolMode'] | null;
 }
 
 /** How a store starts. */
@@ -203,6 +219,16 @@ function goneSkill(): HttpError {
  */
 function takenName(name: string): HttpError {
   return new HttpError(HttpStatus.Conflict, `Skill "${name}" already exists`);
+}
+
+/**
+ * Says a workspace's slug is taken.
+ *
+ * @param slug - The slug.
+ * @returns The error.
+ */
+function takenSlug(slug: string): HttpError {
+  return new HttpError(HttpStatus.Conflict, `Workspace "${slug}" already exists`);
 }
 
 /**
@@ -366,11 +392,9 @@ export class ConfigStore extends EventEmitter<{ change: [ConfigState]; usage: []
   /** The catalogue, keyed by canonical skill name. */
   private skills = new Map<string, Skill>();
   /** Workspaces keyed by slug. */
-  private workspaces = new Map<string, WorkspaceConfig>();
+  private workspaces = new Map<string, Workspace>();
   /** The last database access queued; each waits for the one before, so writes land in the order they were made. */
   private queue: Promise<unknown> = Promise.resolve();
-  /** Counts changes to the settings and workspaces, so a reload can tell its read is out of date. */
-  private changes = 0;
   /** Whether changes are emitted: from `startAnnouncing` until `close`. */
   private isAnnouncing = false;
   /** The `change` waiting for a burst of changes to end; null when none is waiting. */
@@ -429,17 +453,26 @@ export class ConfigStore extends EventEmitter<{ change: [ConfigState]; usage: []
       return;
     }
     console.log('No skills or workspaces found; seeding a starter skill and workspace.');
+    // Another server starting on the same database may get there first.
+    await this.unlessTaken(() => this.createSkill(STARTER_SKILL));
+    await this.unlessTaken(() => this.createWorkspace(workspaceConfigSchema.parse(STARTER_WORKSPACE)));
+  }
+
+  /**
+   * Makes something, unless another server has: then it reads what that one made.
+   *
+   * @param make - Makes it.
+   */
+  private async unlessTaken(make: () => Promise<unknown>): Promise<void> {
     try {
-      await this.createSkill(STARTER_SKILL);
+      await make();
     } catch (error) {
-      const isSeededElsewhere = error instanceof HttpError && error.status === HttpStatus.Conflict;
-      if (isSeededElsewhere === false) {
+      const isTaken = error instanceof HttpError && error.status === HttpStatus.Conflict;
+      if (isTaken === false) {
         throw error;
       }
-      // Another server starting on the same database got there first.
       await this.loadAll();
     }
-    await this.saveWorkspace(workspaceConfigSchema.parse(STARTER_WORKSPACE));
   }
 
   /**
@@ -530,7 +563,6 @@ export class ConfigStore extends EventEmitter<{ change: [ConfigState]; usage: []
       const next = records.storedSettings(settingsFileSchema.parse({ ...this.settings, ...patch }));
       await records.updateSettings(this.db, next);
       this.settings = next;
-      this.changes += 1;
       this.scheduleChange();
       return next;
     });
@@ -874,7 +906,7 @@ export class ConfigStore extends EventEmitter<{ change: [ConfigState]; usage: []
   private mapWorkspaceSkills(map: (name: string) => string | undefined): void {
     for (const workspace of this.workspaces.values()) {
       const skills = workspace.skills.flatMap((name) => map(name) ?? []);
-      this.setWorkspace(workspace.slug, { ...workspace, skills });
+      this.workspaces.set(workspace.slug, { ...workspace, skills });
     }
   }
 
@@ -1500,7 +1532,7 @@ export class ConfigStore extends EventEmitter<{ change: [ConfigState]; usage: []
    *
    * @returns The workspaces sorted by display name.
    */
-  getWorkspaces(): WorkspaceConfig[] {
+  getWorkspaces(): Workspace[] {
     return [...this.workspaces.values()].sort(byName);
   }
 
@@ -1510,7 +1542,7 @@ export class ConfigStore extends EventEmitter<{ change: [ConfigState]; usage: []
    * @param slug - Workspace slug.
    * @returns The workspace, or undefined when there is none.
    */
-  getWorkspace(slug: string): WorkspaceConfig | undefined {
+  getWorkspace(slug: string): Workspace | undefined {
     return this.workspaces.get(slug);
   }
 
@@ -1521,7 +1553,7 @@ export class ConfigStore extends EventEmitter<{ change: [ConfigState]; usage: []
    * @returns The workspace.
    * @throws HttpError 404 when no workspace has that slug.
    */
-  requireWorkspace(slug: string): WorkspaceConfig {
+  requireWorkspace(slug: string): Workspace {
     const workspace = this.workspaces.get(slug);
     if (!workspace) {
       throw new HttpError(HttpStatus.NotFound, `Unknown workspace "${slug}"`, this.knownWorkspaces());
@@ -1530,115 +1562,209 @@ export class ConfigStore extends EventEmitter<{ change: [ConfigState]; usage: []
   }
 
   /**
-   * Creates or replaces a workspace.
+   * Finds the skills a workspace is to list.
    *
-   * @param config - Workspace to store, keyed by its slug.
-   * @param [previousSlug] - The slug it had, when it is being renamed: the same workspace moves to the new one.
-   * @returns The stored workspace, with members that no longer exist dropped.
+   * @param members - The skills, named as they are now.
+   * @returns Their ids, each once; one that is not there is left out.
    */
-  async saveWorkspace(config: WorkspaceConfig, previousSlug: string = config.slug): Promise<WorkspaceConfig> {
-    const parsed = workspaceConfigSchema.parse(config);
-    // A workspace only lists live skills: silently drop any member that no longer exists.
-    const members = parsed.skills.flatMap((name) => this.skills.get(name) ?? []);
-    const pruned = records.storedWorkspace({ ...parsed, skills: members.map((skill) => skill.name) });
-    const write = () => {
-      // A rename or delete queued ahead of this one has since taken effect: ids say which skills were meant.
-      const skills = members.flatMap(({ id }) => this.findSkill(id)?.name ?? []);
-      return this.db.transaction(async (tx) => {
-        if (previousSlug !== pruned.slug) {
-          await records.moveWorkspace(tx, previousSlug, pruned.slug);
-        }
-        await records.upsertWorkspace(tx, { ...pruned, skills });
-      });
-    };
-    await this.changeWorkspace(previousSlug, pruned, write);
-    return this.workspaces.get(pruned.slug) ?? pruned;
+  private memberIds(members: readonly SkillRef[]): string[] {
+    const ids = members.flatMap((ref) => (typeof ref === 'string' ? (this.getSkill(ref)?.id ?? []) : ref.id));
+    return [...new Set(ids)];
+  }
+
+  /**
+   * Creates a workspace.
+   *
+   * @param config - What it holds.
+   * @param [members] - Its skills, instead of the names in `config`.
+   * @returns The workspace as stored, with members that no longer exist dropped.
+   * @throws HttpError 409 when the slug is taken.
+   */
+  async createWorkspace(config: WorkspaceConfig, members: readonly SkillRef[] = config.skills): Promise<Workspace> {
+    const { skills: _names, ...content } = records.storedWorkspace(workspaceConfigSchema.parse(config));
+    // Now, so that a rename queued ahead of the write does not lose a member.
+    const skillIds = this.memberIds(members);
+    return this.enqueue(async () => {
+      const id = await this.db.transaction((tx) => records.insertWorkspace(tx, { ...content, skillIds }));
+      if (id === null) {
+        throw takenSlug(content.slug);
+      }
+      return this.reloadWorkspace(id);
+    });
+  }
+
+  /**
+   * Changes a workspace.
+   *
+   * @param ref - The workspace.
+   * @param patch - The fields to change; one left out is kept.
+   * @param [baseVersion] - The version the change was based on. Throws 409 when the workspace has changed since.
+   * @returns The workspace as stored, with members that no longer exist dropped.
+   * @throws HttpError 404 when it is not there, 409 when the new slug is taken.
+   */
+  async updateWorkspace(ref: WorkspaceRef, patch: WorkspacePatch, baseVersion?: number): Promise<Workspace> {
+    const { skills, ...fields } = patch;
+    const skillIds = skills && this.memberIds(skills);
+    return this.changeWorkspace(ref, baseVersion, async (tx, locked) => {
+      const { name, slug, enabled, description, skillToolMode } = locked.row;
+      const present = { name, slug, enabled, description, skillToolMode, skillIds: locked.skillIds };
+      const next = { ...present, ...fields, ...(skillIds && { skillIds }) };
+      await this.requireFreeSlug(tx, next.slug, locked.row.id);
+      const isSame = JSON.stringify(next) === JSON.stringify(present);
+      if (isSame === false) {
+        await records.saveWorkspace(tx, locked, next);
+      }
+    });
   }
 
   /**
    * Removes a workspace.
    *
-   * @param slug - Workspace slug.
-   * @throws HttpError 404 when no workspace has the slug.
+   * @param ref - The workspace.
+   * @param [baseVersion] - The version it was last seen at. Throws 409 when it has changed since.
+   * @throws HttpError 404 when it is not there.
    */
-  async deleteWorkspace(slug: string): Promise<void> {
-    this.requireWorkspace(slug);
-    await this.changeWorkspace(slug, undefined, () => records.deleteWorkspace(this.db, slug));
-  }
-
-  /**
-   * Finds the workspace that has an id.
-   *
-   * @param id - The workspace's id.
-   * @returns The workspace.
-   * @throws HttpError 404 when there is none.
-   */
-  async requireWorkspaceById(id: string): Promise<WorkspaceConfig> {
-    const slug = await this.enqueue(() => records.workspaceSlug(this.db, id));
-    const workspace = slug === null ? undefined : this.workspaces.get(slug);
-    if (workspace === undefined) {
-      throw new HttpError(HttpStatus.NotFound, 'That workspace has been deleted', this.knownWorkspaces());
-    }
-    return workspace;
-  }
-
-  /**
-   * Applies a workspace change in memory at once, so the next one builds on it, then stores it.
-   *
-   * @param slug - The slug the workspace has.
-   * @param next - The workspace; undefined removes it.
-   * @param write - Stores it.
-   * @returns Nothing once stored. A refused write puts back what was there, unless it has changed again.
-   */
-  private async changeWorkspace(
-    slug: string,
-    next: WorkspaceConfig | undefined,
-    write: () => Promise<void>,
-  ): Promise<void> {
-    const previous = this.workspaces.get(slug);
-    const nextSlug = next?.slug ?? slug;
-    this.setWorkspace(slug, undefined);
-    this.setWorkspace(nextSlug, next);
-    try {
-      await this.enqueue(write);
-    } catch (error) {
-      if (this.workspaces.get(nextSlug) === next) {
-        this.setWorkspace(nextSlug, undefined);
-        this.setWorkspace(slug, previous);
-      }
-      throw error;
-    }
-    this.scheduleChange();
-  }
-
-  /**
-   * Sets or removes a workspace in memory.
-   *
-   * @param slug - The workspace's slug.
-   * @param config - The workspace; undefined removes it.
-   */
-  private setWorkspace(slug: string, config: WorkspaceConfig | undefined): void {
-    this.changes += 1;
-    if (config === undefined) {
-      this.workspaces.delete(slug);
-    } else {
-      this.workspaces.set(slug, config);
-    }
+  async deleteWorkspace(ref: WorkspaceRef, baseVersion?: number): Promise<void> {
+    const { id } = this.workspaceFor(ref);
+    await this.enqueue(async () => {
+      await this.db.transaction(async (tx) => {
+        await this.lockFresh(tx, id, baseVersion);
+        await records.deleteWorkspace(tx, id);
+      });
+      this.forgetWorkspace(id);
+      this.scheduleChange();
+    });
   }
 
   /**
    * Appends a skill to a workspace's member list; a no-op when it is already listed.
    *
-   * @param slug - Workspace slug.
-   * @param name - Skill slug; a name no skill has is dropped again on save.
+   * @param ref - The workspace.
+   * @param skill - The skill; one that is not there is left out.
    * @returns The workspace as stored.
    */
-  async addSkillToWorkspace(slug: string, name: string): Promise<WorkspaceConfig> {
-    const workspace = this.requireWorkspace(slug);
-    if (workspace.skills.includes(name)) {
-      return workspace;
+  async addSkillToWorkspace(ref: WorkspaceRef, skill: SkillRef): Promise<Workspace> {
+    const added = this.memberIds([skill]);
+    return this.changeWorkspace(ref, undefined, async (tx, locked) => {
+      const missing = added.filter((id) => locked.skillIds.includes(id) === false);
+      if (missing.length > 0) {
+        const { name, slug, enabled, description, skillToolMode } = locked.row;
+        const skillIds = [...locked.skillIds, ...missing];
+        await records.saveWorkspace(tx, locked, { name, slug, enabled, description, skillToolMode, skillIds });
+      }
+    });
+  }
+
+  /**
+   * Finds the workspace a call means.
+   *
+   * @param ref - Its slug, or its id.
+   * @returns The workspace.
+   * @throws HttpError 404 when it is not there.
+   */
+  workspaceFor(ref: WorkspaceRef): Workspace {
+    if (typeof ref === 'string') {
+      return this.requireWorkspace(ref);
     }
-    return this.saveWorkspace({ ...workspace, skills: [...workspace.skills, name] });
+    const workspace = [...this.workspaces.values()].find(({ id }) => id === ref.id);
+    if (workspace === undefined) {
+      throw this.goneWorkspace();
+    }
+    return workspace;
+  }
+
+  /**
+   * Changes a workspace in one transaction, in turn with every other change, and puts what is then stored in memory.
+   *
+   * @param ref - The workspace.
+   * @param baseVersion - The version the change was based on; undefined skips the check.
+   * @param edit - Stores the change, given the workspace as it is.
+   * @returns The workspace as stored.
+   */
+  private async changeWorkspace(
+    ref: WorkspaceRef,
+    baseVersion: number | undefined,
+    edit: (tx: Transaction, locked: records.LockedWorkspace) => Promise<void>,
+  ): Promise<Workspace> {
+    const { id } = this.workspaceFor(ref);
+    return this.enqueue(async () => {
+      await this.db.transaction(async (tx) => edit(tx, await this.lockFresh(tx, id, baseVersion)));
+      return this.reloadWorkspace(id);
+    });
+  }
+
+  /**
+   * Locks a workspace for a change, refusing one based on a version since changed.
+   *
+   * @param tx - The transaction.
+   * @param id - The workspace's id.
+   * @param baseVersion - The version the change was based on; undefined skips the check.
+   * @returns The workspace as it is.
+   * @throws HttpError 404 when it is gone, 409 when it has changed.
+   */
+  private async lockFresh(
+    tx: Transaction,
+    id: string,
+    baseVersion: number | undefined,
+  ): Promise<records.LockedWorkspace> {
+    const locked = await records.lockWorkspace(tx, id);
+    if (locked === null) {
+      throw this.goneWorkspace();
+    }
+    const { name, version } = locked.row;
+    const isStale = baseVersion !== undefined && baseVersion !== version;
+    if (isStale) {
+      throw staleEdit(`Workspace "${name}" has changed since version ${baseVersion}: it is now at version ${version}`);
+    }
+    return locked;
+  }
+
+  /**
+   * Refuses a slug another workspace has.
+   *
+   * @param tx - The transaction.
+   * @param slug - The slug.
+   * @param id - The workspace that is to have it.
+   * @throws HttpError 409 when it is taken.
+   */
+  private async requireFreeSlug(tx: Transaction, slug: string, id: string): Promise<void> {
+    const holder = await records.workspaceWithSlug(tx, slug);
+    const isTaken = holder !== null && holder !== id;
+    if (isTaken) {
+      throw takenSlug(slug);
+    }
+  }
+
+  /**
+   * Reads a workspace from the database and puts it in memory.
+   *
+   * @param id - Its id.
+   * @returns The workspace.
+   */
+  private async reloadWorkspace(id: string): Promise<Workspace> {
+    const workspace = await records.readWorkspace(this.db, id);
+    this.forgetWorkspace(id);
+    this.workspaces.set(workspace.slug, workspace);
+    this.scheduleChange();
+    return workspace;
+  }
+
+  /**
+   * Takes a workspace out of memory.
+   *
+   * @param id - Its id.
+   */
+  private forgetWorkspace(id: string): void {
+    this.workspaces = new Map([...this.workspaces].filter(([, workspace]) => workspace.id !== id));
+  }
+
+  /**
+   * Says a workspace is not there any more.
+   *
+   * @returns The error.
+   */
+  private goneWorkspace(): HttpError {
+    return new HttpError(HttpStatus.NotFound, 'That workspace has been deleted', this.knownWorkspaces());
   }
 
   /**
@@ -1666,21 +1792,18 @@ export class ConfigStore extends EventEmitter<{ change: [ConfigState]; usage: []
 
   /** Replaces the in-memory settings, skills and workspaces with what is stored. */
   private async loadAll(): Promise<void> {
-    const startedAt = this.changes;
-    await this.enqueue(() => this.loadRecords(startedAt));
+    await this.enqueue(() => this.loadRecords());
   }
 
   /**
    * Replaces the in-memory settings, workspaces and skills with the database's, generating an auth token when auth is
    * enforced and none is configured.
    *
-   * @param startedAt - How many changes there had been when the load was asked for.
-   *
    * @remarks
-   * A change made since is newer than what it read, so it keeps what is in memory then. A token is never logged:
+   * Every change is queued as this is, so none can be newer than what it read. A token is never logged:
    * `mcp-skills token` shows a generated one.
    */
-  private async loadRecords(startedAt: number): Promise<void> {
+  private async loadRecords(): Promise<void> {
     const loaded = (await records.readSettings(this.db)) ?? settingsFileSchema.parse({});
     const workspaces = await records.readWorkspaces(this.db);
     const skills = await skillRecords.readSkills(this.db);
@@ -1689,11 +1812,7 @@ export class ConfigStore extends EventEmitter<{ change: [ConfigState]; usage: []
     const settings = needsGeneratedToken
       ? { ...loaded, authToken: await records.claimAuthToken(this.db, randomBytes(AUTH_TOKEN_BYTES).toString('hex')) }
       : loaded;
-    // Skill changes are queued as this is, so none can be newer.
     this.skills = new Map(skills.map((skill) => [skill.name, skill]));
-    if (this.changes !== startedAt) {
-      return;
-    }
     this.settings = settings;
     this.workspaces = new Map(workspaces.map((workspace) => [workspace.slug, workspace]));
   }

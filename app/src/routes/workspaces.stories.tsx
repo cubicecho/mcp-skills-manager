@@ -25,7 +25,7 @@ export const DeletesOnceConfirmed: Story = {
     const body = within(canvasElement.ownerDocument.body);
     await userEvent.click(await body.findByRole('button', { name: 'Delete Backend' }));
     await userEvent.click(await body.findByRole('button', { name: 'Delete' }));
-    await expect(apiRequest).toHaveBeenCalledWith('DeleteWorkspace', { id: WORKSPACE_ID });
+    await expect(apiRequest).toHaveBeenCalledWith('DeleteWorkspace', { id: WORKSPACE_ID, baseVersion: 3 });
   },
 };
 
