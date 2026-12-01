@@ -1,7 +1,7 @@
 import type { TypedDocumentNode } from '@graphql-typed-document-node/core';
 import { type ApiError, ApiErrorCode, HttpStatus } from '@mcp-skills/shared';
 import { print } from 'graphql';
-import { getToken, requireAuth } from './auth';
+import { getToken, refuseSession } from './session';
 
 /** Where the server answers GraphQL. */
 export const GRAPHQL_PATH = '/graphql';
@@ -38,6 +38,7 @@ const STATUS_OF: Readonly<Record<string, HttpStatus>> = Object.freeze({
   GRAPHQL_VALIDATION_FAILED: HttpStatus.BadRequest,
   QUERY_TOO_COMPLEX: HttpStatus.BadRequest,
   UNAUTHENTICATED: HttpStatus.Unauthorized,
+  FORBIDDEN: HttpStatus.Forbidden,
   NOT_FOUND: HttpStatus.NotFound,
   CONFLICT: HttpStatus.Conflict,
 });
@@ -54,7 +55,7 @@ interface RequestOptions {
 }
 
 /**
- * Sends a request with the stored bearer token in its header, raising the needs-auth flag on a 401.
+ * Sends a request with the session's token in its header, asking to sign in on a 401.
  *
  * @param path - Request path.
  * @param [options] - The method, the JSON body, the media type asked for, and what ends it.
@@ -76,7 +77,7 @@ export async function authorizedFetch(
     signal,
   });
   if (response.status === HttpStatus.Unauthorized) {
-    requireAuth();
+    refuseSession(token);
   }
   return response;
 }

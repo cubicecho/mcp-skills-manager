@@ -44,7 +44,6 @@ fragment ServerStatusFields on ServerStatus {
   uptimeSeconds
   skillCount
   workspaceCount
-  authEnabled
   port
 }
 
@@ -245,6 +244,117 @@ mutation UpdateSettings($input: UpdateSettingsInput!) {
 mutation Reload {
   reload {
     ...ServerStatusFields
+  }
+}
+
+fragment SsoSetupFields on SsoSetup {
+  canPair
+  maxProviders
+  setupEndsAt
+  providers {
+    id
+    name
+    source
+    issuer
+    redirectUri
+  }
+}
+
+fragment ApiKeyFields on ApiKey {
+  id
+  name
+  start
+  createdAt
+  expiresAt
+  lastUsedAt
+}
+
+# Asked signed out, by the sign-in page.
+query SignInOptions {
+  authConfig {
+    isLocal
+    providers {
+      id
+      name
+      signInUrl
+    }
+  }
+  ssoSetup {
+    ...SsoSetupFields
+  }
+}
+
+query Me {
+  me {
+    id
+    email
+    name
+    role
+  }
+}
+
+query ApiKeys {
+  apiKeys {
+    ...ApiKeyFields
+  }
+}
+
+query MySessions {
+  mySessions {
+    id
+    createdAt
+    expiresAt
+    userAgent
+    isCurrent
+  }
+}
+
+mutation SignInLocally {
+  signInLocally {
+    token
+  }
+}
+
+mutation VerifySignIn($token: String!) {
+  verifySignIn(token: $token) {
+    token
+  }
+}
+
+mutation SignOut {
+  signOut
+}
+
+mutation EndSession($id: UUID!) {
+  endSession(id: $id)
+}
+
+mutation EndOtherSessions {
+  endOtherSessions
+}
+
+mutation CreateApiKey($name: String!, $expiresInDays: Int) {
+  createApiKey(name: $name, expiresInDays: $expiresInDays) {
+    key
+    apiKey {
+      ...ApiKeyFields
+    }
+  }
+}
+
+mutation RevokeApiKey($id: UUID!) {
+  revokeApiKey(id: $id)
+}
+
+mutation PairSso($setupUrl: String!) {
+  pairSso(setupUrl: $setupUrl) {
+    ...SsoSetupFields
+  }
+}
+
+mutation UnpairSso($id: String!) {
+  unpairSso(id: $id) {
+    ...SsoSetupFields
   }
 }
 

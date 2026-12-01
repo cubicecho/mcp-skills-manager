@@ -1,6 +1,6 @@
-import { createRootRoute, Outlet } from '@tanstack/react-router';
+import { createRootRoute, Outlet, useLocation } from '@tanstack/react-router';
 import { AppLayout } from '@/components/layouts/app-layout';
-import { TokenGate } from '@/components/layouts/token-gate';
+import { SignInGate } from '@/components/layouts/sign-in-gate';
 import { useThemePreference } from '@/components/ui/theme-preference';
 import { ToastProvider } from '@/components/ui/toast';
 import { TooltipProvider } from '@/components/ui/tooltip';
@@ -11,15 +11,19 @@ export const Route = createRootRoute({
   component: RootComponent,
 });
 
-/** The app shell: tooltips, toasts and the token gate around the layout that holds the current page. */
+/** The pages of signing in, which have no frame and ask for no session. */
+const SIGN_IN_PAGES: readonly string[] = ['/login', '/auth/sso'];
+
+/** The app shell: tooltips, toasts and the sign-in gate around the layout that holds the current page. */
 function RootComponent() {
+  const isSigningIn = useLocation({ select: ({ pathname }) => SIGN_IN_PAGES.includes(pathname) });
   // Applies the stored theme on every screen and keeps System following the device.
   useThemePreference();
   useLiveUpdates();
   return (
     <TooltipProvider>
       <ToastProvider>
-        <TokenGate contentSlot={<AppLayout contentSlot={<Outlet />} />} />
+        {isSigningIn ? <Outlet /> : <SignInGate contentSlot={<AppLayout contentSlot={<Outlet />} />} />}
       </ToastProvider>
     </TooltipProvider>
   );

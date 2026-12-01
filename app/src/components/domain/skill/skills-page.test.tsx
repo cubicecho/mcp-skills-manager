@@ -20,6 +20,7 @@ const updateSkill = vi.fn();
 vi.mock('@/lib/queries', () => ({
   useSkills: () => ({ data: skills, isPending: false, isError: false, error: null, refetch: vi.fn() }),
   useServerStatus: () => ({ data: { port: 3001 } }),
+  useSignInOptions: () => ({ data: undefined }),
   useDeleteSkill: () => ({ mutate: vi.fn(), isPending: false }),
   useUpdateSkill: () => ({ mutate: updateSkill, isPending: false }),
 }));

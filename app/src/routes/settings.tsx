@@ -1,5 +1,8 @@
 import { createFileRoute } from '@tanstack/react-router';
 import { CardLayout } from '@/components/card-layout';
+import { ApiKeysCard } from '@/components/domain/auth/api-keys-card';
+import { SessionsCard } from '@/components/domain/auth/sessions-card';
+import { SignInSetupCard } from '@/components/domain/auth/sign-in-setup-card';
 import { ToggleRow } from '@/components/domain/toggle-row';
 import { PageLayout } from '@/components/page-layout';
 import { PropertyList, PropertyRow } from '@/components/property-list';
@@ -28,8 +31,7 @@ function McpOptionsCard() {
       title="MCP options"
       description={
         <>
-          How the <Code>/mcp</Code> endpoints behave. Workspaces can override tool exposure per endpoint, and every
-          setting stays behind the same bearer auth.
+          How the <Code>/mcp</Code> endpoints behave. Workspaces can override tool exposure per endpoint.
         </>
       }
       loading={isPending}
@@ -125,7 +127,7 @@ function LanDiscoveryCard() {
             title="Advertise on the local network"
             description={
               settings.lanAdvertise
-                ? 'Announced over mDNS. Connecting still needs the bearer token when auth is on.'
+                ? 'Announced over mDNS. Connecting still needs an API key, unless this server asks for none.'
                 : 'Not announced. Clients need this server’s address to connect.'
             }
             checked={settings.lanAdvertise}
@@ -147,7 +149,7 @@ function LanDiscoveryCard() {
   );
 }
 
-/** Server status, the MCP options, network discovery, a reload-from-disk button and the stdio command line. */
+/** Server status, API keys and sign-in, the MCP options, network discovery, a reload-from-disk button and the stdio command line. */
 function SettingsPage() {
   const toast = useToasts();
   const { data, isPending } = useServerStatus();
@@ -183,12 +185,17 @@ function SettingsPage() {
                     <PropertyRow key="uptime" label="Uptime" value={formatDuration(data.uptimeSeconds)} />,
                     <PropertyRow key="skills" label="Skills" value={String(data.skillCount)} />,
                     <PropertyRow key="workspaces" label="Workspaces" value={String(data.workspaceCount)} />,
-                    <PropertyRow key="auth" label="Auth" value={data.authEnabled ? 'bearer token' : 'disabled'} />,
                   ]}
                 />
               )
             }
           />
+
+          <ApiKeysCard />
+
+          <SignInSetupCard />
+
+          <SessionsCard />
 
           <McpOptionsCard />
 

@@ -63,7 +63,7 @@ function createComponentRouter(Story: () => React.ReactNode) {
  * @returns The story inside its providers.
  *
  * @remarks
- * A story with `parameters.route` renders the whole app at that path, token gate and frame included; any other story
+ * A story with `parameters.route` renders the whole app at that path, sign-in gate and frame included; any other story
  * renders its component with tooltips and toasts around it.
  */
 export const withProviders: Decorator = (Story, { parameters }) => {

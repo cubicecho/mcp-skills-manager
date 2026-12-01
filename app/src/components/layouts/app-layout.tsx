@@ -1,4 +1,4 @@
-import { createLink, useLocation, useMatchRoute } from '@tanstack/react-router';
+import { createLink, useLocation, useMatchRoute, useRouter } from '@tanstack/react-router';
 import { useState } from 'react';
 import { BookMarked } from '@/components/app-icons';
 import { ServerStats } from '@/components/domain/server-stats';
@@ -9,11 +9,10 @@ import { LoadState } from '@/components/load-state';
 import { AppBarItem, Sidebar, SidebarItem, type SidebarItemStatus, SidebarSection } from '@/components/sidebar';
 import { SidebarLayout } from '@/components/split-layout';
 import { Button } from '@/components/ui/button';
-import { FileText, Folder, Layers, Lock, Plus, Settings } from '@/components/ui/icons';
+import { FileText, Folder, Layers, LogOut, Plus, Settings } from '@/components/ui/icons';
 import { ThemePicker } from '@/components/ui/theme-picker';
 import type { SkillSummary } from '@/lib/api';
-import { clearToken, requireAuth } from '@/lib/auth';
-import { useServerStatus, useSkills } from '@/lib/queries';
+import { useServerStatus, useSignInOptions, useSignOut, useSkills } from '@/lib/queries';
 import { skillFileCount } from '@/lib/skill';
 import { SKILL_STATUS, skillStatuses } from '@/lib/skill-status';
 import type { SlotNode } from '@/lib/utils';
@@ -53,10 +52,25 @@ function isActive(to: NavTo, pathname: string): boolean {
   return pathname === to || pathname.startsWith(`${to}/`);
 }
 
-/** Clears the stored bearer token and brings the token gate back — for shared machines. */
-function lock() {
-  clearToken();
-  requireAuth();
+/**
+ * Gives a way to sign out, where there is one: not where whoever opens the app is signed in.
+ *
+ * @returns Signs out, once the page has let the reader leave it; undefined where that makes no sense.
+ */
+function useLeave(): (() => Promise<void>) | undefined {
+  const router = useRouter();
+  const { data } = useSignInOptions();
+  const { mutate } = useSignOut();
+  if (data === undefined || data.isLocal) {
+    return undefined;
+  }
+  return async () => {
+    // A page with unsaved edits asks first, and may keep the reader here.
+    await router.navigate({ to: '/' });
+    if (router.state.location.pathname === '/') {
+      mutate();
+    }
+  };
 }
 
 /** The app's mark and name. */
@@ -168,6 +182,7 @@ export function AppLayout({
   contentSlot: SlotNode;
 }) {
   const { data: status } = useServerStatus();
+  const leave = useLeave();
   const pathname = useLocation({ select: (location) => location.pathname });
 
   return (
@@ -195,7 +210,7 @@ export function AppLayout({
                   active={isActive(to, pathname)}
                 />
               ))}
-              {status?.authEnabled && <SidebarItem label="Lock" iconSlot={<Lock />} onClick={lock} />}
+              {leave && <SidebarItem label="Sign out" iconSlot={<LogOut />} onClick={() => void leave()} />}
               <ThemePicker variant="compact" />
             </>
           }
@@ -208,14 +223,13 @@ export function AppLayout({
       navLabel="Main"
       actionSlot={
         <>
-          {status?.authEnabled && (
+          {leave && (
             <Button
               variant="ghost"
               size="icon-sm"
-              aria-label="Lock"
-              hint="Forget the stored token"
-              onClick={lock}
-              iconSlot={<Lock />}
+              aria-label="Sign out"
+              onClick={() => void leave()}
+              iconSlot={<LogOut />}
             />
           )}
           <ThemeMenu />
