@@ -1,5 +1,6 @@
-import { execFile } from 'node:child_process';
-import { mkdtemp, readFile, rm, stat } from 'node:fs/promises';
+import { execFile, spawn } from 'node:child_process';
+import { mkdir, mkdtemp, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
+import { createServer } from 'node:http';
 import { networkInterfaces, tmpdir } from 'node:os';
 import path from 'node:path';
 import { promisify } from 'node:util';
@@ -207,6 +208,27 @@ describe('the mcp-skills bin', { timeout: PROCESS_TEST_TIMEOUT_MS }, () => {
     expect((await signIn.json()).errors[0].extensions.code).toBe('FORBIDDEN');
     expect((await fetch(`http://127.0.0.1:${open.port}/mcp`, { method: 'POST' })).status).toBe(401);
     await open.stop();
+  });
+
+  it('exports nothing past an older version that has the data dir open, and says to stop it', async () => {
+    // The cleanup stops whatever the state file names.
+    const sleeper = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)']);
+    const older = createServer((_req, res) => res.writeHead(500).end());
+    await new Promise<void>((resolve) => older.listen(0, '127.0.0.1', resolve));
+    try {
+      const address = older.address();
+      const port = typeof address === 'object' ? address?.port : undefined;
+      const paths = statePaths(defaultStateDir('mcp-skills-manager', dataDir, env));
+      await mkdir(paths.dir, { recursive: true });
+      const state = { pid: sleeper.pid, url: `http://127.0.0.1:${port}`, token: 't', startedAt: '' };
+      await writeFile(paths.state, JSON.stringify({ ...state, version: '4.0.0', mode: 'daemon' }));
+      const refused = run(process.execPath, [CLI, 'export', path.join(dataDir, 'out'), '--data-dir', dataDir], { env });
+      await expect(refused).rejects.toThrow(`version 4.0.0 (pid ${sleeper.pid}) has ${dataDir} open`);
+      expect(await readdir(dataDir)).toEqual([]);
+    } finally {
+      older.close();
+      sleeper.kill();
+    }
   });
 
   it('serves a workspace with --workspace', async () => {

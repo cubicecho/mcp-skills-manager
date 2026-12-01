@@ -1,7 +1,7 @@
 // First start: what an older version kept as files under DATA_DIR moves into the tables. Settings, workspaces and usage
 // are read when the database is empty, and skills when none have been imported, which may be a version later.
 import { type Dirent, existsSync } from 'node:fs';
-import { access, constants, mkdir, readdir, rename, rmdir, stat } from 'node:fs/promises';
+import { access, constants, mkdir, readdir, readFile, rename, rmdir, stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import {
   type SettingsFile,
@@ -31,6 +31,12 @@ import { insertSkill, putBlob } from './skill-records.ts';
 
 /** What an imported file is renamed to, so it is kept but never read again. */
 export const IMPORTED_SUFFIX = '.imported';
+
+/**
+ * What stands where settings.json was. It is no JSON, so 4.x refuses to start and quotes it: without that, it would
+ * start over on an emptied data dir. Any longer and it would quote only a part.
+ */
+const UPGRADED_MARK = 'upgraded to 5.x';
 
 /** A file read and validated. */
 interface Found<T> {
@@ -123,13 +129,44 @@ async function readUsageFile(file: string): Promise<Found<Map<string, SkillUsage
 }
 
 /**
+ * Tells whether a file is the mark this version leaves for an older one.
+ *
+ * @param file - The file; a missing one is not.
+ * @returns True when it is; false for one this process may not read, which an older version's user wrote.
+ */
+async function isMark(file: string): Promise<boolean> {
+  return (await readFile(file, 'utf8').catch(() => null)) === UPGRADED_MARK;
+}
+
+/**
+ * Leaves the mark that stops an older version, unless there is a settings.json.
+ *
+ * @param file - Where settings.json would be.
+ */
+async function leaveMark(file: string): Promise<void> {
+  if (existsSync(file)) {
+    return;
+  }
+  try {
+    await mkdir(path.dirname(file), { recursive: true });
+    await writeFile(file, UPGRADED_MARK, { flag: 'wx' });
+  } catch (error) {
+    // A read-only mount, for one.
+    console.warn(
+      `[db] could not mark ${file} as upgraded, so a 4.x server would start over here: ${errorMessage(error)}`,
+    );
+  }
+}
+
+/**
  * Reads settings.json.
  *
  * @param file - The file.
  * @returns The settings; undefined when it is missing. Throws when it is invalid, as the server always refused it.
  */
 async function readSettingsFile(file: string): Promise<Found<SettingsFile> | undefined> {
-  if (existsSync(file) === false) {
+  const isAbsent = existsSync(file) === false || (await isMark(file));
+  if (isAbsent) {
     return undefined;
   }
   return { file, value: await parseJsonFile(file, settingsFileSchema.parse.bind(settingsFileSchema)) };
@@ -155,7 +192,8 @@ async function retire(file: string): Promise<void> {
  * @param files - Where they would be.
  */
 async function warnOfIgnored(files: OldFiles): Promise<void> {
-  const ignored = [files.settings, files.usage, ...(await workspaceFiles(files.workspacesDir))].filter((file) =>
+  const settings = (await isMark(files.settings)) ? [] : [files.settings];
+  const ignored = [...settings, files.usage, ...(await workspaceFiles(files.workspacesDir))].filter((file) =>
     existsSync(file),
   );
   for (const file of ignored) {
@@ -295,7 +333,8 @@ async function requireReadable(file: string): Promise<void> {
 
 /**
  * Fills the database from the files an older version kept, in one transaction, then renames each to
- * `<file>.imported`, and moves the skills to `skills.imported`. With no files, it gets the default settings.
+ * `<file>.imported`, and moves the skills to `skills.imported`. With no files, it gets the default settings. Either way
+ * it marks the data dir, so 4.x refuses to start on it.
  *
  * @param db - The migrated database.
  * @param dataDir - The data dir.
@@ -311,6 +350,7 @@ export async function importFiles(db: DB, dataDir: string): Promise<void> {
   }
   if (hasSkills) {
     await warnOfIgnoredSkills(files.skillsDir);
+    await leaveMark(files.settings);
     return;
   }
   const readable = hasSettings
@@ -351,6 +391,7 @@ export async function importFiles(db: DB, dataDir: string): Promise<void> {
     await retire(file);
   }
   await retireSkills(files.skillsDir, skills.found);
+  await leaveMark(files.settings);
   const parts = [
     ...(settings === undefined ? [] : ['settings']),
     ...(hasSettings ? [] : [`${workspaces.length} workspaces`, `usage of ${usage?.value.size ?? 0} skills`]),

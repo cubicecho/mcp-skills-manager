@@ -10,7 +10,7 @@ import { SERVER_VERSION } from './core/version.ts';
 import { type SignInOptions, type StartedServer, type StartServerOptions, startServer } from './http/serve.ts';
 import { isTransferCommand, parseTransfer, runTransfer, type TransferCommand } from './transfer/commands.ts';
 import { LOCAL_TRANSFER_PATH } from './transfer/router.ts';
-import { httpVault, isReachable, storeVault } from './transfer/vault.ts';
+import { httpVault, isReachable, type SkillVault, storeVault } from './transfer/vault.ts';
 
 // The bin: `mcp-skills` with no command is a stdio MCP server, bridged to a local daemon that owns the data dir and
 // is started on first use. `serve` runs the HTTP server in the foreground; `daemon start|stop|status` manage the
@@ -129,6 +129,32 @@ function stateDirOf(values: Record<string, unknown>): string {
 }
 
 /**
+ * Finds the running server that has the data dir open, to export and import through.
+ *
+ * @param dir - The data dir.
+ * @returns Its vault, or null when none runs. Throws when a version that has no vault does.
+ */
+async function runningVault(dir: string): Promise<SkillVault | null> {
+  const state = await readState(statePaths(defaultStateDir(STATE_APP_NAME, dir)));
+  if (state === null) {
+    return null;
+  }
+  const vault = httpVault(`${state.url}${LOCAL_TRANSFER_PATH}`, state.token);
+  try {
+    return (await isReachable(vault)) ? vault : null;
+  } catch (cause) {
+    if (state.version === SERVER_VERSION) {
+      throw cause;
+    }
+    throw new Error(
+      `version ${state.version} (pid ${state.pid}) has ${dir} open, and this is ${SERVER_VERSION}. ` +
+        `Stop it first: mcp-skills daemon stop --data-dir ${dir}`,
+      { cause },
+    );
+  }
+}
+
+/**
  * Runs the export or import command: through the running server, which has the database open, else on the database.
  *
  * @param command - The command.
@@ -139,9 +165,8 @@ async function transferSkills(command: TransferCommand, args: string[]): Promise
   const request = parseTransfer(command, args);
   const dir = dataDirOf({ 'data-dir': request.dataDir });
   const log = (line: string) => console.error(line);
-  const state = await readState(statePaths(defaultStateDir(STATE_APP_NAME, dir)));
-  const running = state === null ? null : httpVault(`${state.url}${LOCAL_TRANSFER_PATH}`, state.token);
-  if (running !== null && (await isReachable(running))) {
+  const running = await runningVault(dir);
+  if (running !== null) {
     return runTransfer(running, request, log);
   }
   const { openLocalDatabase } = await import('./db/pglite.ts');

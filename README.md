@@ -169,7 +169,9 @@ It is not published to npm. Install it from a checkout: `npm install && npm run 
 
 The daemon keeps its lock, state file and log in `$XDG_STATE_HOME/mcp-skills-manager/<hash of the data dir>/`
 (`~/.local/state/...` by default), never in the data dir. Its state file is owner-only and carries the
-credential the bridges send, made anew at each start. A session of a newer version replaces an older daemon. This comes from
+credential the bridges send, made anew at each start. A new session replaces a daemon of another version, and the sessions
+open on it carry on with the new one; a `serve` in the foreground is used as it is. So keep one version installed: an older
+5.x takes over from a newer one too, unless the newer has migrated the database, which it then refuses. This comes from
 [`@cubicecho/mcp-daemon`](https://github.com/cubicecho/mcp-daemon).
 
 ## Skills
@@ -456,8 +458,14 @@ the bearer token is not.
 
 1. **Node 26 or later** is needed, as it is to run the server without Docker.
 2. **The data dir is one per user now** (`~/.local/share/mcp-skills-manager`), where it was `./data` and so depended on
-   where it was started. It warns when it finds an old `./data`. Move that folder there, or pass `--data-dir ./data`.
-3. Its first start imports the files there into a database of its own. It asks for no key, secret or sign-in.
+   where it was started. It warns when it finds an old `./data`, which it does not read. Pass `--data-dir ./data` to stay
+   with that folder. Or stop the old daemon (`mcp-skills daemon stop --data-dir ./data`) and move the folder **to exactly
+   that path, before version 5 first starts**: there must be no folder there yet. Once there is, files moved into it are
+   not imported, and `mcp-skills import ./data/skills` brings the skills over, without settings, workspaces and usage.
+3. Its first start replaces a 4.x daemon that is running, and imports the files there into a database of its own. Sessions
+   that are open carry on. It asks for no key, secret or sign-in.
+4. **Update every copy of the command.** A 4.x session that starts later on a data dir 5 has used is refused
+   (`settings.json is not valid JSON … "upgraded to 5.x"`), and stops the daemon on its way; the sessions of 5 start it again.
 
 **What stops working**
 
@@ -504,9 +512,28 @@ MCP is as it was: the endpoints, tools, resources and prompts are the same, and 
 - **An invalid workspace file** is skipped with a logged line and left where it is. An invalid `settings.json` stops the
   start, with nothing imported.
 
-**Going back** to 4.x: stop the server, rename the `*.imported` files and folder back, and give the folder to root again
-if the container is to write to it (`sudo chown -R root:root data`). Changes made since are only in the database: `export` them
-first. A database that a newer version has migrated is refused by an older one, with nothing changed.
+**Going back** to 4.x, with the data dir as it was before the import:
+
+1. While 5 still runs, [export](#export-and-import) the skills changed since the import: those changes are only in the
+   database. Settings and workspaces changed since are to be made again.
+2. Stop it (`docker compose down`, or `mcp-skills daemon stop`), and put the old files back. `skills/` may be there already, with
+   what was not imported, so the skills are moved into it:
+
+   ```bash
+   cd data
+   mkdir -p skills && mv skills.imported/* skills/ && rmdir skills.imported
+   rm -f config/settings.json       # "upgraded to 5.x", which stops a 4.x server
+   find . -path ./skills -prune -o -name '*.imported' -print | while read -r file; do mv "$file" "${file%.imported}"; done
+   ```
+
+3. Give the folder to root again, if a container is to write to it: `sudo chown -R root:root data`.
+4. Start 4.5.1, with the `docker-compose.yml` it came with (`MCP_SKILLS_TOKEN` too, if you set it). Its token opens it again; API
+   keys and sessions mean nothing to it. The `mcp-skills` command of 4.x needs `--data-dir`, as its default is `./data`.
+5. Copy the exported skills that changed into `skills/`.
+
+5's database is left as it is. **To upgrade again**, 5 goes on with what that database holds, and imports nothing: give it an
+empty one, or remove `pg/` from the data dir of the `mcp-skills` command. A database that a newer version has migrated is
+refused by an older one, with nothing changed.
 
 ### Network discovery
 
