@@ -107,6 +107,7 @@ query SkillVersions($id: UUID!, $limit: Int!, $after: String) {
 
 query SkillVersion($id: UUID!, $version: Int!) {
   skillVersion(where: { skillId: { eq: $id }, version: { eq: $version } }) {
+    id
     version
     description
     body

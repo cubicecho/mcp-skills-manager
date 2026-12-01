@@ -22,8 +22,6 @@ const PAGES: Readonly<Record<string, number>> = {
   WorkspaceSkills: PAGE_DEFAULTS.memberships,
 };
 
-const ID = '01980000-0000-7000-8000-000000000000';
-
 describe("the web app's operations", () => {
   const temp = useTempStore();
   let app: ReturnType<typeof createApp>;
@@ -38,16 +36,16 @@ describe("the web app's operations", () => {
     expect(validate(createSchema(temp.db), document)).toEqual([]);
   });
 
-  it('are within the limits, at the page sizes it asks for', async () => {
+  it('are answered, and within the limits, at the page sizes it asks for', async () => {
+    const { id } = await temp.store.createSkill({ name: 'notes', description: '', body: 'one' });
+    await temp.store.writeSupportingFile('notes', 'a.md', Buffer.from('a'));
     const queries = operations.map(([name, query]) => ({ name, query: print(query) }));
     expect(queries.map(({ name }) => name)).toEqual(expect.arrayContaining(Object.keys(PAGES)));
     for (const { name, query } of queries.filter((operation) => /^query /m.test(operation.query))) {
       const limit = PAGES[name];
-      const variables = { id: ID, name: 'x', path: 'x', version: 1, limit };
+      const variables = { id, name: 'notes', path: 'a.md', version: 1, limit };
       const { body } = await request(app).post('/graphql').send({ query, variables });
-      const codes = (body.errors ?? []).map((error: { extensions: { code: string } }) => error.extensions.code);
-      // The skill asked for does not exist; a limit would refuse it before that was known.
-      expect([name, codes.filter((code: string) => code !== 'NOT_FOUND')]).toEqual([name, []]);
+      expect([name, body.errors]).toEqual([name, undefined]);
     }
     expect(Math.max(...Object.values(PAGES))).toBeLessThanOrEqual(OPERATION_LIMIT_DEFAULTS.maxPageSize);
   });

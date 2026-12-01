@@ -1,9 +1,9 @@
 import { createFileRoute, useNavigate } from '@tanstack/react-router';
 import { useCallback, useEffect } from 'react';
+import { ConfirmButton } from '@/components/confirm-button';
 import { SkillWorkspace } from '@/components/domain/skill/editor/skill-workspace';
 import { LoadError } from '@/components/load-state';
 import { Alert } from '@/components/ui/alert';
-import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
 import { isNotFound } from '@/lib/api';
 import { useOpenSkill } from '@/lib/queries';
@@ -80,13 +80,24 @@ function SkillPage() {
   return (
     <div className="md:flex md:h-full md:min-h-0 md:flex-col">
       {isNotFound(error) && (
-        <Alert
-          variant="warning"
-          className="m-4 w-auto shrink-0"
-          title="Someone else deleted this skill"
-          description="It cannot be saved any more. Copy what you want to keep before you leave the page."
-          actionSlot={<Button variant="outline" onClick={reopen} content={`Look for "${name}" again`} />}
-        />
+        // Kept in view: on a phone the editor scrolls with the page.
+        <div className="sticky top-0 z-10 shrink-0 bg-background p-4 md:static">
+          <Alert
+            variant="warning"
+            title="Someone else deleted this skill"
+            description="It cannot be saved any more. Copy what you want to keep before you leave the page."
+            actionSlot={
+              <ConfirmButton
+                variant="outline"
+                content={`Look for "${skill.name}" again`}
+                title="Leave the deleted skill?"
+                description="Edits that were not saved are lost with it."
+                confirmLabel="Leave it"
+                onConfirm={reopen}
+              />
+            }
+          />
+        </div>
       )}
       <div className="md:min-h-0 md:flex-1">
         <SkillWorkspace
