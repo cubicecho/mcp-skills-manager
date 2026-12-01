@@ -47,6 +47,8 @@ export const TYPE_DEFS = `
     skills: Boolean!
     workspaces: Boolean!
     settings: Boolean!
+    "How often skills were loaded."
+    usage: Boolean!
   }
 
   extend type Skill {
@@ -117,6 +119,8 @@ export const TYPE_DEFS = `
     executable: Boolean
     "The version the write was based on. It is refused when the file has changed since."
     baseVersion: Int
+    "Refuse it when the path already holds a file or folder, whoever made it."
+    mustBeNew: Boolean
   }
 
   "Swaps one exact passage for another."
@@ -169,12 +173,12 @@ export const TYPE_DEFS = `
     updateSkill(id: UUID!, input: UpdateSkillInput!): Skill!
     "Swaps passages of a skill's body, or of a supporting text file, in order; all of them or none."
     editSkill(id: UUID!, edits: [TextEditInput!]!, path: String): Skill!
-    "Deletes a skill with its files and versions. This cannot be undone. Returns its id."
-    deleteSkill(id: UUID!): UUID!
-    "Puts a kept version's content back, as a new version."
-    restoreSkillVersion(id: UUID!, version: Int!): Skill!
-    "Links a skill to a folder in a git repo and replaces its content with that folder."
-    linkSkillSource(id: UUID!, source: GitSourceInput!): Skill!
+    "Deletes a skill with its files and versions. This cannot be undone. Refused when its content has changed since \`baseVersion\`. Returns its id."
+    deleteSkill(id: UUID!, baseVersion: Int): UUID!
+    "Puts a kept version's content back, as a new version. Refused when the content has changed since \`baseVersion\`."
+    restoreSkillVersion(id: UUID!, version: Int!, baseVersion: Int): Skill!
+    "Links a skill to a folder in a git repo and replaces its content with that folder. Refused when the content has changed since \`baseVersion\`."
+    linkSkillSource(id: UUID!, source: GitSourceInput!, baseVersion: Int): Skill!
     "Drops a skill's git link, leaving its content."
     unlinkSkillSource(id: UUID!): Skill!
     "Replaces a linked skill's content with the newest copy from its source."
@@ -204,7 +208,7 @@ export const TYPE_DEFS = `
   }
 
   type Subscription {
-    "Says when the skills, the workspaces or the settings have changed. It carries no data: fetch that again."
+    "Says when the skills, the workspaces, the settings or the use counts have changed. It carries no data: fetch that again."
     stateChanged: StateChange!
   }
 `;

@@ -22,14 +22,18 @@ export class UsageTracker {
   private writing: Promise<void> = Promise.resolve();
   /** The database. */
   private readonly db: DB;
+  /** Called once new counts are stored. */
+  private readonly onWritten: () => void;
 
   /**
    * Sets where the stats are kept; nothing is read until `load`.
    *
    * @param db - The database.
+   * @param [onWritten] - Called once new counts are stored.
    */
-  constructor(db: DB) {
+  constructor(db: DB, onWritten: () => void = () => {}) {
     this.db = db;
+    this.onWritten = onWritten;
   }
 
   /** Replaces the in-memory stats with what the database holds. */
@@ -129,6 +133,7 @@ export class UsageTracker {
         return usage === undefined ? [] : [[name, usage]];
       });
       await this.db.transaction((tx) => writeUsage(tx, new Map(stats)));
+      this.onWritten();
     } catch (error) {
       for (const name of names) {
         this.changed.add(name);

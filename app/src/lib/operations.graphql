@@ -1,0 +1,256 @@
+fragment SkillSummaryFields on Skill {
+  id
+  name
+  description
+  format
+  global
+  readOnly
+  path
+  updatedAt
+  tags
+  version
+  files {
+    path
+    isFolder
+    size
+  }
+  source {
+    repo
+    ref
+    path
+    commit
+    syncedAt
+  }
+  usage {
+    count
+    lastUsedAt
+  }
+}
+
+fragment SkillDetailFields on Skill {
+  ...SkillSummaryFields
+  body
+}
+
+fragment SettingFields on Setting {
+  authoringEnabled
+  skillToolMode
+  httpLiveUpdates
+  lanAdvertise
+}
+
+fragment ServerStatusFields on ServerStatus {
+  version
+  uptimeSeconds
+  skillCount
+  workspaceCount
+  authEnabled
+  port
+}
+
+query ServerStatus {
+  serverStatus {
+    ...ServerStatusFields
+  }
+}
+
+query Settings {
+  setting {
+    ...SettingFields
+  }
+}
+
+# The lists are read a page at a time, by id: a row renamed between two pages is neither missed nor read twice.
+query Skills($limit: Int!, $after: String) {
+  skills(limit: $limit, after: $after, orderBy: { id: { direction: asc, priority: 1 } }) {
+    ...SkillSummaryFields
+    cursor
+  }
+}
+
+query SkillByName($name: String!) {
+  skill(where: { name: { eq: $name } }) {
+    ...SkillDetailFields
+  }
+}
+
+query SkillById($id: UUID!) {
+  skill(where: { id: { eq: $id } }) {
+    ...SkillDetailFields
+  }
+}
+
+query SkillFileContent($id: UUID!, $path: String!) {
+  skillFileContent(skillId: $id, path: $path) {
+    path
+    content
+    encoding
+    size
+    binary
+    version
+  }
+}
+
+query SkillVersions($id: UUID!, $limit: Int!, $after: String) {
+  skillVersions(
+    where: { skillId: { eq: $id } }
+    limit: $limit
+    after: $after
+    orderBy: { version: { direction: desc, priority: 1 } }
+  ) {
+    version
+    change
+    savedAt
+    cursor
+  }
+}
+
+query SkillVersion($id: UUID!, $version: Int!) {
+  skillVersion(where: { skillId: { eq: $id }, version: { eq: $version } }) {
+    id
+    version
+    description
+    body
+    tags
+    files {
+      path
+      isFolder
+      size
+    }
+  }
+}
+
+query Workspaces($limit: Int!, $after: String) {
+  workspaces(limit: $limit, after: $after, orderBy: { id: { direction: asc, priority: 1 } }) {
+    id
+    name
+    slug
+    enabled
+    description
+    skillToolMode
+    path
+    cursor
+  }
+}
+
+# A list of its own, since a relation's page is one per workspace.
+query WorkspaceSkills($limit: Int!, $after: String) {
+  workspaceSkills(limit: $limit, after: $after, orderBy: { id: { direction: asc, priority: 1 } }) {
+    workspaceId
+    position
+    skill {
+      name
+    }
+    cursor
+  }
+}
+
+mutation CreateSkill($input: CreateSkillInput!) {
+  createSkill(input: $input) {
+    ...SkillDetailFields
+  }
+}
+
+mutation ImportGitSkill($source: GitSourceInput!, $name: String, $global: Boolean) {
+  importGitSkill(source: $source, name: $name, global: $global) {
+    ...SkillDetailFields
+  }
+}
+
+mutation UpdateSkill($id: UUID!, $input: UpdateSkillInput!) {
+  updateSkill(id: $id, input: $input) {
+    ...SkillDetailFields
+  }
+}
+
+mutation DeleteSkill($id: UUID!, $baseVersion: Int) {
+  deleteSkill(id: $id, baseVersion: $baseVersion)
+}
+
+mutation RestoreSkillVersion($id: UUID!, $version: Int!, $baseVersion: Int) {
+  restoreSkillVersion(id: $id, version: $version, baseVersion: $baseVersion) {
+    ...SkillDetailFields
+  }
+}
+
+mutation LinkSkillSource($id: UUID!, $source: GitSourceInput!, $baseVersion: Int) {
+  linkSkillSource(id: $id, source: $source, baseVersion: $baseVersion) {
+    ...SkillDetailFields
+  }
+}
+
+mutation UnlinkSkillSource($id: UUID!) {
+  unlinkSkillSource(id: $id) {
+    ...SkillDetailFields
+  }
+}
+
+mutation SyncSkill($id: UUID!) {
+  syncSkill(id: $id) {
+    changed
+    skill {
+      ...SkillDetailFields
+    }
+  }
+}
+
+mutation WriteSkillFile($id: UUID!, $input: WriteSkillFileInput!) {
+  writeSkillFile(id: $id, input: $input) {
+    ...SkillDetailFields
+  }
+}
+
+mutation CreateSkillFolder($id: UUID!, $path: String!, $baseVersion: Int) {
+  createSkillFolder(id: $id, path: $path, baseVersion: $baseVersion) {
+    ...SkillDetailFields
+  }
+}
+
+mutation MoveSkillPath($id: UUID!, $from: String!, $to: String!, $baseVersion: Int) {
+  moveSkillPath(id: $id, from: $from, to: $to, baseVersion: $baseVersion) {
+    ...SkillDetailFields
+  }
+}
+
+mutation DeleteSkillPath($id: UUID!, $path: String!, $baseVersion: Int) {
+  deleteSkillPath(id: $id, path: $path, baseVersion: $baseVersion) {
+    ...SkillDetailFields
+  }
+}
+
+mutation CreateWorkspace($input: CreateWorkspaceInput!) {
+  createWorkspace(input: $input) {
+    id
+  }
+}
+
+mutation UpdateWorkspace($id: UUID!, $input: UpdateWorkspaceInput!) {
+  updateWorkspace(id: $id, input: $input) {
+    id
+  }
+}
+
+mutation DeleteWorkspace($id: UUID!) {
+  deleteWorkspace(id: $id)
+}
+
+mutation UpdateSettings($input: UpdateSettingsInput!) {
+  updateSettings(input: $input) {
+    ...SettingFields
+  }
+}
+
+mutation Reload {
+  reload {
+    ...ServerStatusFields
+  }
+}
+
+subscription StateChanged {
+  stateChanged {
+    skills
+    workspaces
+    settings
+    usage
+  }
+}

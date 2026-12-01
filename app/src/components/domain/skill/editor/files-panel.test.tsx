@@ -1,7 +1,8 @@
-import { ApiErrorCode, type SkillDetail } from '@mcp-skills/shared';
+import { ApiErrorCode } from '@mcp-skills/shared';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import type { SkillDetail } from '@/lib/api';
 import { ApiRequestError } from '@/lib/api';
 import { A_SOURCE, aSkill } from '@/test/fixtures';
 import { toasts } from '@/test/toasts';
@@ -10,6 +11,7 @@ import { SKILL_MD_KEY } from './skill-file-key';
 
 type MutateOptions = { onSuccess?: () => void; onError?: (error: unknown) => void };
 const writeFile = vi.fn(async (_input: unknown) => ({}));
+const uploadFiles = vi.fn();
 const createFolder = vi.fn(async (_input: unknown) => ({}));
 const movePath = vi.fn(async (_input: unknown) => ({}));
 const deleteFile = vi.fn((_input: unknown, options?: MutateOptions) => options?.onSuccess?.());
@@ -19,6 +21,7 @@ const exportSkill = vi.fn();
 
 vi.mock('@/lib/queries', () => ({
   useWriteSkillFile: () => ({ mutateAsync: writeFile, isPending: false }),
+  useUploadSkillFiles: () => ({ mutate: uploadFiles, isPending: false }),
   useCreateSkillFolder: () => ({ mutateAsync: createFolder, isPending: false }),
   useMoveSkillPath: () => ({ mutateAsync: movePath, isPending: false }),
   useDeleteSkillFile: () => ({ mutate: deleteFile, isPending: false }),
@@ -53,9 +56,7 @@ const onSelect = vi.fn();
 const onMove = vi.fn();
 
 function renderPanel(skill: SkillDetail = SKILL, selected: string = SKILL_MD_KEY) {
-  return render(
-    <FilesPanel skill={skill} selected={selected} onSelect={onSelect} onMove={onMove} onRenamed={() => {}} />,
-  );
+  return render(<FilesPanel skill={skill} selected={selected} onSelect={onSelect} onMove={onMove} />);
 }
 
 const button = (name: string | RegExp) => screen.getByRole('button', { name });
@@ -162,7 +163,7 @@ describe('FilesPanel', () => {
     await answerPrompt('Path', '/guides/intro.md/', 'Create file');
 
     await waitFor(() => expect(onSelect).toHaveBeenCalledWith('guides/intro.md', { edit: true }));
-    expect(writeFile).toHaveBeenCalledWith({ path: 'guides/intro.md', content: '', encoding: 'utf8', baseVersion: 1 });
+    expect(writeFile).toHaveBeenCalledWith({ path: 'guides/intro.md', content: '', baseVersion: 1, mustBeNew: true });
   });
 
   it('opens a new file that is not Markdown as a preview', async () => {
@@ -193,7 +194,7 @@ describe('FilesPanel', () => {
     expect(screen.getByText(/Created under/)).toHaveTextContent('Created under docs/.');
     await answerPrompt('Path', 'intro.md', 'Create file');
     await waitFor(() =>
-      expect(writeFile).toHaveBeenCalledWith({ path: 'docs/intro.md', content: '', encoding: 'utf8', baseVersion: 1 }),
+      expect(writeFile).toHaveBeenCalledWith({ path: 'docs/intro.md', content: '', baseVersion: 1, mustBeNew: true }),
     );
 
     await chooseAction('docs', 'New folder');
@@ -379,13 +380,7 @@ describe('FilesPanel', () => {
     const view = renderPanel();
     await chooseAction('logo.png', 'Delete');
     view.rerender(
-      <FilesPanel
-        skill={{ ...SKILL, version: 9 }}
-        selected={SKILL_MD_KEY}
-        onSelect={onSelect}
-        onMove={onMove}
-        onRenamed={() => {}}
-      />,
+      <FilesPanel skill={{ ...SKILL, version: 9 }} selected={SKILL_MD_KEY} onSelect={onSelect} onMove={onMove} />,
     );
     await userEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Delete' }));
     expect(deleteFile.mock.calls[0]?.[0]).toEqual({ path: 'logo.png', baseVersion: 1 });

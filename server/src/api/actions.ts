@@ -29,6 +29,16 @@ import { resolveSkillName } from '../skills/skill-name.ts';
 export const versionSchema = z.coerce.number().int().positive();
 
 /**
+ * Reads the version an edit was based on, when the request says.
+ *
+ * @param baseVersion - The version, as it arrived.
+ * @returns It, or undefined.
+ */
+function parseBaseVersion(baseVersion: unknown): number | undefined {
+  return versionSchema.optional().parse(baseVersion);
+}
+
+/**
  * Resolves the name of a skill being created or imported.
  *
  * @param request - The parsed request, carrying an optional name and title.
@@ -72,11 +82,11 @@ export interface Actions {
   updateSkill: (ref: SkillRef, request: unknown) => Promise<Skill>;
   /** Swaps exact passages of a skill's body, or of one of its files when `path` is given. */
   editSkill: (ref: SkillRef, edits: Replacement[], path?: string) => Promise<Skill>;
-  deleteSkill: (ref: SkillRef) => Promise<void>;
-  linkSource: (ref: SkillRef, request: unknown) => Promise<Skill>;
+  deleteSkill: (ref: SkillRef, baseVersion?: unknown) => Promise<void>;
+  linkSource: (ref: SkillRef, request: unknown, baseVersion?: unknown) => Promise<Skill>;
   unlinkSource: (ref: SkillRef) => Promise<Skill>;
   syncSkill: (ref: SkillRef) => Promise<{ skill: Skill; changed: boolean }>;
-  restoreVersion: (ref: SkillRef, version: unknown) => Promise<Skill>;
+  restoreVersion: (ref: SkillRef, version: unknown, baseVersion?: unknown) => Promise<Skill>;
   writeFile: (ref: SkillRef, request: unknown) => Promise<Skill>;
   createFolder: (ref: SkillRef, request: unknown) => Promise<Skill>;
   movePath: (ref: SkillRef, request: unknown) => Promise<Skill>;
@@ -111,16 +121,19 @@ export function createActions(store: ConfigStore): Actions {
       return store.createSkill({ ...fields, name: requireSkillName({ name, title }, 'create') });
     },
     importSkill: async (request) => {
-      const { files, format, replace, ...named } = importSkillRequestSchema.parse(request);
+      const { files, format, replace, skillId, baseVersion, ...named } = importSkillRequestSchema.parse(request);
       const name = requireSkillName(named, 'import');
       const isReplacing = replace === true;
-      if (isReplacing && store.getSkill(name) !== undefined) {
-        requireUnlinked(name);
+      const existing = store.getSkill(name);
+      if (isReplacing && existing !== undefined) {
+        requireUnlinked({ id: existing.id });
       }
       return store.importSkill({
         name,
         format,
         isReplacing,
+        replacedId: skillId,
+        baseVersion,
         files: files.map(({ path, content, encoding, executable }) => ({
           path,
           content: Buffer.from(content, encoding),
@@ -149,16 +162,16 @@ export function createActions(store: ConfigStore): Actions {
         ? store.rewriteBody(ref, replace)
         : store.rewriteTextFile(ref, skillRelPathSchema.parse(path), replace);
     },
-    deleteSkill: (ref) => store.deleteSkill(ref),
-    linkSource: async (ref, request) => {
+    deleteSkill: async (ref, baseVersion) => store.deleteSkill(ref, parseBaseVersion(baseVersion)),
+    linkSource: async (ref, request, baseVersion) => {
       store.requireSkill(ref);
-      return store.linkSkillSource(ref, gitSourceSchema.parse(request));
+      return store.linkSkillSource(ref, gitSourceSchema.parse(request), parseBaseVersion(baseVersion));
     },
     unlinkSource: (ref) => store.unlinkSkillSource(ref),
     syncSkill: (ref) => store.syncSkill(ref),
-    restoreVersion: async (ref, version) => {
+    restoreVersion: async (ref, version, baseVersion) => {
       requireUnlinked(ref);
-      return store.restoreVersion(ref, versionSchema.parse(version));
+      return store.restoreVersion(ref, versionSchema.parse(version), parseBaseVersion(baseVersion));
     },
     writeFile: async (ref, request) => {
       requireUnlinked(ref);
@@ -177,7 +190,7 @@ export function createActions(store: ConfigStore): Actions {
     },
     deletePath: async (ref, path, baseVersion) => {
       requireUnlinked(ref);
-      return store.deleteSupportingFile(ref, z.string().parse(path), versionSchema.optional().parse(baseVersion));
+      return store.deleteSupportingFile(ref, z.string().parse(path), parseBaseVersion(baseVersion));
     },
     createWorkspace: async (request) => {
       const { slug: chosen, enabled = true, skills = [], ...fields } = createWorkspaceRequestSchema.parse(request);

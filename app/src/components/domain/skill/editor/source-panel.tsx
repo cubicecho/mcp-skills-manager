@@ -1,4 +1,3 @@
-import type { SkillDetail, SkillSource } from '@mcp-skills/shared';
 import { Unlink } from '@/components/app-icons';
 import { CardLayout } from '@/components/card-layout';
 import { ConfirmButton } from '@/components/confirm-button';
@@ -8,6 +7,7 @@ import { PropertyList, PropertyRow } from '@/components/property-list';
 import { Button } from '@/components/ui/button';
 import { CopyButton } from '@/components/ui/copy-button';
 import { RefreshCw } from '@/components/ui/icons';
+import type { SkillDetail, SkillSource } from '@/lib/api';
 import { formatDateTime } from '@/lib/format';
 import { useUnlinkSkillSource } from '@/lib/queries';
 import { useToasts } from '@/lib/toast';
@@ -26,8 +26,8 @@ export function SourcePanel({
   source: SkillSource;
 }) {
   const toast = useToasts();
-  const unlink = useUnlinkSkillSource(skill.name);
-  const { sync, pending } = useSyncNow(skill.name);
+  const unlink = useUnlinkSkillSource(skill.id);
+  const { sync, pending } = useSyncNow(skill.id);
   const syncedAt = formatDateTime(source.syncedAt ?? '');
 
   return (

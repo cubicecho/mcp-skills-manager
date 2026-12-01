@@ -1,4 +1,3 @@
-import type { WorkspaceStatus } from '@mcp-skills/shared';
 import {
   ComboboxField,
   InputField,
@@ -12,6 +11,7 @@ import { DialogLayout } from '@/components/dialog-layout';
 import { Button } from '@/components/ui/button';
 import { Code } from '@/components/ui/code';
 import { FormElement } from '@/components/ui/form-element';
+import type { Workspace } from '@/lib/api';
 import { useCreateWorkspace, useSkills, useUpdateWorkspace } from '@/lib/queries';
 import { SKILL_TOOL_MODE_LABELS, SKILL_TOOL_MODES } from '@/lib/skill-tool-mode';
 import { useToasts } from '@/lib/toast';
@@ -33,7 +33,7 @@ interface Props {
   /** Called with the state the dialog asks for; `false` on cancel and once the workspace is saved. */
   onOpenChange: (open: boolean) => void;
   /** Provided when editing an existing workspace; omitted when creating. */
-  workspace?: WorkspaceStatus;
+  workspace?: Workspace;
 }
 
 /**
@@ -53,7 +53,7 @@ export function WorkspaceDialog({ open, onOpenChange, workspace }: Props) {
   const isEdit = Boolean(workspace);
   const { data: skills } = useSkills();
   const createWorkspace = useCreateWorkspace();
-  const updateWorkspace = useUpdateWorkspace(workspace?.slug ?? '');
+  const updateWorkspace = useUpdateWorkspace();
 
   // `inherit` (no override) vs a concrete skill-tool mode for this workspace's endpoint.
   const initialToolMode: string = workspace?.skillToolMode ?? INHERIT;
@@ -70,9 +70,9 @@ export function WorkspaceDialog({ open, onOpenChange, workspace }: Props) {
       const mode = SKILL_TOOL_MODES.find((candidate) => candidate === value.toolMode);
       const body = { name: value.name, description: value.description, enabled: value.enabled, skills: value.skills };
       try {
-        if (isEdit) {
+        if (workspace) {
           // null clears the override (inherit); a value sets it.
-          await updateWorkspace.mutateAsync({ ...body, skillToolMode: mode ?? null });
+          await updateWorkspace.mutateAsync({ ...body, id: workspace.id, skillToolMode: mode ?? null });
         } else {
           await createWorkspace.mutateAsync({ ...body, skillToolMode: mode });
         }

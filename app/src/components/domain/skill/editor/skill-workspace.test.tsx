@@ -1,4 +1,3 @@
-import type { SkillDetail } from '@mcp-skills/shared';
 import {
   createMemoryHistory,
   createRootRoute,
@@ -12,6 +11,7 @@ import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useState } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import type { SkillDetail } from '@/lib/api';
 import { A_SOURCE, aSkill } from '@/test/fixtures';
 import { SKILL_MD_KEY } from './skill-file-key';
 import { SkillWorkspace } from './skill-workspace';
@@ -22,6 +22,7 @@ vi.mock('@/lib/queries', () => ({
   useSkills: () => ({ data: [] }),
   useFetchSkill: () => vi.fn(),
   useUpdateSkill: () => ({ mutate: vi.fn(), isPending: false }),
+  useUploadSkillFiles: () => ({ mutate: vi.fn(), isPending: false }),
   useWriteSkillFile: () => ({ mutate: vi.fn(), isPending: false }),
   useUnlinkSkillSource: () => ({ mutate: vi.fn(), isPending: false }),
   useSyncSkill: () => ({ mutate: vi.fn(), isPending: false }),
@@ -107,7 +108,6 @@ function Harness({ skill: first, initial }: { skill: SkillDetail; initial: strin
           setSelected(path);
         }}
         onEditStarted={() => {}}
-        onRenamed={() => {}}
       />
     </>
   );

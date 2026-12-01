@@ -17,7 +17,9 @@ export default defineConfig({
     port: 3000,
     host: '0.0.0.0',
     proxy: {
+      '/graphql': 'http://localhost:3001',
       '/api': 'http://localhost:3001',
+      '/healthz': 'http://localhost:3001',
       '/mcp': 'http://localhost:3001',
     },
   },

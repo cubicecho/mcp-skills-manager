@@ -1,4 +1,4 @@
-import { ApiErrorCode, normalizeTags, type SkillDetail } from '@mcp-skills/shared';
+import { ApiErrorCode, normalizeTags } from '@mcp-skills/shared';
 import { type Ref, useEffect, useImperativeHandle, useMemo, useState } from 'react';
 import { ComboboxField, InputField, useAppForm } from '@/components/app-form';
 import { ConflictDialog, type ConflictField } from '@/components/domain/skill/editor/conflict-dialog';
@@ -7,6 +7,7 @@ import { SkillFlags } from '@/components/domain/skill/editor/skill-flags';
 import { MarkdownEditor } from '@/components/markdown-editor';
 import { Code } from '@/components/ui/code';
 import { useHotkey } from '@/components/ui/hotkey';
+import type { SkillDetail } from '@/lib/api';
 import { failedWith } from '@/lib/api';
 import { useFormStore } from '@/lib/form-store';
 import { useFetchSkill, useSkills, useUpdateSkill } from '@/lib/queries';
@@ -92,10 +93,10 @@ export function SkillBodyEditor({
   onClose: () => void;
 }) {
   const toast = useToasts();
-  const update = useUpdateSkill(skill.name);
+  const update = useUpdateSkill(skill.id);
   const { data: allSkills } = useSkills();
 
-  const fetchSkill = useFetchSkill(skill.name);
+  const fetchSkill = useFetchSkill(skill.id);
   // The skill the edits are made to. A later version saved by someone else replaces it only while nothing is unsaved.
   const [base, setBase] = useState(skill);
   // The skill as someone else saved it, once a save has been refused for it.

@@ -1,8 +1,9 @@
-import { ApiErrorCode, type SkillDetail } from '@mcp-skills/shared';
+import { ApiErrorCode } from '@mcp-skills/shared';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { createRef } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import type { SkillDetail } from '@/lib/api';
 import { ApiRequestError } from '@/lib/api';
 import { aSkill } from '@/test/fixtures';
 import { toasts } from '@/test/toasts';

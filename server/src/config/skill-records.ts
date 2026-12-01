@@ -1,6 +1,6 @@
 // Skills in the database: the row, its files, its git link, and the versions before it.
 import { createHash } from 'node:crypto';
-import type { SkillChange, SkillSource, SkillVersionSummary } from '@mcp-skills/shared';
+import type { Skill, SkillChange, SkillSource, SkillVersionSummary } from '@mcp-skills/shared';
 import { skillSchema } from '@mcp-skills/shared';
 import { and, desc, eq, inArray, lte, sql } from 'drizzle-orm';
 import { SKILL_VERSION_DEFAULTS } from '../core/defaults.ts';
@@ -11,7 +11,7 @@ import { skillSources } from '../db/tables/skill-sources.ts';
 import { skillVersionFiles } from '../db/tables/skill-version-files.ts';
 import { type SkillVersionRow, skillVersions } from '../db/tables/skill-versions.ts';
 import { type SkillRow, skills } from '../db/tables/skills.ts';
-import { frontmatterOf, type SkillContent, type SkillFlags, type StoredSkill } from './skill-content.ts';
+import { frontmatterOf, type SkillContent, type SkillFlags } from './skill-content.ts';
 import { skillPath } from './skill-layout.ts';
 import { isSameTree, listEntries, type StoredBlob, type TreeEntry } from './skill-tree.ts';
 
@@ -121,9 +121,10 @@ function sourceOf(row: typeof skillSources.$inferSelect | null | undefined): Ski
  * @param source - Its git link.
  * @returns The skill.
  */
-function toSkill(row: SkillRow, entries: TreeEntry[], source: SkillSource | undefined): StoredSkill {
+function toSkill(row: SkillRow, entries: TreeEntry[], source: SkillSource | undefined): Skill {
   const flags = { global: row.global, readOnly: row.readOnly, source };
-  const skill = skillSchema.parse({
+  return skillSchema.parse({
+    id: row.id,
     name: row.name,
     description: row.description,
     body: row.body,
@@ -136,7 +137,6 @@ function toSkill(row: SkillRow, entries: TreeEntry[], source: SkillSource | unde
     tags: row.tags,
     version: row.version,
   });
-  return { ...skill, id: row.id };
 }
 
 /**
@@ -146,7 +146,7 @@ function toSkill(row: SkillRow, entries: TreeEntry[], source: SkillSource | unde
  * @param [skillId] - The one skill.
  * @returns The skills, in no particular order.
  */
-export async function readSkills(db: Queries, skillId?: string): Promise<StoredSkill[]> {
+export async function readSkills(db: Queries, skillId?: string): Promise<Skill[]> {
   const rows = await db
     .select()
     .from(skills)
@@ -163,7 +163,7 @@ export async function readSkills(db: Queries, skillId?: string): Promise<StoredS
  * @param skillId - The skill.
  * @returns The skill. Throws when there is none.
  */
-export async function readSkill(db: Queries, skillId: string): Promise<StoredSkill> {
+export async function readSkill(db: Queries, skillId: string): Promise<Skill> {
   const [skill] = await readSkills(db, skillId);
   if (skill === undefined) {
     throw new Error(`No skill has the id ${skillId}`);

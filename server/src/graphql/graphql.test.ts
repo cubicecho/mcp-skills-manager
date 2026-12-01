@@ -136,6 +136,35 @@ describe('the GraphQL API', () => {
     expect(extensions).toMatchObject({ code: ErrorCode.Conflict, reason: 'stale_edit' });
   });
 
+  it('refuses to make a file where there is one, even for two clients at once', async () => {
+    const { id } = await newSkill();
+    const create =
+      'mutation($id: UUID!, $path: String!) { writeSkillFile(id: $id, input: { path: $path, content: "", mustBeNew: true }) { id } }';
+    const both = await Promise.all([1, 2].map(() => send(create, { id, path: 'docs/a.md' })));
+    const reasons = both.map(({ body }) => body.errors?.[0].extensions.reason);
+    expect(reasons.sort()).toEqual(['path_exists', undefined]);
+    // A folder is there too, and a file's own content is never emptied.
+    expect((await refused(create, { id, path: 'docs' })).extensions.reason).toBe('path_exists');
+    const write = 'mutation($id: UUID!) { writeSkillFile(id: $id, input: { path: "b.md", content: "kept" }) { id } }';
+    await ask(write, { id });
+    await refused(create, { id, path: 'b.md' });
+    expect((await temp.store.readSupportingFile('review', 'b.md')).content).toBe('kept');
+  });
+
+  it('refuses a stale delete, restore and link, as each replaces the whole content', async () => {
+    const { id } = await newSkill();
+    await ask('mutation($id: UUID!) { updateSkill(id: $id, input: { body: "two" }) { id } }', { id });
+    const stale = { code: ErrorCode.Conflict, reason: 'stale_edit' };
+    const remove = 'mutation($id: UUID!, $baseVersion: Int) { deleteSkill(id: $id, baseVersion: $baseVersion) }';
+    expect((await refused(remove, { id, baseVersion: 1 })).extensions).toMatchObject(stale);
+    const restore = 'mutation($id: UUID!) { restoreSkillVersion(id: $id, version: 1, baseVersion: 1) { id } }';
+    expect((await refused(restore, { id })).extensions).toMatchObject(stale);
+    const link =
+      'mutation($id: UUID!) { linkSkillSource(id: $id, source: { repo: "https://example.com/r.git" }, baseVersion: 1) { id } }';
+    expect((await refused(link, { id })).extensions).toMatchObject(stale);
+    expect(await ask(remove, { id, baseVersion: 2 })).toEqual({ deleteSkill: id });
+  });
+
   it('never lands an edit based on a deleted skill on a later one of the same name', async () => {
     const { id } = await newSkill();
     expect(await ask('mutation($id: UUID!) { deleteSkill(id: $id) }', { id })).toEqual({ deleteSkill: id });
@@ -355,15 +384,19 @@ describe('the GraphQL API', () => {
     const changes = watchChanges(temp.store, left.signal);
     const first = changes.next();
     await newSkill();
-    expect((await first).value).toEqual({ skills: true, workspaces: false, settings: false });
+    expect((await first).value).toEqual({ skills: true, workspaces: false, settings: false, usage: false });
     const second = changes.next();
     await temp.store.updateSettings({ skillToolMode: 'loader' });
-    expect((await second).value).toEqual({ skills: false, workspaces: false, settings: true });
+    expect((await second).value).toEqual({ skills: false, workspaces: false, settings: true, usage: false });
+    const used = changes.next();
+    temp.store.recordSkillUse('review');
+    expect((await used).value).toEqual({ skills: false, workspaces: false, settings: false, usage: true });
     const listeners = temp.store.listenerCount('change');
     const third = changes.next();
     left.abort();
     expect((await third).done).toBe(true);
     expect(temp.store.listenerCount('change')).toBe(listeners - 1);
+    expect(temp.store.listenerCount('usage')).toBe(0);
   });
 
   it('streams changes to a subscriber, and lets go of it when it leaves', async () => {

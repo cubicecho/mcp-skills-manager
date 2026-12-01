@@ -1,4 +1,3 @@
-import type { SkillDetail } from '@mcp-skills/shared';
 import type { ReactNode } from 'react';
 import { FileLoadState } from '@/components/domain/skill/editor/file-load-state';
 import { isMarkdownPath, SKILL_MD_KEY } from '@/components/domain/skill/editor/skill-file-key';
@@ -10,6 +9,7 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { CodeBlock } from '@/components/ui/code';
 import { Pencil } from '@/components/ui/icons';
+import type { SkillDetail } from '@/lib/api';
 import { formatBytes, formatCount, formatDate, joinStats } from '@/lib/format';
 import { useSkillFileContent } from '@/lib/queries';
 import { skillMarkdownPath } from '@/lib/skill';
@@ -133,7 +133,7 @@ function SupportingFilePreview({
   /** Called when the reader asks to edit the file. */
   onEdit: () => void;
 }) {
-  const file = useSkillFileContent(skill.name, path);
+  const file = useSkillFileContent(skill.id, path);
   const { data } = file;
   const markdown = isMarkdownPath(path);
   return (

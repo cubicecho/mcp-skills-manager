@@ -1,4 +1,3 @@
-import type { SkillDetail } from '@mcp-skills/shared';
 import { useState } from 'react';
 import { useAppForm } from '@/components/app-form';
 import { DialogLayout } from '@/components/dialog-layout';
@@ -7,6 +6,7 @@ import { Alert } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { FormElement } from '@/components/ui/form-element';
 import { GitBranch } from '@/components/ui/icons';
+import type { SkillBase, SkillDetail } from '@/lib/api';
 import { useLinkSkillSource } from '@/lib/queries';
 import { useToasts } from '@/lib/toast';
 
@@ -20,8 +20,10 @@ export function LinkSourceButton({
   skill: SkillDetail;
 }) {
   const toast = useToasts();
-  const link = useLinkSkillSource(skill.name);
+  const link = useLinkSkillSource();
   const [open, setOpen] = useState(false);
+  // As it was when the dialog was opened: what is changed after that is not replaced unseen.
+  const [base, setBase] = useState<SkillBase>(skill);
   const form = useAppForm({
     defaultValues: { source: EMPTY_GIT_SOURCE },
     onSubmit: async ({ value }) => {
@@ -30,7 +32,7 @@ export function LinkSourceButton({
         return;
       }
       try {
-        await link.mutateAsync(source);
+        await link.mutateAsync({ skill: base, source });
         toast.success('Linked — content replaced from the repo');
         handleOpenChange(false);
       } catch (error) {
@@ -52,7 +54,10 @@ export function LinkSourceButton({
         variant="ghost"
         size="icon-sm"
         aria-label="Link to Git source"
-        onClick={() => setOpen(true)}
+        onClick={() => {
+          setBase(skill);
+          setOpen(true);
+        }}
         iconSlot={<GitBranch />}
       />
       <DialogLayout

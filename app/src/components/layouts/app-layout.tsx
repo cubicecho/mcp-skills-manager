@@ -1,4 +1,3 @@
-import type { SkillSummary } from '@mcp-skills/shared';
 import { createLink, useLocation, useMatchRoute } from '@tanstack/react-router';
 import { useState } from 'react';
 import { BookMarked } from '@/components/app-icons';
@@ -11,6 +10,7 @@ import { SidebarLayout } from '@/components/split-layout';
 import { Button } from '@/components/ui/button';
 import { FileText, Folder, Layers, Lock, Plus, Settings } from '@/components/ui/icons';
 import { ThemePicker } from '@/components/ui/theme-picker';
+import type { SkillSummary } from '@/lib/api';
 import { clearToken, requireAuth } from '@/lib/auth';
 import { useServerStatus, useSkills } from '@/lib/queries';
 import { skillFileCount } from '@/lib/skill';

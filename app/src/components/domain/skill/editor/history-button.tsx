@@ -1,4 +1,4 @@
-import type { SkillChange, SkillDetail, SkillFile } from '@mcp-skills/shared';
+import type { SkillChange } from '@mcp-skills/shared';
 import { useState } from 'react';
 import { History } from '@/components/app-icons';
 import { DialogLayout } from '@/components/dialog-layout';
@@ -7,6 +7,7 @@ import { EmptyState } from '@/components/empty-state';
 import { ListItem } from '@/components/list-item';
 import { Alert } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
+import type { SkillDetail, SkillFile } from '@/lib/api';
 import { describeError } from '@/lib/error-message';
 import { formatAgo, formatDateTime } from '@/lib/format';
 import { useRestoreSkillVersion, useSkillVersion, useSkillVersions } from '@/lib/queries';
@@ -69,10 +70,10 @@ export function HistoryButton({
 /** The versions before the current one, and the chosen one compared with the current one. */
 function HistoryDialog({ skill, onClose }: { skill: SkillDetail; onClose: () => void }) {
   const toast = useToasts();
-  const versions = useSkillVersions(skill.name, true);
+  const versions = useSkillVersions(skill.id);
   const [selected, setSelected] = useState<number | null>(null);
-  const chosen = useSkillVersion(skill.name, selected);
-  const restore = useRestoreSkillVersion(skill.name);
+  const chosen = useSkillVersion(skill.id, selected);
+  const restore = useRestoreSkillVersion();
   const linked = skill.source !== undefined;
   const failure = versions.error ?? chosen.error;
 
@@ -80,13 +81,16 @@ function HistoryDialog({ skill, onClose }: { skill: SkillDetail; onClose: () => 
     if (selected === null) {
       return;
     }
-    restore.mutate(selected, {
-      onSuccess: () => {
-        toast.success(`Restored version ${selected}`);
-        onClose();
+    restore.mutate(
+      { skill, version: selected },
+      {
+        onSuccess: () => {
+          toast.success(`Restored version ${selected}`);
+          onClose();
+        },
+        onError: toast.apiError,
       },
-      onError: toast.apiError,
-    });
+    );
   };
 
   return (

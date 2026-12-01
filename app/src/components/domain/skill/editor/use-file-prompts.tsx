@@ -1,11 +1,11 @@
-import { ApiErrorCode, type SkillDetail } from '@mcp-skills/shared';
+import { ApiErrorCode } from '@mcp-skills/shared';
 import type { ReactNode } from 'react';
 import { useState } from 'react';
 import { isMarkdownPath } from '@/components/domain/skill/editor/skill-file-key';
 import { useFileErrors } from '@/components/domain/skill/editor/use-file-errors';
 import type { PathPrompt } from '@/components/domain/skill/path-prompt-dialog';
 import { Code } from '@/components/ui/code';
-import { failedWith } from '@/lib/api';
+import { failedWith, type SkillBase } from '@/lib/api';
 import { useCreateSkillFolder, useMoveSkillPath, useWriteSkillFile } from '@/lib/queries';
 import { useToasts } from '@/lib/toast';
 import type { TreeEntry } from '@/lib/tree';
@@ -37,15 +37,15 @@ function pathHint(base: string): ReactNode {
  * @returns The question now open (`null` for none), `close` to dismiss it, and one opener per question.
  */
 export function useFilePrompts(
-  skill: Pick<SkillDetail, 'name' | 'version'>,
+  skill: SkillBase,
   onSelect: (path: string, options?: { edit?: boolean }) => void,
   onMove: (from: string, to: string) => void,
 ) {
   const toast = useToasts();
-  const writeFile = useWriteSkillFile(skill.name);
-  const createFolder = useCreateSkillFolder(skill.name);
-  const movePath = useMoveSkillPath(skill.name);
-  const onFailure = useFileErrors(skill.name);
+  const writeFile = useWriteSkillFile(skill.id);
+  const createFolder = useCreateSkillFolder(skill.id);
+  const movePath = useMoveSkillPath(skill.id);
+  const onFailure = useFileErrors(skill.id);
   const { version: baseVersion } = skill;
   const [prompt, setPrompt] = useState<PathPrompt | null>(null);
 
@@ -78,7 +78,7 @@ export function useFilePrompts(
       submitLabel: 'Create file',
       onSubmit: async (rel) => {
         const path = base ? `${base}/${rel}` : rel;
-        if (await attempt(writeFile.mutateAsync({ path, content: '', encoding: 'utf8', baseVersion }))) {
+        if (await attempt(writeFile.mutateAsync({ path, content: '', baseVersion, mustBeNew: true }))) {
           onSelect(path, { edit: isMarkdownPath(path) });
         }
       },

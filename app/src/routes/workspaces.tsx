@@ -1,4 +1,3 @@
-import type { WorkspaceStatus } from '@mcp-skills/shared';
 import { createFileRoute } from '@tanstack/react-router';
 import { useState } from 'react';
 import { DeleteButton } from '@/components/domain/delete-button';
@@ -12,6 +11,7 @@ import { Code } from '@/components/ui/code';
 import { CopyButton } from '@/components/ui/copy-button';
 import { Layers, Pencil, Plus } from '@/components/ui/icons';
 import { Table, TableBody, TableCaption, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
+import type { Workspace } from '@/lib/api';
 import { mcpOrigin } from '@/lib/mcp';
 import { useDeleteWorkspace, useServerStatus, useWorkspaces } from '@/lib/queries';
 import { useToasts } from '@/lib/toast';
@@ -22,10 +22,10 @@ export const Route = createFileRoute('/workspaces')({
 });
 
 /** create → the New button; edit → a specific workspace; null → closed. */
-type DialogState = { mode: 'create' } | { mode: 'edit'; workspace: WorkspaceStatus } | null;
+type DialogState = { mode: 'create' } | { mode: 'edit'; workspace: Workspace } | null;
 
 /** Deletes the row's workspace, once the reader has confirmed it. */
-function DeleteWorkspaceButton({ workspace }: { workspace: WorkspaceStatus }) {
+function DeleteWorkspaceButton({ workspace }: { workspace: Workspace }) {
   const toast = useToasts();
   const remove = useDeleteWorkspace();
   return (
@@ -33,7 +33,7 @@ function DeleteWorkspaceButton({ workspace }: { workspace: WorkspaceStatus }) {
       name={workspace.name}
       title={`Delete workspace "${workspace.name}"?`}
       description="This removes the workspace and its endpoint. The skills themselves are not deleted."
-      onConfirm={() => remove.mutate(workspace.slug, { onError: toast.apiError })}
+      onConfirm={() => remove.mutate(workspace.id, { onError: toast.apiError })}
     />
   );
 }
@@ -92,7 +92,7 @@ function WorkspacesPage() {
                 </TableHeader>
                 <TableBody>
                   {data.map((workspace) => (
-                    <TableRow key={workspace.slug}>
+                    <TableRow key={workspace.id}>
                       <TableHead className="font-medium">
                         {workspace.name}
                         {workspace.description && (
@@ -112,11 +112,7 @@ function WorkspacesPage() {
                         </span>
                       </TableCell>
                       <TableCell className="text-muted-foreground">
-                        {workspace.resolvedCount}
-                        {workspace.resolvedCount !== workspace.skills.length && (
-                          <span className="text-xs"> / {workspace.skills.length}</span>
-                        )}{' '}
-                        {workspace.skills.length === 1 ? 'skill' : 'skills'}
+                        {workspace.skills.length} {workspace.skills.length === 1 ? 'skill' : 'skills'}
                       </TableCell>
                       <TableCell>
                         {workspace.enabled ? (

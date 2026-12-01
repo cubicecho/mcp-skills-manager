@@ -43,7 +43,7 @@ describe('LinkSourceButton', () => {
     await userEvent.click(screen.getByRole('button', { name: /Link & replace/ }));
 
     await waitFor(() =>
-      expect(mutate.mock.calls[0]?.[0]).toEqual({
+      expect(mutate.mock.calls[0]?.[0].source).toEqual({
         repo: 'https://github.com/cubicecho/cubeui',
         ref: 'main',
         path: 'skills/cubeui',

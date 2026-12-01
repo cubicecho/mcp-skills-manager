@@ -206,7 +206,15 @@ An edit can say which version it was based on (`baseVersion` over REST,
 `base_version` on the `update_skill` and `write_skill_file` MCP tools;
 `list_skills` and every write answer the current one). It is refused, with a 409
 and `code: "stale_edit"`, when the field or file it changes has changed since.
-The web UI always sends it, and then shows both sides to keep one.
+The web UI always sends it, and then shows both sides to keep one. A delete, a
+restore and a new git link take it too, as each replaces the whole content, and
+so does an upload that replaces a skill.
+
+A name can be another skill's by then: yours deleted or renamed, and a new one
+made. So the API also takes the skill's id (`skillId`), and every MCP tool that
+addresses a skill an optional `skill_id`, answered wherever the version is. The
+change is refused when the skill of that name has another id. A write with
+`mustBeNew` is refused when there is already something at the path.
 
 ### Export and import
 
@@ -457,15 +465,17 @@ All routes require the bearer token (unless `SECURE_LOCAL_NET=true`).
 `POST /graphql` (JSON, the same bearer token) serves the same state. Reads are generated from the tables: `skills`,
 `skillVersions`, `workspaces`, `settings` and more, each filtered, ordered and paged (50 rows unless `limit` says
 otherwise, 500 at most). Every write is a mutation of its own, with the rules the REST API has, and names an existing
-skill or workspace by **id**. `subscription { stateChanged { skills workspaces settings } }` says over SSE what to fetch
+skill or workspace by **id**. `subscription { stateChanged { skills workspaces settings usage } }` says over SSE what to fetch
 again. `npm run codegen` prints the schema to `server/__generated__/schema.graphql`.
 
 Errors carry `extensions.code` (`NOT_FOUND`, `BAD_USER_INPUT`, `CONFLICT`, `UNAUTHENTICATED`, `QUERY_TOO_COMPLEX`), and
-`extensions.reason` says `stale_edit` for an edit based on a version since changed. A body may be 5 MB.
+`extensions.reason` says `stale_edit` for an edit based on a version since changed, or `path_exists` for a
+new file over an old one. A body may be 5 MB.
 
 Files and downloads stay on plain HTTP, which carries bytes better: `POST /api/skills/import`,
 `PUT /api/skills/:name/files`, `GET /api/skills/:name/export` and `/api/transfer`. A REST call on an existing skill may
-add `?skillId=<id>`: it is then answered 404 when that skill is gone, even when another has its name.
+add `?skillId=<id>`: it is then answered 404 when that skill is gone, even when another has its name. `PUT …/files` takes `baseVersion` beside the file, and an import that replaces takes
+`skillId` and `baseVersion` in its body.
 
 `GET /healthz` needs no token: `{ ok, version }`, and 503 while the database does not answer.
 

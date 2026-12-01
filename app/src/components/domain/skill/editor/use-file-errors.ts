@@ -11,18 +11,19 @@ const STALE_MESSAGE =
  * Reports failed file actions. One refused because someone else changed what it acts on refreshes the list, so the
  * next try is made on what is there.
  *
- * @param skillName - The skill whose files are acted on.
+ * @param id - The skill whose files are acted on.
+ * @param [staleMessage] - What to say of one refused because someone else changed what it acts on.
  * @returns Called with what an action threw.
  */
-export function useFileErrors(skillName: string): (error: unknown) => void {
+export function useFileErrors(id: string, staleMessage = STALE_MESSAGE): (error: unknown) => void {
   const toast = useToasts();
-  const fetchSkill = useFetchSkill(skillName);
+  const fetchSkill = useFetchSkill(id);
   return (error) => {
     if (failedWith(error, ApiErrorCode.StaleEdit) === false) {
       toast.apiError(error);
       return;
     }
-    toast.error(STALE_MESSAGE);
+    toast.error(staleMessage);
     fetchSkill().catch(toast.apiError);
   };
 }

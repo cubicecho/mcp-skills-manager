@@ -1,4 +1,4 @@
-import type { SkillSummary } from '@mcp-skills/shared';
+import type { SkillSummary } from '@/lib/api';
 
 /** The scope filter's choices, with the label each shows. */
 export const SCOPE_LABELS = { all: 'All scopes', global: 'Global', scoped: 'Workspace-scoped' } as const;

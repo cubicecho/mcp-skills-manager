@@ -145,6 +145,8 @@ export type SkillFile = z.infer<typeof skillFileSchema>;
 
 /** The canonical in-memory representation of a loaded skill. */
 export const skillSchema = z.object({
+  /** What stays the same when it is renamed, and what a later skill of the same name does not have. */
+  id: z.uuid(),
   /** Id / filename stem / route filter value. */
   name: slugSchema,
   /** One-line summary from frontmatter; surfaced as the MCP tool/resource description. */

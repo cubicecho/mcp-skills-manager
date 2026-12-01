@@ -1,5 +1,5 @@
 // A skill's document (SKILL.md, or the flat `.md`) as the columns a skill row holds, and back.
-import type { Skill, SkillFormat, SkillFrontmatter, SkillSource } from '@mcp-skills/shared';
+import type { SkillFormat, SkillFrontmatter, SkillSource } from '@mcp-skills/shared';
 import { HttpStatus, isReadOnlyFlag, normalizeTags, skillSourceSchema, slugSchema } from '@mcp-skills/shared';
 import { HttpError } from '../errors.ts';
 import { localFlags, parseMarkdown, serializeMarkdown } from '../skills/markdown.ts';
@@ -37,11 +37,6 @@ export interface ParsedDocument extends SkillDocument, SkillFlags {
   name: string | undefined;
   /** Frontmatter keys whose value is not kept as written, being of a type or form the key does not take. */
   mistyped: string[];
-}
-
-/** A skill as the store holds it in memory. */
-export interface StoredSkill extends Skill {
-  id: string;
 }
 
 /** Frontmatter keys a column holds. */

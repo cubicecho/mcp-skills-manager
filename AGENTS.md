@@ -25,7 +25,8 @@ files are `skill_files` (`config/skill-tree.ts`: a flat list, folders implied un
 content-addressed in `file_blobs`. Each content save (`ConfigStore.changeContent`) is one transaction that keeps the
 version before it in `skill_versions` (`SKILL_VERSION_DEFAULTS`); the name, `global`, `readonly` and the link make no
 version. An edit with a `baseVersion` is refused (`requireFresh`, 409 `stale_edit`) when the field or path it changes
-differs from that version's. A migration may leave placeholder skills (named, empty) that only the first import meets.
+differs from that version's. A write that must make a file (`mustBeNew`) is refused in the same transaction when the
+path holds something (409 `path_exists`). A migration may leave placeholder skills (named, empty) that only the first import meets.
 
 **Export and import** (`server/src/transfer/`) go through a `SkillVault`: the store itself, or a running server's
 transfer routes (`/local/skills` with the bridge token for the bin, `/api/transfer` with the API token for
@@ -57,7 +58,8 @@ its edits are written or none. Every tool carries MCP annotations (`readOnlyHint
 `destructiveHint`, `idempotentHint`, `openWorldHint`), which `AuthoringTool`
 requires; a host that trusts them runs reads together and caches repeats, so a
 hint must say what the handler does — anything that overwrites is destructive, and
-`sync_skill` is the one open-world tool. `list_skills` and `search_skills` answer in text,
+`sync_skill` is the one open-world tool. A tool that addresses a skill takes an optional `skill_id` (added by
+`skillTool`), and refuses when the name is another skill's by now; the id is answered wherever the version is. `list_skills` and `search_skills` answer in text,
 one line per skill (`renderIndex` / `renderSearchHits` in `skill-render.ts`), not JSON.
 `search_skills` ranks with a MiniSearch BM25 index (`server/src/skills/search-index.ts`)
 over each skill's metadata plus every heading-split section (`sections.ts`) of its
@@ -121,10 +123,10 @@ All from the project root.
 # Dev
 npm run dev              # server (watch) + Vite dev server, concurrently
 npm run dev:server       # Express + MCP server only (port 3001, on ./data and the bin's local database)
-npm run dev:app          # Vite dev server only (port 3000, proxies /api + /mcp)
+npm run dev:app          # Vite dev server only (port 3000, proxies /graphql, /api, /mcp and /healthz)
 
 # Quality — run before every commit
-npm run codegen          # print the GraphQL schema to server/__generated__ (gitignored)
+npm run codegen          # print the GraphQL schema to server/__generated__, then type the app's operations (both gitignored)
 npm run check            # codegen, then biome check --write (fixes what it can) + tsc --noEmit; CI runs `biome ci`
 npm run check:fix        # biome with auto-fix
 npm run lint / lint:fix  # biome lint only
@@ -152,7 +154,7 @@ npm run db:up / db:down  # a local Postgres (docker-compose.dev.yml)
 | **Drizzle `1.0.0-rc.5`** | Everything that is kept. Two entry points, never a fallback between them: `index.ts` (Docker) requires `DATABASE_URL`, Postgres 18+ (`db/postgres.ts`); `cli.ts` (the bin) opens PGlite in `DATA_DIR/pg` (`db/pglite.ts`), which no other module may import, and ignores `DATABASE_URL`, since an agent may run in a project that sets its own. PGlite is pinned: its Postgres major must equal compose's, as it holds users' data. Boot refuses a database with migrations it does not know |
 | **graphql-yoga 6 + @vantreeseba/drizzle-graphql** | `/graphql`: reads generated from the tables, no generated write; every mutation is hand-written in `server/src/graphql/resolvers.ts` |
 | **Node ≥26 type stripping** | Server dev runs `.ts` directly (`node --watch`), no build step; `tsc` with `rewriteRelativeImportExtensions` emits `dist/` for prod — so **use `.ts` extensions in all relative imports** in `server/` and `shared/` |
-| **Vite + React 19 + shadcn/ui + TanStack Router/Query** | Same frontend stack as sibling repos — plain REST with shared zod DTOs; `react-markdown` + `remark-gfm` for the editor preview |
+| **Vite + React 19 + shadcn/ui + TanStack Router/Query** | Same frontend stack as sibling repos — GraphQL documents typed by codegen, with TanStack Query as the cache; `react-markdown` + `remark-gfm` for the editor preview |
 | **Single bearer token auth** | `MCP_SKILLS_TOKEN` env or generated into the settings row; guards `/api/*`, `/graphql` and `/mcp*`; `SECURE_LOCAL_NET=true` disables auth entirely (trusted-network escape hatch) |
 
 ## Key Conventions
@@ -195,8 +197,18 @@ warning, and of two with one name the first (sorted) is kept — never crash the
 **Frontend:** shadcn/ui primitives in `app/src/components/ui/` (no app logic
 there); feature components in `app/src/components/domain/`; file-based routes in
 `app/src/routes/`; `@/` maps to `app/src/`. Data fetching via TanStack Query
-hooks wrapping the typed client in `src/lib/api.ts` — no raw `fetch` in
+hooks (`src/lib/queries.ts`) wrapping the typed client in `src/lib/api.ts` — no raw `fetch` in
 components. Invalidate the relevant query keys after every mutation.
+
+**The app's operations** are in `app/src/lib/operations.graphql`; codegen types them, and `api.ts` shapes what they
+answer (`SkillSummary` and the rest are inferred from those functions, never written out). Uploads and the `.zip` export
+have no GraphQL field and stay on `/api`. Every edit of a skill names it by id and sends the version it was based on.
+Lists are read page by page (`readAll`), since the server cuts every list; `server/src/graphql/app-operations.test.ts`
+holds each operation to the server's limits at the page sizes in `shared/src/defaults.ts`.
+
+**Live updates:** `app/src/lib/live-updates.ts` follows the `stateChanged` subscription over SSE with `fetch`, as an
+`EventSource` can send no header and the token never goes in a URL. It reconnects, and while it is not connected the
+queries poll instead (`useIsLive`). It lets go of the stream while the page is hidden.
 
 ## Code Style
 
