@@ -55,7 +55,7 @@ docker compose up -d</code></pre>
           <img class="zoomable" src="{{ '/assets/screenshots/skills-list.png' | url }}"
             alt="The Skills page listing four skills with search and filters" />
         </div>
-        <figcaption>Search and filter by scope, format, or tag. The header shows a live skill and workspace count.</figcaption>
+        <figcaption>Search and filter by scope, format, or tag. The sidebar shows how many skills and workspaces there are.</figcaption>
       </figure>
     </div>
 
@@ -70,7 +70,7 @@ docker compose up -d</code></pre>
         <div class="browser">
           <div class="browser-bar"><span></span><span></span><span></span><em>New skill</em></div>
           <img class="zoomable" src="{{ '/assets/screenshots/new-skill-dialog.png' | url }}"
-            alt="The New skill dialog with Create and Upload tabs, title, description, and layout options" />
+            alt="The New skill dialog with Create, Upload and From Git tabs, title, description, and layout options" />
         </div>
         <figcaption>The tabbed <strong>New skill</strong> dialog — create from scratch, or upload an existing skill.</figcaption>
       </figure>
@@ -99,15 +99,15 @@ docker compose up -d</code></pre>
       <div class="step-head"><span class="step-num">5</span><h2>Group skills into a workspace</h2></div>
       <p>A <strong>workspace</strong> is a named subset of skills served at its own <code>/mcp/w/&lt;slug&gt;</code>
         endpoint — so you can hand each agent exactly the skills it needs. Open the <strong>Workspaces</strong> page,
-        click <strong>New workspace</strong>, name it, and check the skills to include. You can override the tool-exposure
+        click <strong>New workspace</strong>, name it, and select the skills to include. You can override the tool-exposure
         mode per workspace, or disable it to make its endpoint return 404.</p>
       <figure class="shot">
         <div class="browser">
           <div class="browser-bar"><span></span><span></span><span></span><em>New workspace</em></div>
           <img class="zoomable" src="{{ '/assets/screenshots/new-workspace-dialog.png' | url }}"
-            alt="The New workspace dialog with name, description, and a checklist of skills to include" />
+            alt="The New workspace dialog with name, description, tool exposure and skills" />
         </div>
-        <figcaption>Name the workspace and tick the skills it should serve. The slug becomes its URL.</figcaption>
+        <figcaption>Name the workspace and select the skills it should serve. The slug becomes its URL.</figcaption>
       </figure>
       <figure class="shot">
         <div class="browser">
@@ -157,9 +157,9 @@ claude mcp add --transport http backend http://localhost:3000/mcp/w/backend \
         <div class="browser">
           <div class="browser-bar"><span></span><span></span><span></span><em>localhost:3000/settings</em></div>
           <img class="zoomable" src="{{ '/assets/screenshots/settings.png' | url }}"
-            alt="The Settings page showing status, MCP tool exposure, and agent authoring toggles" />
+            alt="The Settings page showing status, API keys and sign-in" />
         </div>
-        <figcaption>Status plus the exposure, authoring, and live-update toggles.</figcaption>
+        <figcaption>Status, API keys and sign-in; the exposure, authoring and live-update switches are below.</figcaption>
       </figure>
     </div>
 
