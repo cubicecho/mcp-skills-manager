@@ -16,9 +16,11 @@ export default defineConfig({
           name: 'server',
           environment: 'node',
           include: ['server/src/**/*.test.ts', 'shared/src/**/*.test.ts'],
+          sequence: { groupOrder: 0 },
         },
       },
       'app/vitest.config.ts',
+      'app/vitest.stories.config.ts',
     ],
   },
 });

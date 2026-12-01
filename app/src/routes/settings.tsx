@@ -24,6 +24,7 @@ function McpOptionsCard() {
 
   return (
     <CardLayout
+      level={2}
       title="MCP options"
       description={
         <>
@@ -109,6 +110,7 @@ function LanDiscoveryCard() {
 
   return (
     <CardLayout
+      level={2}
       title="Network discovery"
       description={
         <>
@@ -169,6 +171,7 @@ function SettingsPage() {
       contentSlot={
         <div className="flex flex-col gap-6 py-6">
           <CardLayout
+            level={2}
             title="Status"
             loading={isPending}
             contentSlot={
@@ -192,12 +195,14 @@ function SettingsPage() {
           <LanDiscoveryCard />
 
           <CardLayout
+            level={2}
             title="Reload from the database"
             description="Changes made here or over MCP show at once. Reload to pick up what another server on the same database changed."
             contentSlot={<Button variant="outline" onClick={reload} content="Reload" iconSlot={<RefreshCw />} />}
           />
 
           <CardLayout
+            level={2}
             title="Connect over stdio"
             description="Run the server as a stdio MCP process instead of HTTP."
             contentSlot={

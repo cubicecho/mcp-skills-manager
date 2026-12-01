@@ -2,25 +2,28 @@ import { fileURLToPath } from 'node:url';
 import tailwindcss from '@tailwindcss/vite';
 import { tanstackRouter } from '@tanstack/router-plugin/vite';
 import react from '@vitejs/plugin-react';
-import { defineConfig, type PluginOption } from 'vite';
+import { defineConfig } from 'vite';
+
+/** Where `npm run dev:server` listens. */
+const SERVER_URL = 'http://localhost:3001';
+
+/** Every interface, so other devices reach it, and a fixed port: it fails when taken rather than moving on quietly. */
+const LISTEN = { host: '0.0.0.0', port: 3000, strictPort: true };
+
+/** What the server answers rather than the app, in development as in production. */
+const PROXY = { '/graphql': SERVER_URL, '/api': SERVER_URL, '/mcp': SERVER_URL, '/healthz': SERVER_URL };
 
 export default defineConfig({
-  // The root workspace's vitest hoists vite 7, so the plugins' type declarations resolve against it
-  // while the app itself runs vite 6. The hook shapes are runtime-compatible; only the types clash.
-  plugins: [tanstackRouter({ target: 'react', autoCodeSplitting: true }), react(), tailwindcss()] as PluginOption[],
+  plugins: [
+    tanstackRouter({ target: 'react', autoCodeSplitting: true, routeFileIgnorePattern: '\\.stories\\.' }),
+    react(),
+    tailwindcss(),
+  ],
   resolve: {
     alias: {
       '@': fileURLToPath(new URL('./src', import.meta.url)),
     },
   },
-  server: {
-    port: 3000,
-    host: '0.0.0.0',
-    proxy: {
-      '/graphql': 'http://localhost:3001',
-      '/api': 'http://localhost:3001',
-      '/healthz': 'http://localhost:3001',
-      '/mcp': 'http://localhost:3001',
-    },
-  },
+  server: { ...LISTEN, proxy: PROXY },
+  preview: { ...LISTEN, proxy: PROXY },
 });

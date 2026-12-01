@@ -18,6 +18,9 @@ const config: CodegenConfig = {
         scalars: { DateTime: 'string', UUID: 'string', JSON: 'unknown' },
       },
     },
+    // The stories answer each operation by running it against this copy, imported with `?raw`: a story runs in a
+    // browser, where `../server/…` is not a path Vite serves.
+    'src/__generated__/schema.graphql': { plugins: ['schema-ast'] },
   },
 };
 
