@@ -86,6 +86,11 @@ exports[`MCP authoring tools > advertises the same tool definitions on the root 
           "description": "Slug of the skill to update.",
           "type": "string",
         },
+        "skill_id": {
+          "description": "The skill’s id, as list_skills or your last write answered it. When given, the call is refused if another skill has the name by now.",
+          "format": "uuid",
+          "type": "string",
+        },
         "tags": {
           "description": "Replace the skill tags/categories (empty list clears them). Omit to leave unchanged.",
           "items": {
@@ -146,6 +151,11 @@ exports[`MCP authoring tools > advertises the same tool definitions on the root 
           "description": "Supporting file to edit, relative to the skill directory, e.g. "reference.md". Omit to edit the skill body.",
           "type": "string",
         },
+        "skill_id": {
+          "description": "The skill’s id, as list_skills or your last write answered it. When given, the call is refused if another skill has the name by now.",
+          "format": "uuid",
+          "type": "string",
+        },
       },
       "required": [
         "name",
@@ -174,6 +184,11 @@ exports[`MCP authoring tools > advertises the same tool definitions on the root 
           "description": "New slug (lowercase alphanumerics, dots, dashes, underscores).",
           "type": "string",
         },
+        "skill_id": {
+          "description": "The skill’s id, as list_skills or your last write answered it. When given, the call is refused if another skill has the name by now.",
+          "format": "uuid",
+          "type": "string",
+        },
       },
       "required": [
         "name",
@@ -196,6 +211,11 @@ exports[`MCP authoring tools > advertises the same tool definitions on the root 
       "properties": {
         "name": {
           "description": "Slug of the skill to delete.",
+          "type": "string",
+        },
+        "skill_id": {
+          "description": "The skill’s id, as list_skills or your last write answered it. When given, the call is refused if another skill has the name by now.",
+          "format": "uuid",
           "type": "string",
         },
       },
@@ -242,6 +262,11 @@ exports[`MCP authoring tools > advertises the same tool definitions on the root 
           "description": "Slug of the skill to attach the file to.",
           "type": "string",
         },
+        "skill_id": {
+          "description": "The skill’s id, as list_skills or your last write answered it. When given, the call is refused if another skill has the name by now.",
+          "format": "uuid",
+          "type": "string",
+        },
       },
       "required": [
         "skill",
@@ -267,6 +292,11 @@ exports[`MCP authoring tools > advertises the same tool definitions on the root 
         },
         "skill": {
           "description": "Slug of the skill.",
+          "type": "string",
+        },
+        "skill_id": {
+          "description": "The skill’s id, as list_skills or your last write answered it. When given, the call is refused if another skill has the name by now.",
+          "format": "uuid",
           "type": "string",
         },
       },
@@ -297,6 +327,11 @@ exports[`MCP authoring tools > advertises the same tool definitions on the root 
           "description": "Slug of the skill.",
           "type": "string",
         },
+        "skill_id": {
+          "description": "The skill’s id, as list_skills or your last write answered it. When given, the call is refused if another skill has the name by now.",
+          "format": "uuid",
+          "type": "string",
+        },
       },
       "required": [
         "skill",
@@ -323,6 +358,11 @@ exports[`MCP authoring tools > advertises the same tool definitions on the root 
         },
         "skill": {
           "description": "Slug of the skill.",
+          "type": "string",
+        },
+        "skill_id": {
+          "description": "The skill’s id, as list_skills or your last write answered it. When given, the call is refused if another skill has the name by now.",
+          "format": "uuid",
           "type": "string",
         },
         "to": {
@@ -358,6 +398,11 @@ exports[`MCP authoring tools > advertises the same tool definitions on the root 
           "description": "Slug of the skill.",
           "type": "string",
         },
+        "skill_id": {
+          "description": "The skill’s id, as list_skills or your last write answered it. When given, the call is refused if another skill has the name by now.",
+          "format": "uuid",
+          "type": "string",
+        },
       },
       "required": [
         "skill",
@@ -380,6 +425,11 @@ exports[`MCP authoring tools > advertises the same tool definitions on the root 
       "properties": {
         "name": {
           "description": "Slug of the linked skill to sync.",
+          "type": "string",
+        },
+        "skill_id": {
+          "description": "The skill’s id, as list_skills or your last write answered it. When given, the call is refused if another skill has the name by now.",
+          "format": "uuid",
           "type": "string",
         },
       },
@@ -479,6 +529,11 @@ exports[`MCP authoring tools > advertises the same tool definitions on the root 
           "description": "Slug of the skill to update.",
           "type": "string",
         },
+        "skill_id": {
+          "description": "The skill’s id, as list_skills or your last write answered it. When given, the call is refused if another skill has the name by now.",
+          "format": "uuid",
+          "type": "string",
+        },
         "tags": {
           "description": "Replace the skill tags/categories (empty list clears them). Omit to leave unchanged.",
           "items": {
@@ -539,6 +594,11 @@ exports[`MCP authoring tools > advertises the same tool definitions on the root 
           "description": "Supporting file to edit, relative to the skill directory, e.g. "reference.md". Omit to edit the skill body.",
           "type": "string",
         },
+        "skill_id": {
+          "description": "The skill’s id, as list_skills or your last write answered it. When given, the call is refused if another skill has the name by now.",
+          "format": "uuid",
+          "type": "string",
+        },
       },
       "required": [
         "name",
@@ -567,6 +627,11 @@ exports[`MCP authoring tools > advertises the same tool definitions on the root 
           "description": "New slug (lowercase alphanumerics, dots, dashes, underscores).",
           "type": "string",
         },
+        "skill_id": {
+          "description": "The skill’s id, as list_skills or your last write answered it. When given, the call is refused if another skill has the name by now.",
+          "format": "uuid",
+          "type": "string",
+        },
       },
       "required": [
         "name",
@@ -589,6 +654,11 @@ exports[`MCP authoring tools > advertises the same tool definitions on the root 
       "properties": {
         "name": {
           "description": "Slug of the skill to delete.",
+          "type": "string",
+        },
+        "skill_id": {
+          "description": "The skill’s id, as list_skills or your last write answered it. When given, the call is refused if another skill has the name by now.",
+          "format": "uuid",
           "type": "string",
         },
       },
@@ -635,6 +705,11 @@ exports[`MCP authoring tools > advertises the same tool definitions on the root 
           "description": "Slug of the skill to attach the file to.",
           "type": "string",
         },
+        "skill_id": {
+          "description": "The skill’s id, as list_skills or your last write answered it. When given, the call is refused if another skill has the name by now.",
+          "format": "uuid",
+          "type": "string",
+        },
       },
       "required": [
         "skill",
@@ -660,6 +735,11 @@ exports[`MCP authoring tools > advertises the same tool definitions on the root 
         },
         "skill": {
           "description": "Slug of the skill.",
+          "type": "string",
+        },
+        "skill_id": {
+          "description": "The skill’s id, as list_skills or your last write answered it. When given, the call is refused if another skill has the name by now.",
+          "format": "uuid",
           "type": "string",
         },
       },
@@ -690,6 +770,11 @@ exports[`MCP authoring tools > advertises the same tool definitions on the root 
           "description": "Slug of the skill.",
           "type": "string",
         },
+        "skill_id": {
+          "description": "The skill’s id, as list_skills or your last write answered it. When given, the call is refused if another skill has the name by now.",
+          "format": "uuid",
+          "type": "string",
+        },
       },
       "required": [
         "skill",
@@ -716,6 +801,11 @@ exports[`MCP authoring tools > advertises the same tool definitions on the root 
         },
         "skill": {
           "description": "Slug of the skill.",
+          "type": "string",
+        },
+        "skill_id": {
+          "description": "The skill’s id, as list_skills or your last write answered it. When given, the call is refused if another skill has the name by now.",
+          "format": "uuid",
           "type": "string",
         },
         "to": {
@@ -751,6 +841,11 @@ exports[`MCP authoring tools > advertises the same tool definitions on the root 
           "description": "Slug of the skill.",
           "type": "string",
         },
+        "skill_id": {
+          "description": "The skill’s id, as list_skills or your last write answered it. When given, the call is refused if another skill has the name by now.",
+          "format": "uuid",
+          "type": "string",
+        },
       },
       "required": [
         "skill",
@@ -773,6 +868,11 @@ exports[`MCP authoring tools > advertises the same tool definitions on the root 
       "properties": {
         "name": {
           "description": "Slug of the linked skill to sync.",
+          "type": "string",
+        },
+        "skill_id": {
+          "description": "The skill’s id, as list_skills or your last write answered it. When given, the call is refused if another skill has the name by now.",
+          "format": "uuid",
           "type": "string",
         },
       },

@@ -82,6 +82,16 @@ export function renderSkill(skill: Skill): string {
   return sections.join('\n\n');
 }
 
+/**
+ * Renders what an agent sends back to change the skill it saw, and no other.
+ *
+ * @param skill - The skill.
+ * @returns Its version and id.
+ */
+export function versionNote(skill: Pick<Skill, 'id' | 'version'>): string {
+  return `version ${skill.version}; id ${skill.id}`;
+}
+
 /** The characters of an ISO timestamp that are its date. */
 const DATE_CHARS = '2026-01-01'.length;
 
@@ -108,7 +118,7 @@ function indexLine(skill: Skill, mode: SkillToolMode, toolNames: ReadonlyMap<str
     ...(files.length > 0 ? [`files: ${files.join(', ')}`] : []),
     ...(meta.allowedTools ? [`allowed tools: ${meta.allowedTools.join(', ')}`] : []),
     ...(meta.license ? [`license ${meta.license}`] : []),
-    `version ${skill.version}`,
+    versionNote(skill),
     `changed ${skill.updatedAt.slice(0, DATE_CHARS)}`,
   ];
   const description = skill.description ? `: ${skill.description.trim().replace(/\s+/g, ' ')}` : '';
