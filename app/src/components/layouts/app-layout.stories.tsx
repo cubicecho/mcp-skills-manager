@@ -38,6 +38,23 @@ export const LinksThePlacesAndSkills: Story = {
   },
 };
 
+/** A phone's bar holds every place and action inside the screen, however narrow. */
+export const FitsTheBarOnAPhone: Story = {
+  globals: { viewport: { value: 'mobile1' } },
+  play: async ({ canvasElement }) => {
+    const bar = within(canvasElement).getByRole('banner');
+    for (const width of [320, 390]) {
+      bar.style.width = `${width}px`;
+      const { right } = bar.getBoundingClientRect();
+      const places = within(bar).getByRole('navigation', { name: 'Main' });
+      const settings = within(bar).getByRole('link', { name: 'Settings' });
+      const theme = within(bar).getByRole('button', { name: 'Theme' });
+      await expect(settings.getBoundingClientRect().right).toBeLessThanOrEqual(places.getBoundingClientRect().right);
+      await expect(theme.getBoundingClientRect().right).toBeLessThanOrEqual(right);
+    }
+  },
+};
+
 export const ListsTheSkillsOnAWideScreen: Story = {
   globals: { viewport: { value: 'desktop' } },
   play: async ({ canvasElement }) => {
