@@ -64,7 +64,8 @@ export const ClearsTheOverride: Story = {
     const body = within(canvasElement.ownerDocument.body);
     await userEvent.click(await body.findByRole('combobox', { name: 'MCP tool exposure' }));
     await userEvent.click(await body.findByRole('option', { name: 'Inherit global setting' }));
-    await userEvent.click(body.getByRole('button', { name: 'Save' }));
+    // The closing list hides the rest from assistive technology for a moment.
+    await userEvent.click(await body.findByRole('button', { name: 'Save' }));
     await waitFor(() => expect(args.onOpenChange).toHaveBeenCalledWith(false));
     await expect(apiRequest).toHaveBeenCalledWith('UpdateWorkspace', {
       id: WORKSPACE_ID,
