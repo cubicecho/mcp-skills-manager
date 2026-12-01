@@ -289,8 +289,10 @@ export const mutations: Readonly<Record<string, Resolver>> = {
 };
 
 /** Reads the skill a sync answered with. */
-export const syncedSkill: GraphQLFieldResolver<{ skillName: string }, Context> = (parent, _args, ctx, info) =>
-  selectedRow({ ctx, info }, 'skills', ctx.store.requireSkill(parent.skillName).id);
+export const syncedSkill: Resolver = field(({ parent, ctx, info }) => {
+  const { skillName } = parent as { skillName: string };
+  return selectedRow({ ctx, info }, 'skills', ctx.store.requireSkill(skillName).id);
+});
 
 /**
  * Follows the store's changes until the client leaves, or its session or key no longer holds. It asks who is there
