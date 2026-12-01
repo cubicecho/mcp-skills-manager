@@ -172,6 +172,16 @@ describe('the first start on an old data dir', () => {
     expect(await readSettings(database.db)).not.toBeNull();
   });
 
+  it.runIf(process.getuid?.() !== 0)('starts beside a settings.json of an older version it cannot read', async () => {
+    await start();
+    await store.close();
+    const settingsFile = at('config', 'settings.json');
+    await writeFile(settingsFile, '{}');
+    await chmod(settingsFile, 0);
+    await start();
+    expect(console.warn).toHaveBeenCalledWith(expect.stringContaining(`ignoring ${settingsFile}`));
+  });
+
   it('stores nothing and keeps every file when settings.json is invalid', async () => {
     await writeFile(at('config/settings.json'), '{ "port": "nope" }');
     await expect(start()).rejects.toThrow('settings.json failed validation');

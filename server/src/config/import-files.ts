@@ -132,10 +132,10 @@ async function readUsageFile(file: string): Promise<Found<Map<string, SkillUsage
  * Tells whether a file is the mark this version leaves for an older one.
  *
  * @param file - The file; a missing one is not.
- * @returns True when it is.
+ * @returns True when it is; false for one this process may not read, which an older version's user wrote.
  */
 async function isMark(file: string): Promise<boolean> {
-  return existsSync(file) && (await readFile(file, 'utf8')) === UPGRADED_MARK;
+  return (await readFile(file, 'utf8').catch(() => null)) === UPGRADED_MARK;
 }
 
 /**
