@@ -1,12 +1,13 @@
 import { HttpStatus } from '@mcp-skills/shared';
-import type { Server } from '@modelcontextprotocol/sdk/server/index.js';
-import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
+import { NodeStreamableHTTPServerTransport, toNodeHandler, toWebRequest } from '@modelcontextprotocol/node';
+import type { Server } from '@modelcontextprotocol/server';
+import { createMcpHandler, isLegacyRequest } from '@modelcontextprotocol/server';
 import type { Request, Response } from 'express';
 import { Router } from 'express';
 import type { CredentialWatch } from '../auth/credential-watch.ts';
 import { identityOf } from '../auth/middleware.ts';
 import type { ConfigStore } from '../config/store.ts';
-import { sendError } from '../core/errors.ts';
+import { errorMessage, sendError } from '../core/errors.ts';
 import { closeQuietly } from './close-quietly.ts';
 import { endpointDeps } from './endpoint.ts';
 import { McpSessionManager } from './session-manager.ts';
@@ -34,9 +35,11 @@ export interface McpRouterDeps {
  * @returns The router to mount.
  *
  * @remarks
- * Stateless unless `settings.httpLiveUpdates` is on: a fresh skill server and transport per request, closed with
- * the response. With it on, requests go through {@link McpSessionManager}, whose persistent sessions can push
- * notifications over SSE. The setting is read on every request, so a change needs no restart.
+ * A request of the 2026-07-28 revision (one whose `_meta` names its protocol version, `server/discover` among them)
+ * is answered by the SDK's per-request handler, which keeps no session. A 2025-era request is stateless unless
+ * `settings.httpLiveUpdates` is on: a fresh skill server and transport per request, closed with the response. With
+ * it on, requests go through {@link McpSessionManager}, whose persistent sessions can push notifications over SSE.
+ * The setting is read on every request, so a change needs no restart.
  */
 export function createMcpRouter(deps: McpRouterDeps): Router {
   const { store, watch } = deps;
@@ -46,7 +49,7 @@ export function createMcpRouter(deps: McpRouterDeps): Router {
   // Stateless path: fresh server + transport per request, cleaned up on close.
   const handleStateless = async (req: Request, res: Response, buildServer: () => Server): Promise<void> => {
     const server = buildServer();
-    const transport = new StreamableHTTPServerTransport({
+    const transport = new NodeStreamableHTTPServerTransport({
       sessionIdGenerator: undefined,
       enableJsonResponse: true,
     });
@@ -62,12 +65,30 @@ export function createMcpRouter(deps: McpRouterDeps): Router {
     await transport.handleRequest(req, res, req.body);
   };
 
-  // Dispatches per the live setting. Only a stateful session is built with live updates, so a
+  // Modern path: the SDK's handler builds a fresh server for the one exchange; it rejects 2025-era traffic, which
+  // never reaches it. Closed with the response, like the stateless path.
+  const handleModern = async (req: Request, res: Response, buildServer: () => Server): Promise<void> => {
+    const modern = createMcpHandler(buildServer, {
+      legacy: 'reject',
+      onerror: (err) => console.warn(`MCP request failed: ${errorMessage(err)}`),
+    });
+    const identity = identityOf(req);
+    const unfollow = identity && watch.follow(identity.credential, () => res.destroy());
+    res.on('close', () => {
+      unfollow?.();
+      void closeQuietly(modern, 'MCP handler');
+    });
+    await toNodeHandler(modern)(req, res, req.body);
+  };
+
+  // Dispatches per era, then per the live setting. Only a stateful session is built with live updates, so a
   // stateless server never advertises capabilities it can't honor.
   const handle = async (req: Request, res: Response, workspaceSlug: string | undefined): Promise<void> => {
     const buildServer = (liveUpdates: boolean): Server =>
       createSkillServer(endpointDeps(store, { workspaceSlug, liveUpdates }));
-    if (deps.alwaysLive === true || store.isHttpLiveUpdates()) {
+    if (await isModernRequest(req)) {
+      await handleModern(req, res, () => buildServer(false));
+    } else if (deps.alwaysLive === true || store.isHttpLiveUpdates()) {
       await sessions.handle(req, res, { buildServer: () => buildServer(true), watch });
     } else {
       await handleStateless(req, res, () => buildServer(false));
@@ -95,4 +116,20 @@ export function createMcpRouter(deps: McpRouterDeps): Router {
   });
 
   return router;
+}
+
+/**
+ * Says whether a request speaks the 2026-07-28 revision, as the SDK's own handler would classify it.
+ *
+ * @param req - The request, its JSON body already parsed.
+ * @returns True for a parsed body the SDK routes to its modern path; false for anything else, which keeps the 2025
+ * transports (a GET or DELETE, a body that is not JSON, or a JSON-RPC message without the `_meta` claim).
+ */
+async function isModernRequest(req: Request): Promise<boolean> {
+  // Without a parsed body the stream is still unread, and the 2025 transport reads it and answers as it always has.
+  if (req.body === undefined) {
+    return false;
+  }
+  const isLegacy = await isLegacyRequest(await toWebRequest(req, req.body), req.body);
+  return isLegacy === false;
 }

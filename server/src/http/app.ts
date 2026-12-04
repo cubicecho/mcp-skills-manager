@@ -13,6 +13,7 @@ import type { Auth } from '../auth/better-auth.ts';
 import { acceptBridge, requireBridge } from '../auth/bridge.ts';
 import { readAgent, readCaller } from '../auth/caller.ts';
 import { CredentialWatch } from '../auth/credential-watch.ts';
+import { letDiscoverThrough } from '../auth/discover.ts';
 import { createGuard } from '../auth/middleware.ts';
 import type { ConfigStore } from '../config/store.ts';
 import { BODY_LIMIT, REDIRECT_DEFAULTS, SIGN_IN_DEFAULTS } from '../core/defaults.ts';
@@ -200,9 +201,10 @@ export function createApp(deps: AppDeps): express.Express {
   // Public by design, so ahead of the auth guard: the AI Catalog and each MCP endpoint's Server Card.
   app.use(discoveryMiddleware(() => discoveryEndpoints(store, isOpen)));
 
+  // `server/discover` is public too: a client asks it before it knows it needs a key, and it says no more than a card.
   app.use(
     '/mcp',
-    acceptBridge(deps.bridgeToken, requireAgent),
+    letDiscoverThrough(acceptBridge(deps.bridgeToken, requireAgent)),
     createMcpRouter({ store, watch, sessions: deps.sessions, alwaysLive: deps.alwaysLive }),
   );
 

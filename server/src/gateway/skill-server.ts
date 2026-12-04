@@ -1,19 +1,6 @@
 import type { Skill, SkillFileRead, SkillToolMode } from '@mcp-skills/shared';
-import { Server } from '@modelcontextprotocol/sdk/server/index.js';
-import {
-  CallToolRequestSchema,
-  CompleteRequestSchema,
-  ErrorCode,
-  GetPromptRequestSchema,
-  ListPromptsRequestSchema,
-  ListResourcesRequestSchema,
-  ListResourceTemplatesRequestSchema,
-  ListToolsRequestSchema,
-  McpError,
-  ReadResourceRequestSchema,
-  SubscribeRequestSchema,
-  UnsubscribeRequestSchema,
-} from '@modelcontextprotocol/sdk/types.js';
+import type { Resource } from '@modelcontextprotocol/server';
+import { ProtocolError, ProtocolErrorCode, Server } from '@modelcontextprotocol/server';
 import { z } from 'zod';
 import { errorMessage } from '../core/errors.ts';
 import { SERVER_VERSION } from '../core/version.ts';
@@ -211,12 +198,15 @@ const loadArgsSchema = z.strictObject({ name: z.string() });
  * @param schema - What the tool takes.
  * @param args - What the caller sent.
  * @returns The arguments, with defaults filled in.
- * @throws McpError naming each argument that does not fit.
+ * @throws ProtocolError naming each argument that does not fit.
  */
 function parseToolArgs<T>(toolName: string, schema: z.ZodType<T>, args: unknown): T {
   const result = schema.safeParse(args ?? {});
   if (result.success === false) {
-    throw new McpError(ErrorCode.InvalidParams, `Invalid arguments for ${toolName}: ${issueSummary(result.error)}`);
+    throw new ProtocolError(
+      ProtocolErrorCode.InvalidParams,
+      `Invalid arguments for ${toolName}: ${issueSummary(result.error)}`,
+    );
   }
   return result.data;
 }
@@ -266,7 +256,7 @@ function registerToolHandlers(server: Server, deps: SkillServerDeps): void {
     return names;
   };
 
-  server.setRequestHandler(ListToolsRequestSchema, async () => {
+  server.setRequestHandler('tools/list', async () => {
     const skills = deps.getSkills();
     const authoring = activeAuthoringTools().map((t) => t.definition);
     const mode = skillToolMode();
@@ -297,7 +287,7 @@ function registerToolHandlers(server: Server, deps: SkillServerDeps): void {
     return textResult(renderSkill(skill));
   };
 
-  server.setRequestHandler(CallToolRequestSchema, async (req) => {
+  server.setRequestHandler('tools/call', async (req) => {
     if (req.params.name === INDEX_TOOL_NAME) {
       const skills = deps.getSkills();
       return textResult(renderIndex(skills, skillToolMode(), skillToolNames(skills)));
@@ -308,13 +298,16 @@ function registerToolHandlers(server: Server, deps: SkillServerDeps): void {
       if (args.skill !== undefined) {
         const skill = findByName(skills, args.skill);
         if (!skill) {
-          throw new McpError(
-            ErrorCode.InvalidParams,
+          throw new ProtocolError(
+            ProtocolErrorCode.InvalidParams,
             `Unknown skill "${args.skill}": call ${INDEX_TOOL_NAME} for the names served here`,
           );
         }
         if (args.query.trim().length === 0) {
-          throw new McpError(ErrorCode.InvalidParams, `${SEARCH_TOOL_NAME} needs a \`query\` to search inside a skill`);
+          throw new ProtocolError(
+            ProtocolErrorCode.InvalidParams,
+            `${SEARCH_TOOL_NAME} needs a \`query\` to search inside a skill`,
+          );
         }
         return textResult(renderPassages(skill.name, await searchIndex.searchPassages(skill, args.query, args.limit)));
       }
@@ -327,8 +320,8 @@ function registerToolHandlers(server: Server, deps: SkillServerDeps): void {
       // would be ambiguous (`commit.messages` and `commit_messages` collide).
       const skill = findByName(deps.getSkills(), wanted);
       if (!skill) {
-        throw new McpError(
-          ErrorCode.InvalidParams,
+        throw new ProtocolError(
+          ProtocolErrorCode.InvalidParams,
           `Unknown skill "${wanted}": call ${INDEX_TOOL_NAME} for the names served here`,
         );
       }
@@ -347,7 +340,7 @@ function registerToolHandlers(server: Server, deps: SkillServerDeps): void {
     // Loader mode advertises no per-skill tools, so it answers none.
     const skill = skillToolMode() === 'loader' ? undefined : findByToolName(req.params.name);
     if (!skill) {
-      throw new McpError(ErrorCode.InvalidParams, `Unknown skill tool "${req.params.name}"`);
+      throw new ProtocolError(ProtocolErrorCode.InvalidParams, `Unknown skill tool "${req.params.name}"`);
     }
     return loadSkill(skill);
   });
@@ -360,8 +353,8 @@ function registerToolHandlers(server: Server, deps: SkillServerDeps): void {
  * @param deps - The endpoint's skill source and optional file reader.
  */
 function registerResourceHandlers(server: Server, deps: SkillServerDeps): void {
-  server.setRequestHandler(ListResourcesRequestSchema, async (req) => {
-    const resources = [];
+  server.setRequestHandler('resources/list', async (req) => {
+    const resources: Resource[] = [];
     for (const skill of deps.getSkills()) {
       resources.push({
         uri: skillResourceUri(skill.name),
@@ -400,7 +393,7 @@ function registerResourceHandlers(server: Server, deps: SkillServerDeps): void {
     return { resources: page, ...(nextCursor ? { nextCursor } : {}) };
   });
 
-  server.setRequestHandler(ReadResourceRequestSchema, async (req) => {
+  server.setRequestHandler('resources/read', async (req) => {
     const { uri } = req.params;
     const { skill: skillName, path: relPath } = parseResourceUri(uri);
 
@@ -423,7 +416,7 @@ function registerResourceHandlers(server: Server, deps: SkillServerDeps): void {
     try {
       file = await readSupportingFile(skillName, relPath);
     } catch (err) {
-      throw new McpError(ErrorCode.InvalidParams, `Cannot read resource "${uri}": ${errorMessage(err)}`);
+      throw new ProtocolError(ProtocolErrorCode.InvalidParams, `Cannot read resource "${uri}": ${errorMessage(err)}`);
     }
     const mimeType = fileMimeType(relPath);
     return {
@@ -433,7 +426,7 @@ function registerResourceHandlers(server: Server, deps: SkillServerDeps): void {
 
   // Resource templates: advertise the URI shapes a client can construct itself
   // (`skill://{name}` and, when file resources are served, `skill://{name}/{+path}`).
-  server.setRequestHandler(ListResourceTemplatesRequestSchema, async () => {
+  server.setRequestHandler('resources/templates/list', async () => {
     const templates: Array<{
       uriTemplate: string;
       name: string;
@@ -487,7 +480,7 @@ function registerPromptHandlers(
     }
   };
 
-  server.setRequestHandler(ListPromptsRequestSchema, async () => {
+  server.setRequestHandler('prompts/list', async () => {
     const refs = listPromptRefs(getSkills());
     const parsed = await Promise.all(refs.map(readPrompt));
     const prompts = [];
@@ -509,22 +502,22 @@ function registerPromptHandlers(
     return { prompts };
   });
 
-  server.setRequestHandler(GetPromptRequestSchema, async (req) => {
+  server.setRequestHandler('prompts/get', async (req) => {
     const { name } = req.params;
     const ref = listPromptRefs(getSkills()).find((candidate) => candidate.name === name);
     if (!ref) {
-      throw new McpError(ErrorCode.InvalidParams, `Unknown prompt "${name}"`);
+      throw new ProtocolError(ProtocolErrorCode.InvalidParams, `Unknown prompt "${name}"`);
     }
     const read = await readPrompt(ref);
     if ('unreadable' in read) {
-      throw new McpError(ErrorCode.InvalidParams, `Cannot read prompt "${name}": ${read.unreadable}`);
+      throw new ProtocolError(ProtocolErrorCode.InvalidParams, `Cannot read prompt "${name}": ${read.unreadable}`);
     }
     const { prompt } = read;
     const given = req.params.arguments ?? {};
     const missing = missingArguments(prompt.arguments, given);
     if (missing.length > 0) {
-      throw new McpError(
-        ErrorCode.InvalidParams,
+      throw new ProtocolError(
+        ProtocolErrorCode.InvalidParams,
         `Prompt "${name}" is missing required argument: ${missing.join(', ')}`,
       );
     }
@@ -548,7 +541,7 @@ function registerPromptHandlers(
  * @param deps - The endpoint's skill source.
  */
 function registerCompletionHandler(server: Server, deps: SkillServerDeps): void {
-  server.setRequestHandler(CompleteRequestSchema, async (req) => {
+  server.setRequestHandler('completion/complete', async (req) => {
     const { ref, argument, context } = req.params;
     const empty = { completion: { values: [], total: 0, hasMore: false } };
     if (ref.type !== 'ref/resource') {
@@ -603,11 +596,11 @@ function registerLiveUpdates(
 ): void {
   const subscriptions = new Set<string>();
 
-  server.setRequestHandler(SubscribeRequestSchema, async (req) => {
+  server.setRequestHandler('resources/subscribe', async (req) => {
     subscriptions.add(req.params.uri);
     return {};
   });
-  server.setRequestHandler(UnsubscribeRequestSchema, async (req) => {
+  server.setRequestHandler('resources/unsubscribe', async (req) => {
     subscriptions.delete(req.params.uri);
     return {};
   });

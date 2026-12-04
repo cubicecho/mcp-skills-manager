@@ -1,8 +1,14 @@
 import type { Server } from 'node:http';
 import path from 'node:path';
 import { ErrorCode } from '@cubicecho/server-kit/graphql';
-import { Client } from '@modelcontextprotocol/sdk/client/index.js';
-import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
+import {
+  CLIENT_CAPABILITIES_META_KEY,
+  CLIENT_INFO_META_KEY,
+  Client,
+  PROTOCOL_VERSION_META_KEY,
+  SERVER_INFO_META_KEY,
+  StreamableHTTPClientTransport,
+} from '@modelcontextprotocol/client';
 import { eq } from 'drizzle-orm';
 import request from 'supertest';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -25,6 +31,8 @@ const INITIALIZE = {
   params: { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 't', version: '1' } },
 };
 const MCP_ACCEPT = 'application/json, text/event-stream';
+/** The protocol revision that has `server/discover`. */
+const MODERN_VERSION = '2026-07-28';
 /** How often the watch of these tests looks at the database. */
 const WATCH_INTERVAL_MS = 40;
 
@@ -338,6 +346,34 @@ describe('the doors', () => {
     for (const url of ['/healthz', '/.well-known/ai-catalog.json', '/mcp/server-card']) {
       expect([url, (await request(app).get(url)).status]).toEqual([url, 200]);
     }
+  });
+
+  it('answers server/discover without a key, on /mcp and a workspace, and nothing else', async () => {
+    const discover = {
+      jsonrpc: '2.0',
+      id: 1,
+      method: 'server/discover',
+      params: {
+        _meta: {
+          [PROTOCOL_VERSION_META_KEY]: MODERN_VERSION,
+          [CLIENT_CAPABILITIES_META_KEY]: {},
+          [CLIENT_INFO_META_KEY]: { name: 't', version: '1' },
+        },
+      },
+    };
+    const headers = { Accept: MCP_ACCEPT, 'MCP-Protocol-Version': MODERN_VERSION, 'Mcp-Method': 'server/discover' };
+    for (const url of ['/mcp', '/mcp/w/examples']) {
+      const answer = await request(app).post(url).set(headers).send(discover);
+      expect([url, answer.status]).toEqual([url, 200]);
+      expect(answer.body.result.supportedVersions).toContain(MODERN_VERSION);
+      expect(answer.body.result.capabilities).toMatchObject({ tools: {}, resources: {} });
+      expect(answer.body.result._meta[SERVER_INFO_META_KEY]).toMatchObject({
+        name: expect.stringMatching(/^mcp-skills\//),
+      });
+    }
+    const listTools = { ...discover, method: 'tools/list' };
+    const listToolsHeaders = { ...headers, 'Mcp-Method': 'tools/list' };
+    expect((await request(app).post('/mcp').set(listToolsHeaders).send(listTools)).status).toBe(401);
   });
 
   it('answers a page of its own, at the address people open it', async () => {

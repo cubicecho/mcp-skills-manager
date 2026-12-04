@@ -5,9 +5,8 @@ import { networkInterfaces, tmpdir } from 'node:os';
 import path from 'node:path';
 import { promisify } from 'node:util';
 import { defaultStateDir, readState, statePaths } from '@cubicecho/mcp-daemon';
-import { Client } from '@modelcontextprotocol/sdk/client/index.js';
-import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
-import { ResourceListChangedNotificationSchema } from '@modelcontextprotocol/sdk/types.js';
+import { Client } from '@modelcontextprotocol/client';
+import { StdioClientTransport } from '@modelcontextprotocol/client/stdio';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 // The bin as an MCP client config runs it: no command is stdio, bridged to a daemon the first session starts.
@@ -80,7 +79,7 @@ describe('the mcp-skills bin', { timeout: PROCESS_TEST_TIMEOUT_MS }, () => {
     expect(first.getServerCapabilities()?.resources).toEqual({ listChanged: true, subscribe: true });
 
     const changed = new Promise<void>((resolve) => {
-      second.setNotificationHandler(ResourceListChangedNotificationSchema, () => resolve());
+      second.setNotificationHandler('notifications/resources/list_changed', () => resolve());
     });
     // Another client's change: the daemon announces it to every session.
     await first.callTool({ name: 'create_skill', arguments: { name: 'added-later', description: 'd', body: 'b' } });

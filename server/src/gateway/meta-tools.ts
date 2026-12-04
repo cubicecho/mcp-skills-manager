@@ -1,5 +1,5 @@
 import type { SkillToolMode } from '@mcp-skills/shared';
-import type { Tool, ToolAnnotations } from '@modelcontextprotocol/sdk/types.js';
+import type { Tool, ToolAnnotations } from '@modelcontextprotocol/server';
 
 /**
  * Name of the meta-tool that returns the skill catalogue.

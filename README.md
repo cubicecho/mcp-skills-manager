@@ -620,8 +620,9 @@ Monorepo with npm workspaces:
   state, in the database and in memory; `/graphql` is generated from the tables, with
   every mutation hand-written; the gateway builds an MCP
   `Server` exposing skills as tools and resources over HTTP
-  (`StreamableHTTPServerTransport` — stateless by default, or stateful sessions
-  with SSE push when `httpLiveUpdates` is on) or stdio.
+  (2026-07-28 clients per request, `server/discover` included; 2025-era clients
+  stateless by default, or in stateful sessions with SSE push when `httpLiveUpdates`
+  is on) or stdio.
 - **`app/`** — React 19 + Vite + shadcn/ui + TanStack Router/Query, over GraphQL
   operations typed by codegen. The markdown editor uses `react-markdown` + `remark-gfm`.
 

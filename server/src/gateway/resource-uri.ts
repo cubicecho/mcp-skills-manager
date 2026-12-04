@@ -1,4 +1,4 @@
-import { ErrorCode, McpError } from '@modelcontextprotocol/sdk/types.js';
+import { ProtocolError, ProtocolErrorCode, ResourceNotFoundError } from '@modelcontextprotocol/server';
 
 /** URI scheme under which skills are exposed as MCP resources. */
 export const RESOURCE_SCHEME = 'skill';
@@ -15,21 +15,16 @@ export const SKILL_URI_TEMPLATE = `${RESOURCE_SCHEME}://{name}`;
 export const SKILL_FILE_URI_TEMPLATE = `${RESOURCE_SCHEME}://{name}/{+path}`;
 
 /**
- * MCP's spec-defined "resource not found" JSON-RPC error code, which the SDK's `ErrorCode` enum lacks.
- *
- * @remarks
- * The spec asks servers to answer an unknown resource with it, and the URI in `data`, rather than `InvalidParams`.
- */
-const RESOURCE_NOT_FOUND = -32002;
-
-/**
  * Builds the spec's resource-not-found error.
  *
  * @param uri - The URI that names no resource; carried in the error's `data`.
  * @returns The error to throw.
+ *
+ * @remarks
+ * The SDK answers it with `-32602` and `{ uri }` as data on every protocol revision, as the 2026-07-28 spec requires.
  */
-export function resourceNotFound(uri: string): McpError {
-  return new McpError(RESOURCE_NOT_FOUND, `Unknown skill resource "${uri}"`, { uri });
+export function resourceNotFound(uri: string): ResourceNotFoundError {
+  return new ResourceNotFoundError(uri, `Unknown skill resource "${uri}"`);
 }
 
 /**
@@ -80,7 +75,7 @@ export function encodeCursor(offset: number): string {
  * Decodes a pagination cursor back to an offset.
  *
  * @param cursor - The cursor a client sent; `undefined` asks for the first page.
- * @returns The offset, 0 for no cursor. Throws an `InvalidParams` McpError for a malformed cursor.
+ * @returns The offset, 0 for no cursor. Throws an `InvalidParams` ProtocolError for a malformed cursor.
  */
 export function decodeCursor(cursor: string | undefined): number {
   if (cursor === undefined) {
@@ -90,7 +85,7 @@ export function decodeCursor(cursor: string | undefined): number {
   const offset = Number.parseInt(decoded, 10);
   const isCanonicalOffset = Number.isInteger(offset) && offset >= 0 && String(offset) === decoded;
   if (isCanonicalOffset === false) {
-    throw new McpError(ErrorCode.InvalidParams, `Invalid pagination cursor "${cursor}"`);
+    throw new ProtocolError(ProtocolErrorCode.InvalidParams, `Invalid pagination cursor "${cursor}"`);
   }
   return offset;
 }
@@ -104,7 +99,7 @@ export function decodeCursor(cursor: string | undefined): number {
  *
  * @remarks
  * A malformed percent-escape, such as a lone `%`, names no resource, so it is thrown as the resource-not-found
- * McpError rather than the raw `URIError`, which would escape as a transport-level exception.
+ * ProtocolError rather than the raw `URIError`, which would escape as a transport-level exception.
  */
 export function decodeResourcePart(part: string, uri: string): string {
   try {
@@ -127,7 +122,7 @@ export interface ParsedResourceUri {
  *
  * @param uri - The URI a client asked for.
  * @returns The skill it names, and the bundled file when it names one.
- * @throws McpError resource-not-found for another scheme, InvalidParams for a malformed percent-escape.
+ * @throws ProtocolError resource-not-found for another scheme, InvalidParams for a malformed percent-escape.
  */
 export function parseResourceUri(uri: string): ParsedResourceUri {
   const prefix = `${RESOURCE_SCHEME}://`;

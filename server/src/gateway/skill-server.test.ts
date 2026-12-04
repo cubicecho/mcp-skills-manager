@@ -1,11 +1,5 @@
 import type { Skill } from '@mcp-skills/shared';
-import { Client } from '@modelcontextprotocol/sdk/client/index.js';
-import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
-import {
-  PromptListChangedNotificationSchema,
-  ResourceListChangedNotificationSchema,
-  ResourceUpdatedNotificationSchema,
-} from '@modelcontextprotocol/sdk/types.js';
+import { Client, InMemoryTransport } from '@modelcontextprotocol/client';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { useTempStore } from '../test/temp-store.ts';
 import { firstText } from '../test/tool-result.ts';
@@ -416,7 +410,7 @@ describe('skill-server resources', () => {
       readSupportingFile: async () => ({ path: '', content: '', encoding: 'utf8', size: 0, binary: false }),
     });
     // A lone `%` is an invalid escape: it names no resource, so it is answered like any other unknown one.
-    const unknown = { code: -32002, message: expect.stringContaining('Unknown skill resource') };
+    const unknown = { code: -32602, message: expect.stringContaining('Unknown skill resource') };
     await expect(client.readResource({ uri: 'skill://%' })).rejects.toMatchObject(unknown);
     await expect(client.readResource({ uri: 'skill://pdf-forms/%E0%A4%A' })).rejects.toMatchObject(unknown);
   });
@@ -462,10 +456,11 @@ describe('skill-server resources', () => {
     expect(file?.annotations?.audience).toEqual(['assistant']);
   });
 
-  it('rejects an unknown resource with the spec resource-not-found code (-32002)', async () => {
+  it('rejects an unknown resource as the spec says: -32602, with the URI as its only data', async () => {
     const client = await connect(() => SKILLS);
     await expect(client.readResource({ uri: 'skill://does-not-exist' })).rejects.toMatchObject({
-      code: -32002,
+      code: -32602,
+      data: { uri: 'skill://does-not-exist' },
     });
   });
 
@@ -563,7 +558,8 @@ describe('skill-server resource pagination', () => {
 
   it('caps a page at 100 resources and yields a nextCursor until exhausted', async () => {
     const client = await connect(() => many);
-    const first = await client.listResources();
+    // Without a cursor, `listResources()` walks every page itself, so the first page is asked for directly.
+    const first = await client.request({ method: 'resources/list' });
     expect(first.resources).toHaveLength(100);
     expect(first.nextCursor).toBeDefined();
 
@@ -767,7 +763,7 @@ describe('skill-server prompts', () => {
     });
     expect(client.getServerCapabilities()?.prompts).toEqual({ listChanged: true });
     let listChanged = 0;
-    client.setNotificationHandler(PromptListChangedNotificationSchema, async () => {
+    client.setNotificationHandler('notifications/prompts/list_changed', async () => {
       listChanged += 1;
     });
     fire();
@@ -799,10 +795,10 @@ describe('skill-server live updates (stdio)', () => {
 
     let listChanged = 0;
     const updated: string[] = [];
-    client.setNotificationHandler(ResourceListChangedNotificationSchema, async () => {
+    client.setNotificationHandler('notifications/resources/list_changed', async () => {
       listChanged += 1;
     });
-    client.setNotificationHandler(ResourceUpdatedNotificationSchema, async (n) => {
+    client.setNotificationHandler('notifications/resources/updated', async (n) => {
       updated.push(n.params.uri);
     });
 
@@ -825,10 +821,10 @@ describe('skill-server live updates (stdio)', () => {
     });
     let listChanged = 0;
     const updated: string[] = [];
-    client.setNotificationHandler(ResourceListChangedNotificationSchema, async () => {
+    client.setNotificationHandler('notifications/resources/list_changed', async () => {
       listChanged += 1;
     });
-    client.setNotificationHandler(ResourceUpdatedNotificationSchema, async (n) => {
+    client.setNotificationHandler('notifications/resources/updated', async (n) => {
       updated.push(n.params.uri);
     });
 

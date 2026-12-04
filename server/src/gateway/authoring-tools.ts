@@ -1,6 +1,6 @@
 import type { AuthoringToolName, Skill } from '@mcp-skills/shared';
 import { fileEncodingSchema, skillFormatSchema, skillRelPathSchema, slugSchema } from '@mcp-skills/shared';
-import type { ToolAnnotations } from '@modelcontextprotocol/sdk/types.js';
+import type { Tool, ToolAnnotations } from '@modelcontextprotocol/server';
 import { z } from 'zod';
 import type { ConfigStore, SkillRef } from '../config/store.ts';
 import { errorDetailMessage, HttpError } from '../core/errors.ts';
@@ -55,7 +55,7 @@ export interface AuthoringTool {
     description: string;
     inputSchema: {
       type: 'object';
-      properties: Record<string, unknown>;
+      properties: NonNullable<Tool['inputSchema']['properties']>;
       required?: string[];
       additionalProperties: false;
     };
