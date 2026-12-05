@@ -77,7 +77,7 @@ function McpOptionsCard() {
               title="Push live updates over HTTP"
               description={
                 settings.httpLiveUpdates
-                  ? 'Stateful sessions push resources/list_changed and resources/updated over SSE.'
+                  ? 'Stateful sessions push resources/list_changed and resources/updated over SSE to 2025-era clients; modern clients are served per request.'
                   : '/mcp is stateless; clients re-poll resources/list. Live updates over stdio are always on.'
               }
               checked={settings.httpLiveUpdates}

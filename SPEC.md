@@ -90,7 +90,8 @@ spec](https://modelcontextprotocol.io/specification/2025-06-18/server/resources)
 Tier 1 (metadata) and Tier 2 (stdio live updates) shipped above; the rest:
 
 - [x] **C3 · Live resource updates over HTTP** — an opt-in **stateful** mode for
-      the HTTP `/mcp` endpoints (`settings.httpLiveUpdates`, default off): an
+      2025-era clients of the HTTP `/mcp` endpoints (`settings.httpLiveUpdates`,
+      default off; 2026-07-28 clients are always served per request): an
       `McpSessionManager` keeps a persistent `Server` + transport per
       `Mcp-Session-Id` (minted on initialize), wires `onSkillsChanged` the way
       stdio does, and pushes `notifications/resources/list_changed` +

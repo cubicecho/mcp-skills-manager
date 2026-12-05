@@ -14,7 +14,8 @@ Every skill is exposed two ways at once:
   templates** with argument **completion** (skill names and file paths), and
   `resources/list` is **paginated**. Clients that subscribe get **live updates**
   (`resources/list_changed` + `resources/updated`) when skills change —
-  always over stdio, and over HTTP when `httpLiveUpdates` is enabled.
+  always over stdio, and over HTTP to 2025-era clients when `httpLiveUpdates` is enabled
+  (2026-07-28 clients are served per request).
 
 Every endpoint also serves two meta-tools for **discovery**: `list_skills`
 returns a text catalogue of the available skills, one line each — name, tags,
@@ -71,7 +72,7 @@ clients.
   `<name>/SKILL.md` directory (Claude Code convention) with supporting files
 - 🔌 **HTTP and stdio** transports
 - 📡 **Live resource updates** — subscribers are notified when skills change
-  (always over stdio; over HTTP with `httpLiveUpdates`)
+  (always over stdio; over HTTP to 2025-era clients with `httpLiveUpdates`)
 - 🗃️ **Postgres or nothing to install** — the server keeps everything in Postgres; the
   `mcp-skills` command keeps it in a local database of its own
 - 🔐 **Sign-in and API keys** — people sign in through OpenID Connect, agents send a key
@@ -122,6 +123,11 @@ claude mcp add --transport http mcp-skills http://localhost:3000/mcp --header "A
 ```
 
 A server on your own computer (`mcp-skills serve`) and one under `SECURE_LOCAL_NET` ask for no key.
+
+One request needs no key anywhere: a 2026-07-28 `server/discover` (a single POST, no batch), which a client asks
+before it has a key. It holds only what the server declares, the same as its Server Card: its name, protocol versions
+and capabilities. Every other request, a 2025-era one included, is refused 401 without a key, and a workspace that is
+not served is a bare 404 to it.
 
 ### stdio
 
@@ -547,7 +553,9 @@ being given each URL:
   each ([MCP Server Cards](https://modelcontextprotocol.io/seps/2127-mcp-server-cards)).
 
 These are public, with no credential needed. They name the endpoints and workspaces
-and say whether an API key is required, but never carry one.
+and say whether an API key is required, but never carry one. So is a 2026-07-28 `server/discover` request to `/mcp`
+or an enabled workspace, which answers only what the server declares (its name, protocol versions and capabilities).
+mDNS says an endpoint exists, and a client asks it what it is that way.
 Both come from [`@cubicecho/mcp-discovery`](https://github.com/cubicecho/mcp-discovery).
 
 **Advertise on the local network** (Settings page; off by default) also announces the server over mDNS as an
@@ -559,7 +567,7 @@ multicast, which Docker's default bridge network drops: in a container, use
 
 People, scripts and the web UI use GraphQL, and plain HTTP for files. Every route below wants an API key or a session, in
 `Authorization: Bearer` (a key may be in `x-api-key`), and answers 401 with `WWW-Authenticate` without one. `/mcp` takes
-keys alone.
+keys alone, and needs none for a 2026-07-28 `server/discover` (see [Connecting an agent](#http)).
 
 | Method | Path | Description |
 | --- | --- | --- |
@@ -615,14 +623,14 @@ Monorepo with npm workspaces:
 
 - **`shared/`** — zod schemas and inferred types; the single source of truth for
   what the operator's actions take, whichever door they come through.
-- **`server/`** — Express 5, graphql-yoga and the MCP TypeScript SDK, on Drizzle over
+- **`server/`** — Express 5, graphql-yoga and `@cubicecho/mcp-host` (MCP SDK 2), on Drizzle over
   Postgres (the server) or PGlite (the `mcp-skills` command). A `ConfigStore` owns the
   state, in the database and in memory; `/graphql` is generated from the tables, with
   every mutation hand-written; the gateway builds an MCP
   `Server` exposing skills as tools and resources over HTTP
-  (2026-07-28 clients per request, `server/discover` included; 2025-era clients
-  stateless by default, or in stateful sessions with SSE push when `httpLiveUpdates`
-  is on) or stdio.
+  (through mcp-host: 2026-07-28 clients per request, `server/discover` included, and
+  2025-era clients without sessions; or, for 2025-era clients when `httpLiveUpdates`
+  is on, in stateful sessions with SSE push) or stdio.
 - **`app/`** — React 19 + Vite + shadcn/ui + TanStack Router/Query, over GraphQL
   operations typed by codegen. The markdown editor uses `react-markdown` + `remark-gfm`.
 
