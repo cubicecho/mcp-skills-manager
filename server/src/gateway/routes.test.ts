@@ -139,13 +139,10 @@ describe('MCP HTTP router', () => {
       await client.close();
     });
 
-    it('answers 404 for an unknown workspace and for a disabled one', async () => {
+    it('answers a bare 404 for an unknown workspace and for a disabled one to someone with no identity', async () => {
       await temp.store.createWorkspace({ name: 'Off', slug: 'off', enabled: false, skills: [] });
       server = await boot(temp.db, temp.store);
-      const answers = {
-        nope: 'Unknown workspace "nope": the workspaces are examples, off',
-        off: 'Workspace "off" is disabled: enable it to serve its endpoint',
-      };
+      const answers = { nope: 'Unknown workspace "nope"', off: 'Unknown workspace "off"' };
       for (const [slug, error] of Object.entries(answers)) {
         const res = await fetch(workspaceUrl(slug), {
           method: 'POST',

@@ -350,7 +350,7 @@ describe('the doors', () => {
     }
   });
 
-  it('answers server/discover without a key, on /mcp and a workspace, and nothing else', async () => {
+  describe('server/discover', () => {
     const discover = {
       jsonrpc: '2.0',
       id: 1,
@@ -364,18 +364,62 @@ describe('the doors', () => {
       },
     };
     const headers = { Accept: MCP_ACCEPT, 'MCP-Protocol-Version': MODERN_VERSION, 'Mcp-Method': 'server/discover' };
-    for (const url of ['/mcp', '/mcp/w/examples']) {
-      const answer = await request(app).post(url).set(headers).send(discover);
-      expect([url, answer.status]).toEqual([url, 200]);
-      expect(answer.body.result.supportedVersions).toContain(MODERN_VERSION);
-      expect(answer.body.result.capabilities).toMatchObject({ tools: {}, resources: {} });
-      expect(answer.body.result._meta[SERVER_INFO_META_KEY]).toMatchObject({
-        name: expect.stringMatching(/^mcp-skills\//),
-      });
-    }
-    const listTools = { ...discover, method: 'tools/list' };
-    const listToolsHeaders = { ...headers, 'Mcp-Method': 'tools/list' };
-    expect((await request(app).post('/mcp').set(listToolsHeaders).send(listTools)).status).toBe(401);
+
+    it('answers a modern one without a key, on /mcp and a workspace, with what the server declares', async () => {
+      for (const url of ['/mcp', '/mcp/w/examples']) {
+        const answer = await request(app).post(url).set(headers).send(discover);
+        expect([url, answer.status]).toEqual([url, 200]);
+        expect(answer.body.result.supportedVersions).toContain(MODERN_VERSION);
+        expect(answer.body.result.capabilities).toMatchObject({ tools: {}, resources: {} });
+        expect(answer.body.result._meta[SERVER_INFO_META_KEY]).toMatchObject({
+          name: expect.stringMatching(/^mcp-skills\//),
+        });
+      }
+    });
+
+    it('refuses anything else without a key: another method, a batch, a GET, a 2025-era discover', async () => {
+      const listTools = { ...discover, method: 'tools/list' };
+      const refused = [
+        request(app)
+          .post('/mcp')
+          .set({ ...headers, 'Mcp-Method': 'tools/list' })
+          .send(listTools),
+        request(app).post('/mcp').set(headers).send([discover]),
+        request(app).post('/mcp').set(headers).send([discover, listTools]),
+        request(app).get('/mcp').set({ Accept: 'text/event-stream' }),
+        request(app)
+          .post('/mcp')
+          .set({ Accept: MCP_ACCEPT })
+          .send({ jsonrpc: '2.0', id: 1, method: 'server/discover' }),
+        request(app)
+          .post('/mcp')
+          .set({ Accept: MCP_ACCEPT, 'MCP-Protocol-Version': LEGACY_PROTOCOL_VERSIONS[0] })
+          .send({ jsonrpc: '2.0', id: 1, method: 'server/discover', params: {} }),
+      ];
+      for (const [index, answer] of (await Promise.all(refused)).entries()) {
+        expect([index, answer.status]).toEqual([index, 401]);
+      }
+    });
+
+    it('answers a bare 404 for a workspace that is not there or is off, naming none', async () => {
+      await temp.store.createWorkspace({ name: 'Off', slug: 'off', enabled: false, skills: [] });
+      for (const slug of ['nope', 'off']) {
+        const answer = await request(app).post(`/mcp/w/${slug}`).set(headers).send(discover);
+        expect([slug, answer.status, answer.body]).toEqual([slug, 404, { error: `Unknown workspace "${slug}"` }]);
+      }
+    });
+
+    it('tells someone with a key which workspaces are served', async () => {
+      await temp.store.createWorkspace({ name: 'Off', slug: 'off', enabled: false, skills: [] });
+      const keyed = { ...headers, Authorization: bearer(key.key) };
+      const unknown = await request(app).post('/mcp/w/nope').set(keyed).send(discover);
+      expect([unknown.status, unknown.body]).toEqual([
+        404,
+        { error: 'Unknown workspace "nope": the workspaces served are examples' },
+      ]);
+      const off = await request(app).post('/mcp/w/off').set(keyed).send(discover);
+      expect(off.body).toEqual({ error: 'Workspace "off" is disabled: enable it to serve its endpoint' });
+    });
   });
 
   it.each(BOTH_ERAS)('serves an agent with a key on the %s era', async (_era, connectEra) => {

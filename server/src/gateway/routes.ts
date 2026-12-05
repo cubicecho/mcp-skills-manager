@@ -4,6 +4,7 @@ import { toWebRequest } from '@modelcontextprotocol/node';
 import type { Request, Response } from 'express';
 import { Router } from 'express';
 import type { CredentialWatch } from '../auth/credential-watch.ts';
+import { isKeyless } from '../auth/discover.ts';
 import { identityOf } from '../auth/middleware.ts';
 import type { ConfigStore } from '../config/store.ts';
 import { errorMessage, sendError } from '../core/errors.ts';
@@ -66,7 +67,8 @@ export function createSkillDoor(): McpHostHandler {
  * @remarks
  * Every request goes through the door ({@link createSkillDoor}), which keeps no session, unless it is of the 2025 era
  * and `settings.httpLiveUpdates` is on: then it goes through {@link McpSessionManager}, whose persistent sessions can
- * push notifications over SSE. The setting is read on every request, so a change needs no restart.
+ * push notifications over SSE. The setting is read on every request, so a change needs no restart. A request let in
+ * without a credential (a modern `server/discover`) only ever reaches the door.
  */
 export function createMcpRouter(deps: McpRouterDeps): Router {
   const { store, watch } = deps;
@@ -76,7 +78,7 @@ export function createMcpRouter(deps: McpRouterDeps): Router {
 
   const handle = async (req: Request, res: Response, workspaceSlug: string | undefined): Promise<void> => {
     const isLive = deps.alwaysLive === true || store.isHttpLiveUpdates();
-    const takesSession = isLive && (await isModernRequest(req)) === false;
+    const takesSession = isLive && isKeyless(req) === false && (await isModernRequest(req)) === false;
     if (takesSession) {
       const buildServer = () => createSkillServer(endpointDeps(store, { workspaceSlug, liveUpdates: true }));
       await sessions.handle(req, res, { buildServer, watch });
@@ -104,14 +106,32 @@ export function createMcpRouter(deps: McpRouterDeps): Router {
       await handle(req, res, slug);
       return;
     }
-    if (workspace === undefined) {
-      sendError(res, HttpStatus.NotFound, `Unknown workspace "${slug}": ${store.knownWorkspaces()}`);
-      return;
+    // Someone with no identity learns neither which workspaces there are nor that this one exists.
+    const isKnown = identityOf(req) !== undefined;
+    if (isKnown && workspace !== undefined) {
+      sendError(res, HttpStatus.NotFound, `Workspace "${slug}" is disabled: enable it to serve its endpoint`);
+    } else if (isKnown) {
+      sendError(res, HttpStatus.NotFound, `Unknown workspace "${slug}": ${servedWorkspaces(store)}`);
+    } else {
+      sendError(res, HttpStatus.NotFound, `Unknown workspace "${slug}"`);
     }
-    sendError(res, HttpStatus.NotFound, `Workspace "${slug}" is disabled: enable it to serve its endpoint`);
   });
 
   return router;
+}
+
+/**
+ * Names the workspaces an endpoint is served for, for the error about one there is not.
+ *
+ * @param store - The store.
+ * @returns One clause listing every enabled workspace's slug, or saying there are none.
+ */
+function servedWorkspaces(store: ConfigStore): string {
+  const slugs = store
+    .getWorkspaces()
+    .filter((workspace) => workspace.enabled)
+    .map((workspace) => workspace.slug);
+  return slugs.length > 0 ? `the workspaces served are ${slugs.join(', ')}` : 'no workspace is served';
 }
 
 /**
