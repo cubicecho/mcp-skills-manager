@@ -1,6 +1,7 @@
 import { existsSync } from 'node:fs';
 import path from 'node:path';
 import { discoveryMiddleware } from '@cubicecho/mcp-discovery';
+import type { McpHostHandler } from '@cubicecho/mcp-host';
 import { createRateLimiter, type RateLimiter } from '@cubicecho/server-kit/auth';
 import { mountAuthRedirects } from '@cubicecho/server-kit/http';
 import { HttpStatus } from '@mcp-skills/shared';
@@ -13,6 +14,7 @@ import type { Auth } from '../auth/better-auth.ts';
 import { acceptBridge, requireBridge } from '../auth/bridge.ts';
 import { readAgent, readCaller } from '../auth/caller.ts';
 import { CredentialWatch } from '../auth/credential-watch.ts';
+import { letDiscoverThrough } from '../auth/discover.ts';
 import { createGuard } from '../auth/middleware.ts';
 import type { ConfigStore } from '../config/store.ts';
 import { BODY_LIMIT, REDIRECT_DEFAULTS, SIGN_IN_DEFAULTS } from '../core/defaults.ts';
@@ -55,6 +57,8 @@ export interface AppDeps {
   store: ConfigStore;
   /** The port the server will listen on, which GraphQL's `serverStatus` reports. */
   port: number;
+  /** Serves /mcp where no live session does, so the caller can close it on shutdown. */
+  mcp?: McpHostHandler;
   /** Holds the stateful MCP sessions, so the caller can close them on shutdown. */
   sessions?: McpSessionManager;
   /** The auth instance. */
@@ -200,10 +204,12 @@ export function createApp(deps: AppDeps): express.Express {
   // Public by design, so ahead of the auth guard: the AI Catalog and each MCP endpoint's Server Card.
   app.use(discoveryMiddleware(() => discoveryEndpoints(store, isOpen)));
 
+  // A modern `server/discover` is public too: a client asks it before it knows it needs a key, and it says only what
+  // the server declares. After the body parser, which it reads.
   app.use(
     '/mcp',
-    acceptBridge(deps.bridgeToken, requireAgent),
-    createMcpRouter({ store, watch, sessions: deps.sessions, alwaysLive: deps.alwaysLive }),
+    letDiscoverThrough(acceptBridge(deps.bridgeToken, requireAgent)),
+    createMcpRouter({ store, watch, door: deps.mcp, sessions: deps.sessions, alwaysLive: deps.alwaysLive }),
   );
 
   app.use((req, res, next) => {

@@ -34,8 +34,9 @@ large. ⭐ marks the highest-leverage picks.
 - [x] **C1 · `skill://` resource metadata (Tier 1)** — resource listings now
       carry `size` on bundled files, `annotations.lastModified` (= `updatedAt`)
       and `annotations.audience: ["assistant"]`, and unknown resources return the
-      spec's `-32002` (resource-not-found) code with the URI in `data` instead of
-      generic `InvalidParams`.
+      spec's resource-not-found error with the URI as its `data` (code `-32002`
+      until SDK 2, which answers `-32602` on every revision, as the 2026-07-28
+      spec requires).
 - [x] **C2 · Live resource updates over stdio (Tier 2)** — the long-lived stdio
       server advertises `resources.listChanged` + `subscribe` and pushes
       `notifications/resources/list_changed` (and `resources/updated` for
@@ -89,7 +90,8 @@ spec](https://modelcontextprotocol.io/specification/2025-06-18/server/resources)
 Tier 1 (metadata) and Tier 2 (stdio live updates) shipped above; the rest:
 
 - [x] **C3 · Live resource updates over HTTP** — an opt-in **stateful** mode for
-      the HTTP `/mcp` endpoints (`settings.httpLiveUpdates`, default off): an
+      2025-era clients of the HTTP `/mcp` endpoints (`settings.httpLiveUpdates`,
+      default off; 2026-07-28 clients are always served per request): an
       `McpSessionManager` keeps a persistent `Server` + transport per
       `Mcp-Session-Id` (minted on initialize), wires `onSkillsChanged` the way
       stdio does, and pushes `notifications/resources/list_changed` +

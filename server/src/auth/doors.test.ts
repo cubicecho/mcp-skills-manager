@@ -1,8 +1,16 @@
 import type { Server } from 'node:http';
 import path from 'node:path';
+import { LEGACY_PROTOCOL_VERSIONS, MODERN_PROTOCOL_VERSION } from '@cubicecho/mcp-host';
+import { BOTH_ERAS } from '@cubicecho/mcp-host/testing';
 import { ErrorCode } from '@cubicecho/server-kit/graphql';
-import { Client } from '@modelcontextprotocol/sdk/client/index.js';
-import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
+import {
+  CLIENT_CAPABILITIES_META_KEY,
+  CLIENT_INFO_META_KEY,
+  Client,
+  PROTOCOL_VERSION_META_KEY,
+  SERVER_INFO_META_KEY,
+  StreamableHTTPClientTransport,
+} from '@modelcontextprotocol/client';
 import { eq } from 'drizzle-orm';
 import request from 'supertest';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -22,9 +30,11 @@ const INITIALIZE = {
   jsonrpc: '2.0',
   id: 1,
   method: 'initialize',
-  params: { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 't', version: '1' } },
+  params: { protocolVersion: LEGACY_PROTOCOL_VERSIONS[0], capabilities: {}, clientInfo: { name: 't', version: '1' } },
 };
 const MCP_ACCEPT = 'application/json, text/event-stream';
+/** The protocol revision that has `server/discover`. */
+const MODERN_VERSION = MODERN_PROTOCOL_VERSION;
 /** How often the watch of these tests looks at the database. */
 const WATCH_INTERVAL_MS = 40;
 
@@ -337,6 +347,90 @@ describe('the doors', () => {
   it('keeps /healthz and discovery public', async () => {
     for (const url of ['/healthz', '/.well-known/ai-catalog.json', '/mcp/server-card']) {
       expect([url, (await request(app).get(url)).status]).toEqual([url, 200]);
+    }
+  });
+
+  describe('server/discover', () => {
+    const discover = {
+      jsonrpc: '2.0',
+      id: 1,
+      method: 'server/discover',
+      params: {
+        _meta: {
+          [PROTOCOL_VERSION_META_KEY]: MODERN_VERSION,
+          [CLIENT_CAPABILITIES_META_KEY]: {},
+          [CLIENT_INFO_META_KEY]: { name: 't', version: '1' },
+        },
+      },
+    };
+    const headers = { Accept: MCP_ACCEPT, 'MCP-Protocol-Version': MODERN_VERSION, 'Mcp-Method': 'server/discover' };
+
+    it('answers a modern one without a key, on /mcp and a workspace, with what the server declares', async () => {
+      for (const url of ['/mcp', '/mcp/w/examples']) {
+        const answer = await request(app).post(url).set(headers).send(discover);
+        expect([url, answer.status]).toEqual([url, 200]);
+        expect(answer.body.result.supportedVersions).toContain(MODERN_VERSION);
+        expect(answer.body.result.capabilities).toMatchObject({ tools: {}, resources: {} });
+        expect(answer.body.result._meta[SERVER_INFO_META_KEY]).toMatchObject({
+          name: expect.stringMatching(/^mcp-skills\//),
+        });
+      }
+    });
+
+    it('refuses anything else without a key: another method, a batch, a GET, a 2025-era discover', async () => {
+      const listTools = { ...discover, method: 'tools/list' };
+      const refused = [
+        request(app)
+          .post('/mcp')
+          .set({ ...headers, 'Mcp-Method': 'tools/list' })
+          .send(listTools),
+        request(app).post('/mcp').set(headers).send([discover]),
+        request(app).post('/mcp').set(headers).send([discover, listTools]),
+        request(app).get('/mcp').set({ Accept: 'text/event-stream' }),
+        request(app)
+          .post('/mcp')
+          .set({ Accept: MCP_ACCEPT })
+          .send({ jsonrpc: '2.0', id: 1, method: 'server/discover' }),
+        request(app)
+          .post('/mcp')
+          .set({ Accept: MCP_ACCEPT, 'MCP-Protocol-Version': LEGACY_PROTOCOL_VERSIONS[0] })
+          .send({ jsonrpc: '2.0', id: 1, method: 'server/discover', params: {} }),
+      ];
+      for (const [index, answer] of (await Promise.all(refused)).entries()) {
+        expect([index, answer.status]).toEqual([index, 401]);
+      }
+    });
+
+    it('answers a bare 404 for a workspace that is not there or is off, naming none', async () => {
+      await temp.store.createWorkspace({ name: 'Off', slug: 'off', enabled: false, skills: [] });
+      for (const slug of ['nope', 'off']) {
+        const answer = await request(app).post(`/mcp/w/${slug}`).set(headers).send(discover);
+        expect([slug, answer.status, answer.body]).toEqual([slug, 404, { error: `Unknown workspace "${slug}"` }]);
+      }
+    });
+
+    it('tells someone with a key which workspaces are served', async () => {
+      await temp.store.createWorkspace({ name: 'Off', slug: 'off', enabled: false, skills: [] });
+      const keyed = { ...headers, Authorization: bearer(key.key) };
+      const unknown = await request(app).post('/mcp/w/nope').set(keyed).send(discover);
+      expect([unknown.status, unknown.body]).toEqual([
+        404,
+        { error: 'Unknown workspace "nope": the workspaces served are examples' },
+      ]);
+      const off = await request(app).post('/mcp/w/off').set(keyed).send(discover);
+      expect(off.body).toEqual({ error: 'Workspace "off" is disabled: enable it to serve its endpoint' });
+    });
+  });
+
+  it.each(BOTH_ERAS)('serves an agent with a key on the %s era', async (_era, connectEra) => {
+    const base = await listen();
+    for (const url of [`${base}/mcp`, `${base}/mcp/w/examples`]) {
+      const client = await connectEra(
+        { fetch: (sent) => fetch(sent) },
+        { url, headers: { Authorization: bearer(key.key) } },
+      );
+      expect((await client.listTools()).tools.map((tool) => tool.name)).toContain('list_skills');
+      await client.close();
     }
   });
 

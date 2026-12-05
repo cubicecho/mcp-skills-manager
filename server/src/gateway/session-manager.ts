@@ -1,8 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import { HttpStatus } from '@mcp-skills/shared';
-import type { Server } from '@modelcontextprotocol/sdk/server/index.js';
-import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
-import { isInitializeRequest } from '@modelcontextprotocol/sdk/types.js';
+import { NodeStreamableHTTPServerTransport } from '@modelcontextprotocol/node';
+import type { Server } from '@modelcontextprotocol/server';
+import { isInitializeRequest } from '@modelcontextprotocol/server';
 import type { Request, Response } from 'express';
 import type { CredentialWatch } from '../auth/credential-watch.ts';
 import { identityOf } from '../auth/middleware.ts';
@@ -12,7 +12,7 @@ import { closeQuietly } from './close-quietly.ts';
 /** One live stateful session: its skill server and the transport that carries it. */
 interface Session {
   server: Server;
-  transport: StreamableHTTPServerTransport;
+  transport: NodeStreamableHTTPServerTransport;
   /** The key that opened it, and that alone may use it; undefined where /mcp is open, and for a bridge. */
   credentialId: string | undefined;
 }
@@ -85,7 +85,7 @@ export class McpSessionManager {
     }
 
     const server = buildServer();
-    const transport = new StreamableHTTPServerTransport({
+    const transport = new NodeStreamableHTTPServerTransport({
       sessionIdGenerator: () => randomUUID(),
       // JSON for the POST response (as in stateless mode); server→client
       // notifications still flow over the client's standalone GET SSE stream.

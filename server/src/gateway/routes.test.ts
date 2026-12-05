@@ -1,11 +1,9 @@
 import type { Server as HttpServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { Client } from '@modelcontextprotocol/sdk/client/index.js';
-import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
-import {
-  ResourceListChangedNotificationSchema,
-  ResourceUpdatedNotificationSchema,
-} from '@modelcontextprotocol/sdk/types.js';
+import { MODERN_PROTOCOL_VERSION } from '@cubicecho/mcp-host';
+import { BOTH_ERAS } from '@cubicecho/mcp-host/testing';
+import type { VersionNegotiationMode } from '@modelcontextprotocol/client';
+import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client';
 import express from 'express';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { CredentialWatch } from '../auth/credential-watch.ts';
@@ -54,10 +52,20 @@ async function waitFor(predicate: () => boolean): Promise<void> {
   throw new Error('waitFor timed out');
 }
 
-/** Connect an SDK client over Streamable HTTP and return it plus its transport (for sessionId). */
-async function connect(url: URL): Promise<{ client: Client; transport: StreamableHTTPClientTransport }> {
+/**
+ * Connect an SDK client over Streamable HTTP and return it plus its transport (for sessionId).
+ *
+ * @param url - The endpoint.
+ * @param mode - How the client picks a protocol revision: `legacy` initializes as a 2025 client, `auto` probes with
+ * `server/discover` first.
+ * @returns The connected client and its transport.
+ */
+async function connect(
+  url: URL,
+  mode: VersionNegotiationMode = 'legacy',
+): Promise<{ client: Client; transport: StreamableHTTPClientTransport }> {
   const transport = new StreamableHTTPClientTransport(url);
-  const client = new Client({ name: 'test-client', version: '0.0.0' });
+  const client = new Client({ name: 'test-client', version: '0.0.0' }, { versionNegotiation: { mode } });
   await client.connect(transport);
   return { client, transport };
 }
@@ -72,6 +80,18 @@ describe('MCP HTTP router', () => {
     await server?.close();
   });
 
+  describe.each(BOTH_ERAS)('%s era', (_era, connectEra) => {
+    it('serves every skill with no live-update capabilities, whatever the client speaks', async () => {
+      server = await boot(temp.db, temp.store);
+      const client = await connectEra({ fetch: (request) => fetch(request) }, { url: server.url.href });
+      expect(client.getServerVersion()?.name).toBe('mcp-skills/all');
+      expect(client.getServerCapabilities()?.resources).toEqual({});
+      expect((await client.listTools()).tools.map((tool) => tool.name)).toContain('list_skills');
+      expect((await client.listResources()).resources.length).toBeGreaterThan(0);
+      await client.close();
+    });
+  });
+
   describe('stateless (default)', () => {
     it('serves without a session id and advertises no live-update capabilities', async () => {
       server = await boot(temp.db, temp.store);
@@ -81,6 +101,22 @@ describe('MCP HTTP router', () => {
       expect(client.getServerCapabilities()?.resources).toEqual({});
       // Skills are still fully served — this is only about push, not content.
       expect((await client.listResources()).resources.length).toBeGreaterThan(0);
+      await client.close();
+    });
+  });
+
+  describe('modern clients', () => {
+    it('discovers the server and serves it per request, whatever the live setting says', async () => {
+      await temp.store.updateSettings({ httpLiveUpdates: true });
+      const sessions = new McpSessionManager();
+      server = await boot(temp.db, temp.store, sessions);
+      const { client } = await connect(server.url, 'auto');
+      expect(client.getNegotiatedProtocolVersion()).toBe(MODERN_PROTOCOL_VERSION);
+      expect(client.getServerVersion()?.name).toBe('mcp-skills/all');
+      expect((await client.listTools()).tools.map((tool) => tool.name)).toContain('list_skills');
+      const read = await client.readResource({ uri: 'skill://getting-started' });
+      expect(read.contents).toHaveLength(1);
+      expect(sessions.size).toBe(0);
       await client.close();
     });
   });
@@ -103,13 +139,10 @@ describe('MCP HTTP router', () => {
       await client.close();
     });
 
-    it('answers 404 for an unknown workspace and for a disabled one', async () => {
+    it('answers a bare 404 for an unknown workspace and for a disabled one to someone with no identity', async () => {
       await temp.store.createWorkspace({ name: 'Off', slug: 'off', enabled: false, skills: [] });
       server = await boot(temp.db, temp.store);
-      const answers = {
-        nope: 'Unknown workspace "nope": the workspaces are examples, off',
-        off: 'Workspace "off" is disabled: enable it to serve its endpoint',
-      };
+      const answers = { nope: 'Unknown workspace "nope"', off: 'Unknown workspace "off"' };
       for (const [slug, error] of Object.entries(answers)) {
         const res = await fetch(workspaceUrl(slug), {
           method: 'POST',
@@ -141,10 +174,10 @@ describe('MCP HTTP router', () => {
 
       let listChanged = 0;
       const updated: string[] = [];
-      client.setNotificationHandler(ResourceListChangedNotificationSchema, async () => {
+      client.setNotificationHandler('notifications/resources/list_changed', async () => {
         listChanged += 1;
       });
-      client.setNotificationHandler(ResourceUpdatedNotificationSchema, async (n) => {
+      client.setNotificationHandler('notifications/resources/updated', async (n) => {
         updated.push(n.params.uri);
       });
 
@@ -176,7 +209,7 @@ describe('MCP HTTP router', () => {
       // forget after `initialized`, so it is NOT guaranteed live the instant
       // connect() resolves — waiting on a real push makes the teardown deterministic.
       let pushed = false;
-      client.setNotificationHandler(ResourceListChangedNotificationSchema, async () => {
+      client.setNotificationHandler('notifications/resources/list_changed', async () => {
         pushed = true;
       });
       // Nudge repeatedly until a push actually lands: an emit before the SSE stream

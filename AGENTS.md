@@ -108,14 +108,19 @@ Server Card for `/mcp` and each enabled workspace, and `http/app.ts` serves them
 the AI Catalog at `/.well-known/ai-catalog.json` through
 `@cubicecho/mcp-discovery`'s `discoveryMiddleware`. It is mounted **ahead of the
 guards**, because the documents are public (they never carry a credential; a
-card just says `Authorization` is required where `/mcp` is not open). The mDNS
+card just says `Authorization` is required where `/mcp` is not open). For the same reason a `server/discover`
+request to `/mcp` or a workspace passes the guards (`auth/discover.ts`) when it carries no credential and mcp-host's
+`isKeylessDiscover` holds: one 2026-07-28 POST, no batch, after `express.json`. It answers only what the server declares
+(name, versions, capabilities), so the skill server's factory reads no caller and declares `tools` itself. Such a
+request only reaches the mcp-host door, never a live session, and a workspace that is not served is a bare 404 to
+anyone with no identity, naming no other. The mDNS
 announcement (`_mcp._tcp`) is opt-in: `settings.lanAdvertise`, default false.
 `createAdvertiser` (from `@cubicecho/mcp-discovery/mdns`) starts and stops it to match the setting on every store
 `change` event (a toggle in the UI writes the settings, so it arrives there too),
 and it closes first on shutdown so the goodbye goes out.
 
 Monorepo (npm workspaces): `shared/` (zod schemas + types — the contract),
-`server/` (Express 5 + graphql-yoga + MCP TS SDK), `app/` (React + Vite + shadcn/ui).
+`server/` (Express 5 + graphql-yoga + `@cubicecho/mcp-host`), `app/` (React + Vite + shadcn/ui).
 
 `server/src/` holds only the entry points at its root: `index.ts` (the deployed server), `cli.ts` (the `mcp-skills` bin) and
 `skills.ts` (the deployed server's export and import), each a path people run. Everything else is in a folder, with its
@@ -174,7 +179,7 @@ npm run db:up / db:down  # a local Postgres (docker-compose.dev.yml)
 | Choice | Why |
 | --- | --- |
 | **Biome** | Single formatter+linter on the org config: `useImportType`, `noUnusedImports`, `useBlockStatements`, `noMagicNumbers`, kebab-case filenames, and `no-negation.grit` (negate a logic check with `=== false`, not `!`). Vendored cubeui files are excluded |
-| **Express 5 + @modelcontextprotocol/sdk** | `StreamableHTTPServerTransport` (stateless) for `/mcp`; the CLI entry (`server/src/cli.ts`) bridges stdio to a local daemon's `/mcp` through `@cubicecho/mcp-daemon`. One `Server` per request/process exposing tools + resources |
+| **Express 5 + `@cubicecho/mcp-host` (MCP SDK 2)** | `/mcp` is one mcp-host door (`createSkillDoor` in `gateway/routes.ts`, closed on shutdown): 2026-07-28 requests per request, `server/discover` among them, and 2025-era ones without sessions. Only with `httpLiveUpdates` (or on the daemon) does a 2025-era request go, by `isLegacyRequest`, to `McpSessionManager`'s own `NodeStreamableHTTPServerTransport` sessions instead. Import SDK names from mcp-host; `@modelcontextprotocol/server` and `/node` are listed only for what it does not re-export (`Server`, `ProtocolError`, the session transport). The CLI entry (`server/src/cli.ts`) bridges stdio to a local daemon's `/mcp` through `@cubicecho/mcp-daemon`. One low-level `Server` per request or session exposing tools + resources. Tests run on both eras with `BOTH_ERAS` from `@cubicecho/mcp-host/testing`; `@modelcontextprotocol/client` is for the tests only |
 | **Drizzle `1.0.0-rc.5`** | Everything that is kept. Two entry points, never a fallback between them: `index.ts` (Docker) requires `DATABASE_URL`, Postgres 18+ (`db/postgres.ts`); `cli.ts` (the bin) opens PGlite in `DATA_DIR/pg` (`db/pglite.ts`), which no other module may import, and ignores `DATABASE_URL`, since an agent may run in a project that sets its own. PGlite is pinned: its Postgres major must equal compose's, as it holds users' data. Boot refuses a database with migrations it does not know |
 | **graphql-yoga 6 + @vantreeseba/drizzle-graphql** | `/graphql`: reads generated from the tables, no generated write; every mutation is hand-written in `server/src/graphql/resolvers.ts` |
 | **Node ≥26 type stripping** | Server dev runs `.ts` directly (`node --watch`), no build step; `tsc` with `rewriteRelativeImportExtensions` emits `dist/` for prod — so **use `.ts` extensions in all relative imports** in `server/` and `shared/` |
