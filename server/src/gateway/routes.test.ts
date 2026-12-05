@@ -1,5 +1,7 @@
 import type { Server as HttpServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
+import { MODERN_PROTOCOL_VERSION } from '@cubicecho/mcp-host';
+import { BOTH_ERAS } from '@cubicecho/mcp-host/testing';
 import type { VersionNegotiationMode } from '@modelcontextprotocol/client';
 import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client';
 import express from 'express';
@@ -78,6 +80,18 @@ describe('MCP HTTP router', () => {
     await server?.close();
   });
 
+  describe.each(BOTH_ERAS)('%s era', (_era, connectEra) => {
+    it('serves every skill with no live-update capabilities, whatever the client speaks', async () => {
+      server = await boot(temp.db, temp.store);
+      const client = await connectEra({ fetch: (request) => fetch(request) }, { url: server.url.href });
+      expect(client.getServerVersion()?.name).toBe('mcp-skills/all');
+      expect(client.getServerCapabilities()?.resources).toEqual({});
+      expect((await client.listTools()).tools.map((tool) => tool.name)).toContain('list_skills');
+      expect((await client.listResources()).resources.length).toBeGreaterThan(0);
+      await client.close();
+    });
+  });
+
   describe('stateless (default)', () => {
     it('serves without a session id and advertises no live-update capabilities', async () => {
       server = await boot(temp.db, temp.store);
@@ -91,13 +105,13 @@ describe('MCP HTTP router', () => {
     });
   });
 
-  describe('2026-07-28 clients', () => {
+  describe('modern clients', () => {
     it('discovers the server and serves it per request, whatever the live setting says', async () => {
       await temp.store.updateSettings({ httpLiveUpdates: true });
       const sessions = new McpSessionManager();
       server = await boot(temp.db, temp.store, sessions);
       const { client } = await connect(server.url, 'auto');
-      expect(client.getNegotiatedProtocolVersion()).toBe('2026-07-28');
+      expect(client.getNegotiatedProtocolVersion()).toBe(MODERN_PROTOCOL_VERSION);
       expect(client.getServerVersion()?.name).toBe('mcp-skills/all');
       expect((await client.listTools()).tools.map((tool) => tool.name)).toContain('list_skills');
       const read = await client.readResource({ uri: 'skill://getting-started' });

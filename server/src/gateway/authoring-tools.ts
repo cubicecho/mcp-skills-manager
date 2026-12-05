@@ -1,6 +1,6 @@
+import type { Tool, ToolAnnotations } from '@cubicecho/mcp-host';
 import type { AuthoringToolName, Skill } from '@mcp-skills/shared';
 import { fileEncodingSchema, skillFormatSchema, skillRelPathSchema, slugSchema } from '@mcp-skills/shared';
-import type { Tool, ToolAnnotations } from '@modelcontextprotocol/server';
 import { z } from 'zod';
 import type { ConfigStore, SkillRef } from '../config/store.ts';
 import { errorDetailMessage, HttpError } from '../core/errors.ts';

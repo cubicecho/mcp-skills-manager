@@ -1,5 +1,7 @@
 import type { Server } from 'node:http';
 import path from 'node:path';
+import { LEGACY_PROTOCOL_VERSIONS, MODERN_PROTOCOL_VERSION } from '@cubicecho/mcp-host';
+import { BOTH_ERAS } from '@cubicecho/mcp-host/testing';
 import { ErrorCode } from '@cubicecho/server-kit/graphql';
 import {
   CLIENT_CAPABILITIES_META_KEY,
@@ -28,11 +30,11 @@ const INITIALIZE = {
   jsonrpc: '2.0',
   id: 1,
   method: 'initialize',
-  params: { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 't', version: '1' } },
+  params: { protocolVersion: LEGACY_PROTOCOL_VERSIONS[0], capabilities: {}, clientInfo: { name: 't', version: '1' } },
 };
 const MCP_ACCEPT = 'application/json, text/event-stream';
 /** The protocol revision that has `server/discover`. */
-const MODERN_VERSION = '2026-07-28';
+const MODERN_VERSION = MODERN_PROTOCOL_VERSION;
 /** How often the watch of these tests looks at the database. */
 const WATCH_INTERVAL_MS = 40;
 
@@ -374,6 +376,18 @@ describe('the doors', () => {
     const listTools = { ...discover, method: 'tools/list' };
     const listToolsHeaders = { ...headers, 'Mcp-Method': 'tools/list' };
     expect((await request(app).post('/mcp').set(listToolsHeaders).send(listTools)).status).toBe(401);
+  });
+
+  it.each(BOTH_ERAS)('serves an agent with a key on the %s era', async (_era, connectEra) => {
+    const base = await listen();
+    for (const url of [`${base}/mcp`, `${base}/mcp/w/examples`]) {
+      const client = await connectEra(
+        { fetch: (sent) => fetch(sent) },
+        { url, headers: { Authorization: bearer(key.key) } },
+      );
+      expect((await client.listTools()).tools.map((tool) => tool.name)).toContain('list_skills');
+      await client.close();
+    }
   });
 
   it('answers a page of its own, at the address people open it', async () => {

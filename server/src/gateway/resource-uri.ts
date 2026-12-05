@@ -21,7 +21,7 @@ export const SKILL_FILE_URI_TEMPLATE = `${RESOURCE_SCHEME}://{name}/{+path}`;
  * @returns The error to throw.
  *
  * @remarks
- * The SDK answers it with `-32602` and `{ uri }` as data on every protocol revision, as the 2026-07-28 spec requires.
+ * The SDK answers it with `-32602` and `{ uri }` as data on every protocol revision, as the modern revision of the spec requires.
  */
 export function resourceNotFound(uri: string): ResourceNotFoundError {
   return new ResourceNotFoundError(uri, `Unknown skill resource "${uri}"`);

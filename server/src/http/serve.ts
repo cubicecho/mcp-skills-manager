@@ -8,6 +8,7 @@ import { forgetLocalAdmin } from '../auth/local-admin.ts';
 import { ConfigStore } from '../config/store.ts';
 import { EnvVar } from '../core/defaults.ts';
 import type { Database } from '../db/database.ts';
+import { createSkillDoor } from '../gateway/routes.ts';
 import { McpSessionManager } from '../gateway/session-manager.ts';
 import { createApp } from './app.ts';
 import { resolvePort, tuneKeepAlive } from './http-tuning.ts';
@@ -48,7 +49,7 @@ export interface StartServerOptions {
 export interface StartedServer {
   /** The port it took. */
   port: number;
-  /** Stops it: the LAN announcement, the HTTP server, the MCP sessions, the store and the database, in that order. */
+  /** Stops it: the LAN announcement, the HTTP server, the MCP sessions and door, the store and the database, in that order. */
   close(): Promise<void>;
 }
 
@@ -82,6 +83,7 @@ export async function startServer(options: StartServerOptions): Promise<StartedS
   store.startAnnouncing();
 
   const sessions = new McpSessionManager();
+  const mcp = createSkillDoor();
   const watch = new CredentialWatch(database.db);
   const appUrl = options.signIn.appUrl(port);
   const isPairable = access !== Access.Loopback;
@@ -95,6 +97,7 @@ export async function startServer(options: StartServerOptions): Promise<StartedS
     db: database.db,
     store,
     port,
+    mcp,
     sessions,
     auth,
     access,
@@ -141,6 +144,7 @@ export async function startServer(options: StartServerOptions): Promise<StartedS
       httpServer.close();
       watch.close();
       await sessions.closeAll();
+      await mcp.close();
       await store.close();
       await database.close();
     },
