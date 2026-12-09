@@ -173,21 +173,11 @@ img.zoomable { cursor: zoom-in; }
 .lightbox-close:hover { background: rgba(255, 255, 255, 0.28); }
 .lightbox-close:focus-visible { outline-color: #fff; }
 
-/* Get started walkthrough */
-.gs-intro h1 { font-size: clamp(2rem, 5vw, 3rem); margin: 0 0 0.5rem; letter-spacing: -0.02em; }
-.gs-toc { display: flex; flex-wrap: wrap; gap: 0.5rem; }
-.gs-toc a {
-  font-size: 0.86rem;
-  color: var(--muted);
-  border: 1px solid var(--line);
-  border-radius: 999px;
-  padding: 0.3rem 0.8rem;
-}
-.gs-toc a:hover { color: var(--foreground); border-color: var(--foreground); text-decoration: none; }
+/* Get started walkthrough (in the docs page) */
 .step { padding: 2.5rem 0; border-top: 1px solid var(--line); }
 .step:first-of-type { border-top: none; }
 .step-head { display: flex; align-items: center; gap: 0.85rem; margin-bottom: 0.5rem; }
-.step-head h2 { margin: 0; }
+.step-head :is(h2, h3) { margin: 0; }
 .step-num {
   flex: none;
   width: 2.1rem;
@@ -213,6 +203,11 @@ img.zoomable { cursor: zoom-in; }
 }
 .callout strong { color: var(--foreground); }
 
+/* The kinds of start within a step: sub-headed options, reached from the sidebar */
+.docs-body h4 { font-size: 1rem; margin: 1.75rem 0 0.5rem; }
+.step h4 { margin-top: 1.4rem; }
+.step h4 .pill { margin-left: 0.15rem; }
+
 /* Docs */
 .docs-layout { display: grid; grid-template-columns: 13.75rem 1fr; gap: 3rem; align-items: start; }
 .toc { position: sticky; top: 1.5rem; font-size: 0.9rem; }
@@ -227,6 +222,18 @@ img.zoomable { cursor: zoom-in; }
 .toc nav { display: flex; flex-direction: column; gap: 0.5rem; }
 .toc nav a { color: var(--muted); }
 .toc nav a:hover { color: var(--foreground); text-decoration: none; }
+/* Nested entries under a section (Get started's install options and steps) */
+.toc-sub {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  margin: -0.15rem 0 0.35rem;
+  padding-left: 0.8rem;
+  border-left: 2px solid var(--line);
+}
+.toc-sub a { font-size: 0.84rem; }
+.toc-sub-deep { margin-bottom: 0; }
+.toc-sub-deep a { font-size: 0.8rem; }
 .toc-foot { margin-top: 1.25rem; padding-top: 1rem; border-top: 1px solid var(--line); }
 .docs-body { min-width: 0; }
 .docs-body h1 { font-size: clamp(2rem, 5vw, 3rem); margin: 0 0 0.75rem; letter-spacing: -0.02em; }

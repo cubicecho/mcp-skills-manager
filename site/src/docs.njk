@@ -1,7 +1,7 @@
 ---
 layout: base.njk
 title: Docs
-description: MCP Skills Manager documentation — skill formats, workspaces, configuration, API, and MCP endpoints.
+description: MCP Skills Manager documentation — getting started, skill formats, workspaces, configuration, API, and MCP endpoints.
 permalink: /docs/
 ---
 
@@ -11,6 +11,21 @@ permalink: /docs/
       <aside class="toc">
         <p class="toc-title">On this page</p>
         <nav>
+          <a href="#get-started">Get started</a>
+          <div class="toc-sub">
+            <a href="#install">Install &amp; run</a>
+            <div class="toc-sub toc-sub-deep">
+              <a href="#install-docker">Docker Compose — paste-in</a>
+              <a href="#install-clone">Clone &amp; build</a>
+              <a href="#install-source">From source</a>
+            </div>
+            <a href="#open">Open the web UI</a>
+            <a href="#create">Create a skill</a>
+            <a href="#edit">Write it</a>
+            <a href="#workspace">Make a workspace</a>
+            <a href="#connect">Connect an agent</a>
+            <a href="#configure">Configure</a>
+          </div>
           <a href="#skills">Skills as files</a>
           <a href="#frontmatter">Frontmatter</a>
           <a href="#workspaces">Workspaces</a>
@@ -34,6 +49,201 @@ permalink: /docs/
           A condensed reference. For the complete guide, see the
           <a href="{{ site.repo }}/blob/main/README.md">README on GitHub</a>.
         </p>
+
+        <h2 id="get-started">Get started</h2>
+        <p>From nothing to a working skills server: install it, create a skill, group skills into a workspace, and
+          connect an agent. Every step has a screenshot of the web UI (in dark mode); it should take about five
+          minutes.</p>
+
+        <div class="step" id="install">
+          <div class="step-head"><span class="step-num">1</span><h3>Install and run</h3></div>
+          <p>Pick whichever kind of start suits you — every option brings up the server on port 3000 with its
+            Postgres 18 (or a local database, when there's none to run).</p>
+
+          <h4 id="install-docker">Docker Compose file — paste into your Docker manager <span class="pill">easiest</span></h4>
+          <p>For Dockhand, Portainer, or any manager that takes a compose stack: paste this in, set the
+            <code>BETTER_AUTH_SECRET</code> value to a fresh secret (<code>openssl rand -hex 32</code>), and deploy.</p>
+          <pre class="code"><code>services:
+  mcp-skills-manager:
+    image: {{ site.dockerImage }}:latest
+    depends_on:
+      postgres:
+        condition: service_healthy
+    ports:
+      - '3000:3000'
+    environment:
+      <span class="cmt"># Required — the server refuses to start without it.</span>
+      <span class="cmt"># Generate one with: openssl rand -hex 32</span>
+      BETTER_AUTH_SECRET: PASTE_A_64_CHAR_HEX_SECRET
+      DATABASE_URL: postgres://mcp_skills:mcp_skills@postgres:5432/mcp_skills
+    volumes:
+      <span class="cmt"># Where exports and imports land; everything else is in Postgres.</span>
+      - mcp_skills_data:/data
+    restart: unless-stopped
+  postgres:
+    image: postgres:18-alpine
+    environment:
+      POSTGRES_USER: mcp_skills
+      POSTGRES_PASSWORD: mcp_skills   <span class="cmt"># change this and the URL above for anything serious</span>
+      POSTGRES_DB: mcp_skills
+    volumes:
+      - mcp_skills_pgdata:/var/lib/postgresql
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U mcp_skills -d mcp_skills']
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    restart: unless-stopped
+volumes:
+  mcp_skills_data:
+  mcp_skills_pgdata:</code></pre>
+          <p>Every release is published to
+            <a href="{{ site.dockerHub }}">Docker Hub (<code>{{ site.dockerImage }}</code>)</a> and
+            GHCR (<code>{{ site.ghcrImage }}</code>), tagged <code>latest</code> and the semver version. Running it
+            on a machine others reach? Set <code>APP_URL</code> to its address too, and pick a real Postgres
+            password.</p>
+
+          <h4 id="install-clone">Clone the repo and run its Compose file</h4>
+          <p>Builds the image from the checkout instead of pulling it, and keeps everything (including the
+            export/import folder) in <code>./data</code>:</p>
+          <pre class="code"><code>git clone {{ site.repo }} &amp;&amp; cd mcp-skills-manager
+echo "BETTER_AUTH_SECRET=$(openssl rand -hex 32)" &gt;&gt; .env   <span class="cmt"># once; keep it</span>
+docker compose up -d</code></pre>
+
+          <h4 id="install-source">Run from source</h4>
+          <p>For hacking on it, or when Docker isn't wanted (Node ≥ 26). Development needs no Postgres — it keeps
+            a local database in <code>data/pg</code>:</p>
+          <pre class="code"><code>npm install
+npm run dev          <span class="cmt"># server on :3001, web UI on :3000 (proxies to the server)</span></code></pre>
+          <p>For a production run from source, build and start with a <code>DATABASE_URL</code> pointing at
+            Postgres 18 or later:</p>
+          <pre class="code"><code>npm run build
+DATABASE_URL=postgres://… npm start</code></pre>
+
+          <p class="callout"><strong>On first run</strong> the server seeds a starter <code>getting-started</code>
+            skill, so there's something to see right away. Coming from 4.x, see
+            <a href="{{ site.repo }}/blob/main/README.md#upgrading">Upgrading</a>: it imports your skills.</p>
+        </div>
+
+        <div class="step" id="open">
+          <div class="step-head"><span class="step-num">2</span><h3>Open the web UI</h3></div>
+          <p>Visit <code>http://localhost:3000</code>. A new server asks for the setup URL of the OpenID Connect
+            provider people sign in with; the first to sign in is the admin. (On a private network, start it with
+            <code>SECURE_LOCAL_NET=true</code> instead, and opening it signs you in.) You'll land on the
+            <strong>Skills</strong> page — every skill served by the root <code>/mcp</code> endpoint, each of which
+            is both a callable tool and a <code>skill://</code> resource. The connect card at the bottom shows the
+            exact URL to hand a client.</p>
+          <figure class="shot">
+            <div class="browser">
+              <div class="browser-bar"><span></span><span></span><span></span><em>localhost:3000</em></div>
+              <img class="zoomable" src="{{ '/assets/screenshots/skills-list.png' | url }}"
+                alt="The Skills page listing four skills with search and filters" />
+            </div>
+            <figcaption>Search and filter by scope, format, or tag. The sidebar shows how many skills and workspaces there are.</figcaption>
+          </figure>
+        </div>
+
+        <div class="step" id="create">
+          <div class="step-head"><span class="step-num">3</span><h3>Create your first skill</h3></div>
+          <p>Click <strong>New skill</strong>. Give it a title (which becomes its slug) and a one-line description
+            that tells an agent when to use it. Pick a layout: a single <code>&lt;name&gt;.md</code> file, or a
+            <code>&lt;name&gt;/SKILL.md</code> directory that can hold supporting files. The second tab lets you
+            upload an existing <code>.md</code>, folder, or <code>.zip</code> instead.</p>
+          <figure class="shot">
+            <div class="browser">
+              <div class="browser-bar"><span></span><span></span><span></span><em>New skill</em></div>
+              <img class="zoomable" src="{{ '/assets/screenshots/new-skill-dialog.png' | url }}"
+                alt="The New skill dialog with Create, Upload and From Git tabs, title, description, and layout options" />
+            </div>
+            <figcaption>The tabbed <strong>New skill</strong> dialog — create from scratch, or upload an existing skill.</figcaption>
+          </figure>
+        </div>
+
+        <div class="step" id="edit">
+          <div class="step-head"><span class="step-num">4</span><h3>Write it in the editor</h3></div>
+          <p>Creating a skill drops you into the editor. Write markdown on the left and watch the rendered preview
+            on the right (or switch to full Edit / Preview). Set the <strong>description</strong> and
+            <strong>tags</strong>, and use the <strong>Serve on root <code>/mcp</code></strong> toggle to decide
+            whether every client sees this skill or only the workspaces that list it. For directory skills, the
+            file tree above lets you add, upload, rename, and export supporting files.</p>
+          <figure class="shot">
+            <div class="browser">
+              <div class="browser-bar"><span></span><span></span><span></span><em>localhost:3000/skills/code-review</em></div>
+              <img class="zoomable" src="{{ '/assets/screenshots/skill-editor.png' | url }}"
+                alt="Split-pane markdown editor showing source and rendered preview side by side" />
+            </div>
+            <figcaption>The split-pane editor. Every save keeps the version before it, to compare and restore from <strong>Version history</strong>.</figcaption>
+          </figure>
+        </div>
+
+        <div class="step" id="workspace">
+          <div class="step-head"><span class="step-num">5</span><h3>Group skills into a workspace</h3></div>
+          <p>A <strong>workspace</strong> is a named subset of skills served at its own
+            <code>/mcp/w/&lt;slug&gt;</code> endpoint — so you can hand each agent exactly the skills it needs.
+            Open the <strong>Workspaces</strong> page, click <strong>New workspace</strong>, name it, and select
+            the skills to include. You can override the tool-exposure mode per workspace, or disable it to make its
+            endpoint return 404.</p>
+          <figure class="shot">
+            <div class="browser">
+              <div class="browser-bar"><span></span><span></span><span></span><em>New workspace</em></div>
+              <img class="zoomable" src="{{ '/assets/screenshots/new-workspace-dialog.png' | url }}"
+                alt="The New workspace dialog with name, description, tool exposure and skills" />
+            </div>
+            <figcaption>Name the workspace and select the skills it should serve. The slug becomes its URL.</figcaption>
+          </figure>
+          <figure class="shot">
+            <div class="browser">
+              <div class="browser-bar"><span></span><span></span><span></span><em>localhost:3000/workspaces</em></div>
+              <img class="zoomable" src="{{ '/assets/screenshots/workspaces.png' | url }}"
+                alt="Workspaces list with copyable /mcp/w/ URLs and skill counts" />
+            </div>
+            <figcaption>Each workspace gets a copyable <code>/mcp/w/&lt;slug&gt;</code> URL, also reachable over
+              stdio with <code>--workspace &lt;slug&gt;</code>.</figcaption>
+          </figure>
+        </div>
+
+        <div class="step" id="connect">
+          <div class="step-head"><span class="step-num">6</span><h3>Connect an agent</h3></div>
+          <p>Make an API key for the agent under <strong>Settings → API keys</strong>, and point its MCP client at
+            your server. For <strong>Claude Code</strong> over streamable HTTP:</p>
+          <pre class="code"><code><span class="cmt"># all skills</span>
+claude mcp add --transport http skills http://localhost:3000/mcp \
+  --header "Authorization: Bearer &lt;API key&gt;"
+
+<span class="cmt"># just one workspace</span>
+claude mcp add --transport http backend http://localhost:3000/mcp/w/backend \
+  --header "Authorization: Bearer &lt;API key&gt;"</code></pre>
+          <p>Or run it locally over <strong>stdio</strong> with the <code>mcp-skills</code> command, which needs no
+            server or key — scope it to a workspace with <code>--workspace</code>:</p>
+          <pre class="code"><code>{
+  "mcpServers": {
+    "skills": {
+      "command": "mcp-skills",
+      "args": ["--workspace", "backend"]
+    }
+  }
+}</code></pre>
+          <p>Your agent now sees each skill as a tool (call it to load the body) and as a <code>skill://</code>
+            resource. It can also discover skills first with the <code>list_skills</code> and
+            <code>search_skills</code> meta-tools, then load only what's relevant.</p>
+        </div>
+
+        <div class="step" id="configure">
+          <div class="step-head"><span class="step-num">7</span><h3>Configure to taste</h3></div>
+          <p>The <strong>Settings</strong> page shows server status and the main switches: <strong>MCP tool
+              exposure</strong> (one tool per skill, or a single <code>load_skill</code> loader), <strong>agent
+              authoring</strong> (let agents create and refine skills over MCP), and <strong>HTTP live
+              updates</strong> (push resource-change notifications over SSE). API keys, your sessions and how
+            people sign in are here too.</p>
+          <figure class="shot">
+            <div class="browser">
+              <div class="browser-bar"><span></span><span></span><span></span><em>localhost:3000/settings</em></div>
+              <img class="zoomable" src="{{ '/assets/screenshots/settings.png' | url }}"
+                alt="The Settings page showing status, API keys and sign-in" />
+            </div>
+            <figcaption>Status, API keys and sign-in; the exposure, authoring and live-update switches are below.</figcaption>
+          </figure>
+        </div>
 
         <h2 id="skills">Skills as files</h2>
         <p>Skills are kept in the database, with their supporting files and earlier versions. As files — uploaded,

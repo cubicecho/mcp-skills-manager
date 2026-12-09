@@ -14,8 +14,7 @@ title: false
       <strong>workspace</strong> for just the subset an agent should see.
     </p>
     <div class="cta-row">
-      <a class="btn btn-primary" href="{{ '/get-started/' | url }}">Get started →</a>
-      <a class="btn btn-ghost" href="#quickstart">Quickstart</a>
+      <a class="btn btn-primary" href="{{ '/docs/#get-started' | url }}">Get started →</a>
       <a class="btn btn-ghost" href="{{ site.repo }}">View on GitHub ↗</a>
     </div>
 
@@ -182,31 +181,6 @@ title: false
       <code>skill://</code> resource. Calling a skill's tool returns its markdown body; directory-format skills also
       list their bundled supporting files so the agent knows they exist.
     </p>
-  </div>
-</section>
-
-<section class="section" id="quickstart">
-  <div class="wrap">
-    <h2>Quickstart</h2>
-
-    <h3>Docker Compose <span class="pill">recommended</span></h3>
-    <p>Brings up the server and its Postgres 18:</p>
-    <pre class="code"><code>git clone https://github.com/cubicecho/mcp-skills-manager &amp;&amp; cd mcp-skills-manager
-echo "BETTER_AUTH_SECRET=$(openssl rand -hex 32)" &gt;&gt; .env   <span class="cmt"># once; keep it</span>
-docker compose up -d</code></pre>
-    <p>Open <code>http://localhost:3000</code> and pair the OpenID Connect provider people sign in with: the first to
-      sign in is the admin. Then make an API key for each agent under <strong>Settings</strong>. On a private network,
-      <code>SECURE_LOCAL_NET=true</code> needs neither. Every release is published to
-      <a href="{{ site.dockerHub }}">Docker Hub (<code>{{ site.dockerImage }}</code>)</a> and GHCR
-      (<code>{{ site.ghcrImage }}</code>), tagged <code>latest</code> and the semver version.</p>
-
-    <h3>Bare Node <span class="pill">Node ≥ 26</span></h3>
-    <pre class="code"><code>npm install
-npm run build    <span class="cmt"># shared → server → app</span>
-npm start        <span class="cmt"># needs DATABASE_URL (Postgres 18+) and BETTER_AUTH_SECRET</span></code></pre>
-    <p>Listens on port 3000 (override with <code>PORT</code>) and serves the built web UI alongside the MCP and
-      GraphQL endpoints. For development, <code>npm run dev</code> runs the server on <code>:3001</code> and the
-      Vite UI on <code>:3000</code>, on a database of its own, and opening it on your computer signs you in.</p>
   </div>
 </section>
 
