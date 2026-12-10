@@ -457,19 +457,17 @@ function IconMarkers({
         // reaches a neighbour's icon. The text is its own element because a badge's label is 12px
         // on a 16px line, which is taller than that corner: here it is 12px on a 12px line, since a
         // count is digits with nothing hanging below them, and 12px is the floor of the type scale.
-        // It is drawn in the page's colours swapped, as a tooltip is: it overlaps the glyph's corner,
-        // and the `secondary` badge's `/10` tint let the glyph show through the digits.
-        <Badge
-          variant="secondary"
-          className={cn("-right-1.5 -top-1.5 absolute bg-foreground px-1 py-0", ring)}
-        >
-          <span className="cube-rn-text font-semibold text-xs text-background leading-3 tabular-nums">
+        // It is drawn in the info hue: the page's own colours swapped (a white pill in dark mode)
+        // read as a hole punched in the icon, and the `secondary` badge's `/10` tint let the glyph
+        // show through the digits.
+        <Badge variant="info" className={cn("-right-1.5 -top-1.5 absolute px-1 py-0", ring)}>
+          <span className="cube-rn-text font-semibold text-xs leading-3 tabular-nums">
             {count}
           </span>
         </Badge>
       )}
       {status ? (
-        <Badge className={cn("-bottom-0.5 -right-0.5 absolute h-2.5 w-2.5", ring)} />
+        <Badge variant="info" className={cn("-bottom-0.5 -right-0.5 absolute h-2.5 w-2.5", ring)} />
       ) : null}
     </>
   );
@@ -485,14 +483,38 @@ function rowName(
 }
 
 /**
- * A folded row under its tooltip: the label is nowhere on screen, so a pointer or a long press
- * brings it up, on the side the page is on. Its own provider, as `AppBarItem`'s is.
+ * The tooltip's content: the row's label, and what it carries after it — its status and its count —
+ * quieter, rather than the flat comma-joined name. The joined `rowName` stays what the row is
+ * called; this is what the reader sees.
+ */
+function TooltipName({
+  label,
+  status,
+  count,
+}: {
+  label: string;
+  status: SidebarItemStatus | undefined;
+  count: number | string | undefined;
+}) {
+  const extras = [status?.label, count].filter((part) => part !== undefined);
+  return (
+    <>
+      <span className="font-medium">{label}</span>
+      {extras.length > 0 && <span className="opacity-70">{` · ${extras.join(" · ")}`}</span>}
+    </>
+  );
+}
+
+/**
+ * A row under its tooltip: the label is nowhere on screen, so a pointer or a long press brings
+ * it up, on the side the page is on. Its own provider, as `AppBarItem`'s is.
  *
  * The tooltip is the row's whole name, as `rowName` joins it, and not only the label: the count
  * and the status dot on a folded row are marks with no words, and "2 failing" was only in the
- * `aria-label`, where a sighted reader never sees it (#471).
+ * `aria-label`, where a sighted reader never sees it (#471). Every row gets one, folded or not,
+ * so a hover says the same thing whichever way the sidebar is open.
  */
-function withTooltip(row: React.ReactElement, name: string, side: "start" | "end") {
+function withTooltip(row: React.ReactElement, name: React.ReactNode, side: "start" | "end") {
   return (
     <TooltipProvider>
       <Tooltip>
@@ -622,10 +644,11 @@ const SidebarItem = React.forwardRef<HTMLButtonElement, SidebarItemProps>(
   ({ href, label, iconSlot, count, status, active = false, className, ...props }, ref) => {
     const { collapsed, side } = React.useContext(SidebarContext);
     const name = rowName(label, status, count);
-    const rail = (row: React.ReactElement) => (collapsed ? withTooltip(row, name, side) : row);
-    // Folded, the tooltip says what the name says. `aria-describedby` is passed even when empty:
-    // radix points its trigger at the open bubble, `Slot` lets the child's value win, and a row
-    // described by its own name reads it twice.
+    const rail = (row: React.ReactElement) =>
+      withTooltip(row, <TooltipName label={label} status={status} count={count} />, side);
+    // The tooltip is the row's name for every reader either way. `aria-describedby` is passed even
+    // when empty: radix points its trigger at the open bubble, `Slot` lets the child's value win,
+    // and a row described by its own name reads it twice.
     const folded = collapsed ? { "aria-label": name, "aria-describedby": undefined } : {};
     // Folded, the row is a square around its icon, and the markers hang off its corners.
     const box = cn(collapsed && "relative justify-center px-0", className);
