@@ -3,7 +3,7 @@ import { expect, userEvent, waitFor, within } from 'storybook/test';
 import { getSessionState, getToken, SessionState } from '@/lib/session';
 import { appRoutes, LOCAL_OPTIONS } from '@/storybook/fixtures';
 import { apiRequest, pending } from '@/storybook/mock-api';
-import { AppLayout } from './app-layout';
+import { AppLayout, SIDEBAR_COLLAPSED_KEY } from './app-layout';
 
 const meta = {
   component: AppLayout,
@@ -64,6 +64,24 @@ export const ListsTheSkillsOnAWideScreen: Story = {
     await userEvent.click(canvas.getByRole('button', { name: 'New skill' }));
     const body = within(canvasElement.ownerDocument.body);
     await expect(await body.findByRole('dialog', { name: 'New skill' })).toBeVisible();
+  },
+};
+
+/** The footer's button folds the sidebar to a rail of icons; the hotkey opens it again. */
+export const CollapsesToARail: Story = {
+  globals: { viewport: { value: 'desktop' } },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await userEvent.click(await canvas.findByRole('button', { name: 'Collapse sidebar' }));
+    // Folded: the button offers to unfold, and the footer's wider furniture is gone.
+    await expect(await canvas.findByRole('button', { name: 'Expand sidebar' })).toBeVisible();
+    expect(canvas.queryAllByText(/Serving 2 skills/)).toHaveLength(0);
+    // The conventional chord opens it again, status and all.
+    await userEvent.keyboard('{Control>}{b}{/Control}');
+    await expect(await canvas.findByRole('button', { name: 'Collapse sidebar' })).toBeVisible();
+    await expect(await canvas.findAllByText(/Serving 2 skills/)).not.toHaveLength(0);
+    // The fold is remembered; leave the next story the open sidebar.
+    window.localStorage.removeItem(SIDEBAR_COLLAPSED_KEY);
   },
 };
 

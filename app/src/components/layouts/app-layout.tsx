@@ -1,14 +1,23 @@
 import { createLink, useLocation, useMatchRoute, useRouter } from '@tanstack/react-router';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { BookMarked } from '@/components/app-icons';
 import { ServerStats } from '@/components/domain/server-stats';
 import { NewSkillDialog } from '@/components/domain/skill/new-skill-dialog';
 import { ThemeMenu } from '@/components/domain/theme-menu';
 import { EmptyState } from '@/components/empty-state';
 import { LoadState } from '@/components/load-state';
-import { AppBarItem, Sidebar, SidebarItem, type SidebarItemStatus, SidebarSection } from '@/components/sidebar';
+import {
+  AppBarItem,
+  Sidebar,
+  SidebarCollapseButton,
+  SidebarItem,
+  type SidebarItemStatus,
+  SidebarSection,
+  useSidebar,
+} from '@/components/sidebar';
 import { SidebarLayout } from '@/components/split-layout';
 import { Button } from '@/components/ui/button';
+import { useHotkey } from '@/components/ui/hotkey';
 import { FileText, Folder, Layers, LogOut, Plus, Settings } from '@/components/ui/icons';
 import { ThemePicker } from '@/components/ui/theme-picker';
 import type { SkillSummary } from '@/lib/api';
@@ -80,12 +89,36 @@ function Brand({
   /** Keeps the name for screen readers only: the phone bar has no room for it beside the nav. */
   compact?: boolean;
 }) {
+  // Inside the sidebar, a folded one keeps the name for screen readers only too — the rail has
+  // no room for it. The phone bar's copy sits outside the sidebar and is told by its prop.
+  const { collapsed } = useSidebar();
   return (
     <span className="flex items-center gap-2 px-2 font-semibold">
       <BookMarked className="size-5" aria-hidden />
-      <span className={compact ? 'sr-only' : undefined}>MCP Skills</span>
+      <span className={compact || collapsed ? 'sr-only' : undefined}>MCP Skills</span>
     </span>
   );
+}
+
+/** The localStorage key the sidebar's folded state is kept under. */
+export const SIDEBAR_COLLAPSED_KEY = 'mcp-skills-sidebar-collapsed';
+
+/**
+ * The sidebar's folded state, remembered across visits: the `Sidebar` keeps none of its own, and
+ * a reader who folds it once does not fold it again on every load.
+ *
+ * @returns Whether the sidebar is folded, and what to call with the state the reader asked for.
+ */
+function useCollapsedSidebar(): [boolean, (collapsed: boolean) => void] {
+  const [collapsed, setCollapsed] = useState(() => window.localStorage.getItem(SIDEBAR_COLLAPSED_KEY) === 'true');
+  useEffect(() => {
+    if (collapsed) {
+      window.localStorage.setItem(SIDEBAR_COLLAPSED_KEY, 'true');
+    } else {
+      window.localStorage.removeItem(SIDEBAR_COLLAPSED_KEY);
+    }
+  }, [collapsed]);
+  return [collapsed, setCollapsed];
 }
 
 /**
@@ -184,6 +217,9 @@ export function AppLayout({
   const { data: status } = useServerStatus();
   const leave = useLeave();
   const pathname = useLocation({ select: (location) => location.pathname });
+  const [collapsed, setCollapsed] = useCollapsedSidebar();
+  // The conventional sidebar chord. It stays out of the way while typing or with a dialog open.
+  useHotkey('mod+b', () => setCollapsed(collapsed === false));
 
   return (
     <SidebarLayout
@@ -195,11 +231,15 @@ export function AppLayout({
       sidebarSlot={
         <Sidebar
           label="MCP Skills"
+          collapsed={collapsed}
+          onCollapsedChange={setCollapsed}
           headerSlot={<Brand />}
           contentSlot={<SkillNav />}
           footerSlot={
             <>
-              <ServerStats />
+              {/* Folded, the rail holds the rows' icons and nothing else: the status block and the
+                  theme's segments have no rail's width to be in. */}
+              {collapsed === false && <ServerStats />}
               {OTHER_PLACES.map(({ to, label, icon: Icon }) => (
                 <SidebarLink
                   key={to}
@@ -211,7 +251,8 @@ export function AppLayout({
                 />
               ))}
               {leave && <SidebarItem label="Sign out" iconSlot={<LogOut />} onClick={() => void leave()} />}
-              <ThemePicker variant="compact" />
+              {collapsed === false && <ThemePicker variant="compact" />}
+              <SidebarCollapseButton />
             </>
           }
         />
