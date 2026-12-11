@@ -196,7 +196,6 @@ function SkillNav() {
               iconSlot={skill.format === 'dir' ? <Folder /> : <FileText />}
               count={files > 1 ? files : undefined}
               status={skillStatus(skill)}
-              title={skill.description || undefined}
               active={Boolean(matchRoute({ to: '/skills/$name', params: { name: skill.name } }))}
             />
           );
