@@ -9,6 +9,7 @@ import { PropertyList, PropertyRow } from '@/components/property-list';
 import { Button } from '@/components/ui/button';
 import { Code, CodeBlock } from '@/components/ui/code';
 import { RefreshCw } from '@/components/ui/icons';
+import { ThemePicker } from '@/components/ui/theme-picker';
 import { formatDuration } from '@/lib/format';
 import { useReloadConfig, useServerStatus, useSettings, useUpdateSettings } from '@/lib/queries';
 import { SKILL_TOOL_MODE_HINTS, SKILL_TOOL_MODE_LABELS } from '@/lib/skill-tool-mode';
@@ -149,6 +150,18 @@ function LanDiscoveryCard() {
   );
 }
 
+/** The theme choice, which lives in this browser's storage, not on the server. */
+function ThemeCard() {
+  return (
+    <CardLayout
+      level={2}
+      title="Theme"
+      description="How the app looks in this browser. Stored on this device, not on the server."
+      contentSlot={<ThemePicker />}
+    />
+  );
+}
+
 /** Server status, API keys and sign-in, the MCP options, network discovery, a reload-from-disk button and the stdio command line. */
 function SettingsPage() {
   const toast = useToasts();
@@ -189,6 +202,8 @@ function SettingsPage() {
               )
             }
           />
+
+          <ThemeCard />
 
           <ApiKeysCard />
 

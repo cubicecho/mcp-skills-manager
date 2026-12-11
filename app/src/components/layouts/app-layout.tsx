@@ -19,7 +19,6 @@ import { SidebarLayout } from '@/components/split-layout';
 import { Button } from '@/components/ui/button';
 import { useHotkey } from '@/components/ui/hotkey';
 import { FileText, Folder, Layers, LogOut, Plus, Settings } from '@/components/ui/icons';
-import { ThemePicker } from '@/components/ui/theme-picker';
 import type { SkillSummary } from '@/lib/api';
 import { useServerStatus, useSignInOptions, useSignOut, useSkills } from '@/lib/queries';
 import { skillFileCount } from '@/lib/skill';
@@ -236,8 +235,8 @@ export function AppLayout({
           contentSlot={<SkillNav />}
           footerSlot={
             <>
-              {/* Folded, the rail holds the rows' icons and nothing else: the status block and the
-                  theme's segments have no rail's width to be in. */}
+              {/* Folded, the rail holds the rows' icons and nothing else: the status block has no
+                  rail's width to be in. */}
               {collapsed === false && <ServerStats />}
               {OTHER_PLACES.map(({ to, label, icon: Icon }) => (
                 <SidebarLink
@@ -250,7 +249,6 @@ export function AppLayout({
                 />
               ))}
               {leave && <SidebarItem label="Sign out" iconSlot={<LogOut />} onClick={() => void leave()} />}
-              {collapsed === false && <ThemePicker variant="compact" />}
               <SidebarCollapseButton />
             </>
           }
