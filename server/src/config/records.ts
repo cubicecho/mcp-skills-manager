@@ -1,6 +1,6 @@
 // What the store keeps in the database: settings, workspaces and usage, in the shapes the rest of the server reads.
 import type { SettingsFile, SkillUsage, Workspace, WorkspaceConfig } from '@mcp-skills/shared';
-import { asc, eq, inArray, isNull, notInArray } from 'drizzle-orm';
+import { asc, eq, inArray } from 'drizzle-orm';
 import type { DB, Transaction } from '../db/database.ts';
 import { settings } from '../db/tables/settings.ts';
 import { skillUsage } from '../db/tables/skill-usage.ts';
@@ -336,47 +336,6 @@ export async function writeUsage(tx: Transaction, changed: ReadonlyMap<string, S
         .onConflictDoUpdate({ target: skillUsage.skillId, set: values });
     }
   }
-}
-
-/**
- * Claims the import of the skills folder, which one server does once.
- *
- * @param db - The database.
- * @returns True for the caller that is to do it.
- */
-export async function claimSkillsImport(db: Queries): Promise<boolean> {
-  const claimed = await db
-    .update(settings)
-    .set({ skillsImportedAt: new Date() })
-    .where(isNull(settings.skillsImportedAt))
-    .returning({ id: settings.id });
-  return claimed.length > 0;
-}
-
-/**
- * Tells whether the skills folder has been imported.
- *
- * @param db - The database.
- * @returns True once it has.
- */
-export async function hasImportedSkills(db: Queries): Promise<boolean> {
-  const [row] = await db.select({ at: settings.skillsImportedAt }).from(settings);
-  return row !== undefined && row.at !== null;
-}
-
-/**
- * Removes the placeholders the import found no skill for, with their memberships and usage.
- *
- * @param db - The database.
- * @param imported - The names of the skills there are.
- * @returns The names removed.
- */
-export async function deletePlaceholders(db: Queries, imported: readonly string[]): Promise<string[]> {
-  const rows = await db
-    .delete(skillRows)
-    .where(imported.length > 0 ? notInArray(skillRows.name, [...imported]) : undefined)
-    .returning({ name: skillRows.name });
-  return rows.map((row) => row.name);
 }
 
 /**

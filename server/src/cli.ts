@@ -50,7 +50,7 @@ function localSignIn(host: string, secret: string): Pick<StartServerOptions, 'si
  */
 async function startLocalServer(
   dataDir: string,
-  options: Omit<StartServerOptions, 'database' | 'dataDir' | 'signIn'>,
+  options: Omit<StartServerOptions, 'database' | 'signIn'>,
 ): Promise<StartedServer> {
   // Loaded here, not with the module: a stdio session only forwards to the daemon, and needs no database.
   const { openLocalDatabase } = await import('./db/pglite.ts');
@@ -59,7 +59,7 @@ async function startLocalServer(
     await database.ensureSchema();
     const secret = await localSecret(dataDir);
     const host = options.host ?? LOOPBACK_HOST;
-    return await startServer({ ...options, host, database, dataDir, ...localSignIn(host, secret) });
+    return await startServer({ ...options, host, database, ...localSignIn(host, secret) });
   } catch (error) {
     await database.close();
     throw error;
@@ -174,7 +174,7 @@ async function transferSkills(command: TransferCommand, args: string[]): Promise
   try {
     await database.ensureSchema();
     const { ConfigStore } = await import('./config/store.ts');
-    const store = new ConfigStore({ db: database.db, dataDir: dir });
+    const store = new ConfigStore({ db: database.db });
     await store.init({ isSeeding: false });
     const code = await runTransfer(storeVault(store), request, log);
     await store.close();

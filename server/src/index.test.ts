@@ -51,7 +51,22 @@ describe('the deployed server', { timeout: PROCESS_TEST_TIMEOUT_MS }, () => {
     expect(quoted).toEqual([]);
   });
 
-  it('never loads PGlite: only the bin and the tests import it', async () => {
+  it('starts an open server with no secret, making one for the run', async () => {
+    const env = {
+      PATH: process.env.PATH,
+      DATABASE_URL: 'postgres://nobody:pw@127.0.0.1:9/none',
+      DB_CONNECT_TIMEOUT_MS: '1',
+      SECURE_LOCAL_NET: 'true',
+      APP_URL: 'http://localhost:3000',
+    };
+    const started = run(process.execPath, [path.join(SRC, 'index.ts')], { env });
+    // It cannot reach that Postgres, but it must get past the sign-in checks first: no complaint of a missing secret.
+    const failure = await started.catch((error: { code: number; stderr: string }) => error);
+    expect(failure).toMatchObject({ code: 1, stderr: expect.stringContaining('Could not reach') });
+    expect(failure.stderr).not.toContain('BETTER_AUTH_SECRET');
+  });
+
+  it('loads PGlite only for a local run: the bin, the tests and DATABASE_URL=local', async () => {
     const files = (await readdir(SRC, { recursive: true })).filter((file) => file.endsWith('.ts'));
     const sources = files.filter((file) => /\.test\.ts$|^test\//.test(file) === false);
     const importers: string[] = [];
@@ -60,6 +75,6 @@ describe('the deployed server', { timeout: PROCESS_TEST_TIMEOUT_MS }, () => {
         importers.push(file);
       }
     }
-    expect(importers.sort()).toEqual(['cli.ts', 'db/pglite.ts']);
+    expect(importers.sort()).toEqual(['cli.ts', 'db/pglite.ts', 'index.ts']);
   });
 });

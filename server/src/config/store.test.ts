@@ -461,7 +461,7 @@ describe('ConfigStore skill tags', () => {
     expect(temp.store.getSkill('tagged')?.tags).toEqual(['Backend', 'testing']);
 
     // A fresh store on the same database sees the same tags.
-    const reopened = new ConfigStore({ db: temp.db, dataDir: temp.dir });
+    const reopened = new ConfigStore({ db: temp.db });
     await reopened.init();
     expect(reopened.getSkill('tagged')?.tags).toEqual(['Backend', 'testing']);
     await reopened.close();
@@ -504,7 +504,7 @@ describe('ConfigStore usage analytics', () => {
 
     // close() flushes the pending write; a fresh store reads it back.
     await temp.store.close();
-    const reopened = new ConfigStore({ db: temp.db, dataDir: temp.dir });
+    const reopened = new ConfigStore({ db: temp.db });
     await reopened.init();
     expect(reopened.getUsage('used')).toEqual(stats);
     await reopened.close();
@@ -901,7 +901,7 @@ describe('two servers on one database', () => {
   const temp = useTempStore();
 
   it('never overwrites a skill the other server has just made or renamed', async () => {
-    const other = new ConfigStore({ db: temp.db, dataDir: temp.dir });
+    const other = new ConfigStore({ db: temp.db });
     await other.init();
     await temp.store.createSkill({ name: 'theirs', description: 'theirs', body: 'kept' });
 
@@ -921,7 +921,7 @@ describe('two servers on one database', () => {
   it('seeds once when both start on an empty database', async () => {
     await temp.store.deleteSkill('getting-started');
     await temp.store.deleteWorkspace('examples');
-    const starting = [1, 2].map(() => new ConfigStore({ db: temp.db, dataDir: temp.dir }));
+    const starting = [1, 2].map(() => new ConfigStore({ db: temp.db }));
     await Promise.all(starting.map((store) => store.init()));
     for (const store of starting) {
       expect(store.getSkills().map((skill) => skill.name)).toEqual(['getting-started']);
@@ -987,7 +987,7 @@ describe('a workspace edited by two', () => {
   });
 
   it('refuses a change another server made stale', async () => {
-    const other = new ConfigStore({ db: temp.db, dataDir: temp.dir });
+    const other = new ConfigStore({ db: temp.db });
     await other.init();
     await other.updateWorkspace('team', { name: 'Their team', slug: 'their-team' }, 1);
     await expect(temp.store.updateWorkspace('team', { name: 'Mine' }, 1)).rejects.toMatchObject(STALE);

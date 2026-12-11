@@ -102,9 +102,18 @@ echo "BETTER_AUTH_SECRET=$(openssl rand -hex 32)" >> .env   # once; keep it
 docker compose up --build      # the server on :3000 with ./data at /data, and its Postgres
 ```
 
-The server needs **Postgres 18 or later** and a **`BETTER_AUTH_SECRET`**, and refuses to start without
-`DATABASE_URL` or the secret. Then open it and [set up how people sign in](#signing-in). Coming from an earlier
-version, see [Upgrading](#upgrading).
+The server needs **Postgres 18 or later** and **`DATABASE_URL`**, and refuses to start without them. The secret is
+needed unless the network is trusted: on a local network, one file is the whole setup —
+
+```bash
+docker compose -f docker-compose.local.yml up -d   # one container, one volume, an embedded database, /mcp open
+```
+
+`docker-compose.local.yml` runs the same image with `DATABASE_URL=local` (PGlite in its volume),
+`SECURE_LOCAL_NET=true` (whoever opens the web UI is signed in, and `/mcp` is open — private networks only) and no
+secret: it makes one per run, so browsers sign in again after a restart. Set `APP_URL` to the address people open it
+at when that is not `http://localhost:3000`. Then open it and [set up how people sign in](#signing-in). Coming from an
+earlier version, see [Upgrading](#upgrading).
 
 ## Connecting an agent
 
@@ -372,22 +381,22 @@ Skills, settings, workspaces and usage counts are in the database:
 
 | How it runs | Database |
 | --- | --- |
-| The server (`npm start`, Docker) | the Postgres 18 or later that `DATABASE_URL` names |
+| The server (`npm start`, Docker) | the Postgres 18 or later that `DATABASE_URL` names, or its own embedded PGlite under `DATA_DIR` when `DATABASE_URL=local` |
 | The `mcp-skills` command, in every mode | its own, in `DATA_DIR/pg` (PGlite, nothing to install) |
 
 ### Environment variables
 
 | Variable | Default | Description |
 | --- | --- | --- |
-| `DATABASE_URL` | — | Required by the server: a `postgres://` URL. The `mcp-skills` command ignores it |
+| `DATABASE_URL` | — | Required by the server: a `postgres://` URL, or `local` for the embedded PGlite database under `DATA_DIR` — one container and one volume, no Postgres. The `mcp-skills` command ignores it |
 | `DB_CONNECT_TIMEOUT_MS` | `60000` | How long the server waits for Postgres when it starts |
-| `DATA_DIR` | `./data` for the server; `$XDG_DATA_HOME/mcp-skills-manager`, else `~/.local/share/mcp-skills-manager`, for the `mcp-skills` command | Where an earlier version's files are imported from, and the command's database |
+| `DATA_DIR` | `./data` for the server; `$XDG_DATA_HOME/mcp-skills-manager`, else `~/.local/share/mcp-skills-manager`, for the `mcp-skills` command | The server's embedded database when `DATABASE_URL=local`, and the command's database. Nothing else is written to disk |
 | `PORT` | `3000` | HTTP listen port |
-| `BETTER_AUTH_SECRET` | — | Required by the server: signs sessions. 32 random characters or more (`openssl rand -hex 32`); another one signs everybody out. The `mcp-skills` command makes its own |
+| `BETTER_AUTH_SECRET` | — | Signs sessions: 32 random characters or more (`openssl rand -hex 32`); another one signs everybody out. Required by the server unless `SECURE_LOCAL_NET=true`, which makes one per run instead — browsers then sign in again after a restart. The `mcp-skills` command makes its own |
 | `APP_URL` | `http://localhost:<port>` | Where people open the server, such as `https://skills.example.com`. Sign-ins land there, and pages of other sites are refused |
 | `OIDC_ISSUER`, `OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET` | — | The OpenID Connect provider people sign in with; all three or none. Register the redirect URI `<APP_URL>/api/auth/sso/callback/oidc` there. The issuer is exactly what its discovery document says |
 | `OIDC_NAME`, `OIDC_CLIENT_AUTH` | `SSO`, `client_secret_basic` | What the provider's button says, and how the server identifies itself there (or `client_secret_post`) |
-| `SECURE_LOCAL_NET` | `false` | Set `true` to sign in whoever opens the web UI and to open `/mcp`. Trusted networks only; refused with a public `APP_URL` unless `I_KNOW_SECURE_LOCAL_NET_IS_PUBLIC=true` |
+| `SECURE_LOCAL_NET` | `false` | Set `true` to sign in whoever opens the web UI and to open `/mcp`, with no secret to set: the server makes one per run. Trusted networks only; refused with a public `APP_URL` unless `I_KNOW_SECURE_LOCAL_NET_IS_PUBLIC=true` |
 | `TRUST_PROXY` | `false` | How many reverse proxies in front may say who a client is (`1`), or their addresses. Sign-in attempts are counted by client address |
 | `HTTP_KEEP_ALIVE_TIMEOUT_MS` | `75000` | How long an idle client connection stays open (Node's own default is 5 s). Keep it above the idle timeout of any reverse proxy in front; `0` never closes one |
 
@@ -420,7 +429,8 @@ change the settings, or reach keys, sessions or sign-in. Revoking one cuts off w
 On a **trusted network**, `SECURE_LOCAL_NET=true` signs whoever opens the web UI in as a local admin and leaves `/mcp`
 open. `/graphql` and the routes for files still take a key or a session. The first person to sign in through a provider is the admin
 there too. Turning it off deletes the local admin and ends its sessions at the next start. API keys made there stay: revoke
-the ones you do not know.
+the ones you do not know. With it, `BETTER_AUTH_SECRET` is optional: without one the server makes a secret for that
+run, which ends browser sessions at a restart and leaves API keys alone.
 
 Requests from pages of other sites are refused, as are ones that reach a trusted server under a name it does not know:
 set `APP_URL` to the address you open it at. Cookies are never read.
@@ -439,21 +449,24 @@ trusts the network with `SECURE_LOCAL_NET=true`.
 
 #### From 4.x to 5
 
-Everything that breaks is in this section. Skills, workspaces, settings and usage are carried over by the first start;
-the bearer token is not.
+Everything that breaks is in this section. A start carries nothing over any more: the server reads only its database,
+where 4.x kept files. Bring your skills across with [export and import](#export-and-import), and set settings,
+workspaces and usage up again; the bearer token is not.
 
 **The server (Docker or `npm start`)**
 
-1. **Back up the data dir** (`./data`, the folder at `/data`), and stop the server.
-2. **Take the new `docker-compose.yml`**, which brings Postgres with it. Without compose, have a Postgres 18 or later and
+1. **Back up the data dir** (`./data`, the folder at `/data`), and stop the server. Nothing 5 does touches it.
+2. **Take the new `docker-compose.yml`**, which brings Postgres with it — or `docker-compose.local.yml`, one container
+   on an embedded database, for a local network. Without compose, have a Postgres 18 or later and
    set `DATABASE_URL`. The server starts on nothing else.
-3. **Set `BETTER_AUTH_SECRET`** once and keep it (`openssl rand -hex 32`, in `.env`), and **`APP_URL`** to the address you
-   open the server at, unless that is `http://localhost:3000`. The server refuses to start without the secret.
-4. **Give the data dir to uid 1000:** `sudo chown -R 1000:1000 data`. The container runs as `node`, where it ran as root,
-   and an older version's files belong to root. Without this the first start stops, imports nothing, and names what it
-   cannot read.
-5. **Start it, with the data dir mounted where it was.** Its first start imports the files, all or nothing, and renames
-   each to `*.imported`.
+3. **Set `APP_URL`** to the address you open the server at, unless that is `http://localhost:3000`. Set
+   **`BETTER_AUTH_SECRET`** once and keep it (`openssl rand -hex 32`, in `.env`), unless `SECURE_LOCAL_NET=true` on a
+   private network, which makes one for every run.
+4. **Start it.** Its first start seeds a starter skill and workspace, and imports nothing.
+5. **Bring your skills across** from the old data dir, with the folder mounted where the server can reach it:
+   `docker compose exec mcp-skills-manager node server/dist/skills.js import /data/skills`, or upload the folders
+   through the web UI. Settings, workspaces and usage counts were files and are not read any more: make them again
+   under **Settings** and **Workspaces**.
 6. **Sign in within 15 minutes of the start:** pair an OpenID Connect provider on the sign-in page, or set `OIDC_ISSUER`,
    `OIDC_CLIENT_ID` and `OIDC_CLIENT_SECRET`, or on a private network `SECURE_LOCAL_NET=true`. Be the first: that makes
    you the admin. A restart opens the 15 minutes again.
@@ -467,12 +480,12 @@ the bearer token is not.
 2. **The data dir is one per user now** (`~/.local/share/mcp-skills-manager`), where it was `./data` and so depended on
    where it was started. It warns when it finds an old `./data`, which it does not read. Pass `--data-dir ./data` to stay
    with that folder. Or stop the old daemon (`mcp-skills daemon stop --data-dir ./data`) and move the folder **to exactly
-   that path, before version 5 first starts**: there must be no folder there yet. Once there is, files moved into it are
-   not imported, and `mcp-skills import ./data/skills` brings the skills over, without settings, workspaces and usage.
-3. Its first start replaces a 4.x daemon that is running, and imports the files there into a database of its own. Sessions
-   that are open carry on. It asks for no key, secret or sign-in.
-4. **Update every copy of the command.** A 4.x session that starts later on a data dir 5 has used is refused
-   (`settings.json is not valid JSON … "upgraded to 5.x"`), and stops the daemon on its way; the sessions of 5 start it again.
+   that path, before version 5 first starts**: there must be no folder there yet.
+3. **Its first start takes the data dir over**, and reads none of the old files: `mcp-skills import ./data/skills`
+   brings the skills over afterwards, without settings, workspaces and usage. Sessions that are open carry on. It asks
+   for no key, secret or sign-in.
+4. **Update every copy of the command, and stop every 4.x daemon on the data dir.** A 4.x copy started later on a data
+   dir 5 has used finds no files there, and starts over an empty database beside the one 5 keeps.
 
 **What stops working**
 
@@ -482,7 +495,7 @@ the bearer token is not.
 | `authEnabled: false` in `settings.json` | Dropped: a server that had it asks people to sign in. `SECURE_LOCAL_NET=true` on a private network instead |
 | `SECURE_LOCAL_NET=true` opens everything | It opens `/mcp`, and signs whoever opens the web UI in. `/graphql` and the routes for files want a key or that session. It is refused with a public `APP_URL` |
 | The REST API under `/api` | Gone: a JSON 404. [GraphQL](#graphql) has all of it; see the table below. [Files](#files) still go over HTTP, by a skill's id |
-| Editing skills, workspaces and `settings.json` on disk | Nothing reads them any more, and the server warns of any it finds after the import. The web UI, the API, MCP and git sync change skills, and [`export` and `import`](#export-and-import) move them to and from files |
+| Editing skills, workspaces and `settings.json` on disk | Nothing reads them any more. The web UI, the API, MCP and git sync change skills, and [`export` and `import`](#export-and-import) move them to and from files |
 | No database | Postgres 18 or later for the server; the `mcp-skills` command has its own |
 | The container runs as root | It runs as `node` (uid 1000). SSH keys for git belong in `/home/node/.ssh` |
 | Node 22.18 | Node 26 |
@@ -490,7 +503,7 @@ the bearer token is not.
 | `./data` is the command's data dir | One per user |
 | Any page may call the server | A page of another origin is refused with 403 at every route: set `APP_URL` |
 | A healthcheck on `/api/status` | `GET /healthz`, 503 while Postgres does not answer. The old one still passes, and says nothing |
-| `port` in `settings.json` | Imported, and not to be changed any more: set `PORT` |
+| `port` in `settings.json` | Not carried over: set `PORT` |
 
 | REST, in 4.x | Now |
 | --- | --- |
@@ -507,40 +520,27 @@ the bearer token is not.
 MCP is as it was: the endpoints, tools, resources and prompts are the same, and some tools take an optional `skill_id` or
 `base_version`.
 
-**What the import does**
+**Going back** to 4.x:
 
-- It reads `config/settings.json`, `config/workspaces/*.json`, `usage.json` and the skills under `skills/`, which move to
-  `skills.imported/`. The old `settings.json.imported` may still hold the token, which opens nothing.
-- **What is no skill it can keep** (no valid name, not UTF-8 text, a name another one has, any other file) is logged and
-  left in `skills/`. Symlinks inside a skill are not imported; `skills.imported/` still has them. Workspace members and
-  usage of skills that are not there are dropped, and named. Keys the server does not know are dropped from settings and
-  workspaces (the `*.imported` file still has them).
-- **A skill is named once:** one whose folder had another name is exported under its own.
-- **An invalid workspace file** is skipped with a logged line and left where it is. An invalid `settings.json` stops the
-  start, with nothing imported.
+- **If you upgraded straight to a version that imports nothing** — this one — the 4.x data dir was never touched: stop
+  the server and start 4.5.1 with the `docker-compose.yml` it came with (`MCP_SKILLS_TOKEN` too, if you set it). Skills
+  changed in 5 are only in the database: while 5 still runs, [export](#export-and-import) them and copy them into
+  `skills/`. API keys and sessions mean nothing to 4.x, and its command needs `--data-dir`, as its default is `./data`.
+- **If you ran 5.0 to 5.3**, whose first start imported the files: `skills/` is now `skills.imported/`, and
+  `config/settings.json` says "upgraded to 5.x", which stops a 4.x server. Put the dir back first:
 
-**Going back** to 4.x, with the data dir as it was before the import:
+  ```bash
+  cd data
+  mkdir -p skills && mv skills.imported/* skills/ && rmdir skills.imported
+  rm -f config/settings.json       # "upgraded to 5.x", which stops a 4.x server
+  find . -path ./skills -prune -o -name '*.imported' -print | while read -r file; do mv "$file" "${file%.imported}"; done
+  ```
 
-1. While 5 still runs, [export](#export-and-import) the skills changed since the import: those changes are only in the
-   database. Settings and workspaces changed since are to be made again.
-2. Stop it (`docker compose down`, or `mcp-skills daemon stop`), and put the old files back. `skills/` may be there already, with
-   what was not imported, so the skills are moved into it:
+  and give it to root again, if a container is to write to it: `sudo chown -R root:root data`.
 
-   ```bash
-   cd data
-   mkdir -p skills && mv skills.imported/* skills/ && rmdir skills.imported
-   rm -f config/settings.json       # "upgraded to 5.x", which stops a 4.x server
-   find . -path ./skills -prune -o -name '*.imported' -print | while read -r file; do mv "$file" "${file%.imported}"; done
-   ```
-
-3. Give the folder to root again, if a container is to write to it: `sudo chown -R root:root data`.
-4. Start 4.5.1, with the `docker-compose.yml` it came with (`MCP_SKILLS_TOKEN` too, if you set it). Its token opens it again; API
-   keys and sessions mean nothing to it. The `mcp-skills` command of 4.x needs `--data-dir`, as its default is `./data`.
-5. Copy the exported skills that changed into `skills/`.
-
-5's database is left as it is. **To upgrade again**, 5 goes on with what that database holds, and imports nothing: give it an
-empty one, or remove `pg/` from the data dir of the `mcp-skills` command. A database that a newer version has migrated is
-refused by an older one, with nothing changed.
+5's database is left as it is. **To upgrade again**, 5 goes on with what that database holds, and imports nothing: give
+it an empty one, or remove `pg/` from the data dir of the `mcp-skills` command. A database that a newer version has
+migrated is refused by an older one, with nothing changed.
 
 ### Network discovery
 

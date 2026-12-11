@@ -3,7 +3,7 @@
 import { withCommandKey } from './auth/keys.ts';
 import { readSettings } from './config/records.ts';
 import { errorMessage, loggableError } from './core/errors.ts';
-import { databaseUrl } from './db/database-url.ts';
+import { databaseTarget } from './db/database-url.ts';
 import { openPostgres } from './db/postgres.ts';
 import { resolvePort } from './http/http-tuning.ts';
 import { isTransferCommand, parseTransfer, runTransfer } from './transfer/commands.ts';
@@ -24,8 +24,17 @@ async function main(): Promise<number> {
     console.error('Usage: skills.js export|import <dir> [--replace]');
     return 1;
   }
+  const target = databaseTarget();
+  if (target.kind === 'pglite') {
+    // The running server holds the database's lock, and this command opens it while the server runs.
+    console.error(
+      'DATABASE_URL=local: the server holds its database. Export or import in the web UI instead, ' +
+        'or run this against a Postgres URL.',
+    );
+    return 1;
+  }
   const request = parseTransfer(command, args);
-  const database = openPostgres(databaseUrl(), { isProduction: process.env.NODE_ENV === PRODUCTION });
+  const database = openPostgres(target.url, { isProduction: process.env.NODE_ENV === PRODUCTION });
   try {
     const settings = await readSettings(database.db);
     if (settings === null) {

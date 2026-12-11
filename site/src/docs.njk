@@ -15,6 +15,7 @@ permalink: /docs/
           <div class="toc-sub">
             <a href="#install">Install &amp; run</a>
             <div class="toc-sub toc-sub-deep">
+              <a href="#install-local">Local network — one file</a>
               <a href="#install-docker">Docker Compose — paste-in</a>
               <a href="#install-clone">Clone &amp; build</a>
               <a href="#install-source">From source</a>
@@ -57,10 +58,32 @@ permalink: /docs/
 
         <div class="step" id="install">
           <div class="step-head"><span class="step-num">1</span><h3>Install and run</h3></div>
-          <p>Pick whichever kind of start suits you — every option brings up the server on port 3000 with its
-            Postgres 18 (or a local database, when there's none to run).</p>
+          <p>Pick whichever kind of start suits you — every option brings up the server on port 3000; the first
+            needs nothing but Docker, and the rest bring a Postgres 18 with them.</p>
 
-          <h4 id="install-docker">Docker Compose file — paste into your Docker manager <span class="pill">easiest</span></h4>
+          <h4 id="install-local">Local network — one file, nothing to set up <span class="pill">easiest</span></h4>
+          <p>For a server on your own network: one container, one volume, an embedded database, and no secret —
+            whoever opens the web UI is signed in, and <code>/mcp</code> is open. Paste this into your Docker manager
+            and deploy. Private networks only.</p>
+          <pre class="code"><code>services:
+  mcp-skills-manager:
+    image: {{ site.dockerImage }}:latest
+    ports:
+      - '3000:3000'
+    volumes:
+      <span class="cmt"># The embedded database — the only disk it uses.</span>
+      - mcp_skills_local:/data
+    environment:
+      DATABASE_URL: local          <span class="cmt"># the embedded PGlite database, not a Postgres URL</span>
+      SECURE_LOCAL_NET: 'true'     <span class="cmt"># opening the web UI signs you in; /mcp is open</span>
+      APP_URL: http://localhost:3000   <span class="cmt"># the address people open it at</span>
+    restart: unless-stopped
+volumes:
+  mcp_skills_local:</code></pre>
+          <p>One server process holds the database at a time. With no <code>BETTER_AUTH_SECRET</code> it makes one
+            per run, so browsers sign in again after a restart; API keys survive it.</p>
+
+          <h4 id="install-docker">Docker Compose file — paste into your Docker manager</h4>
           <p>For Dockhand, Portainer, or any manager that takes a compose stack: paste this in, set the
             <code>BETTER_AUTH_SECRET</code> value to a fresh secret (<code>openssl rand -hex 32</code>), and deploy.</p>
           <pre class="code"><code>services:
@@ -72,8 +95,8 @@ permalink: /docs/
     ports:
       - '3000:3000'
     environment:
-      <span class="cmt"># Required — the server refuses to start without it.</span>
-      <span class="cmt"># Generate one with: openssl rand -hex 32</span>
+      <span class="cmt"># Signs sessions. Required — unless SECURE_LOCAL_NET is on, which</span>
+      <span class="cmt"># makes one per run. Generate one with: openssl rand -hex 32</span>
       BETTER_AUTH_SECRET: PASTE_A_64_CHAR_HEX_SECRET
       DATABASE_URL: postgres://mcp_skills:mcp_skills@postgres:5432/mcp_skills
     volumes:
@@ -122,7 +145,8 @@ DATABASE_URL=postgres://… npm start</code></pre>
 
           <p class="callout"><strong>On first run</strong> the server seeds a starter <code>getting-started</code>
             skill, so there's something to see right away. Coming from 4.x, see
-            <a href="{{ site.repo }}/blob/main/README.md#upgrading">Upgrading</a>: it imports your skills.</p>
+            <a href="{{ site.repo }}/blob/main/README.md#upgrading">Upgrading</a>: bring your skills across with
+            export and import — a start imports nothing any more.</p>
         </div>
 
         <div class="step" id="open">
@@ -314,12 +338,13 @@ docker compose exec mcp-skills-manager node server/dist/skills.js export /data/e
           <table>
             <thead><tr><th>How it runs</th><th>Database</th></tr></thead>
             <tbody>
-              <tr><td>The server (Docker, <code>npm start</code>)</td><td>The Postgres 18 or later that <code>DATABASE_URL</code> names</td></tr>
+              <tr><td>The server (Docker, <code>npm start</code>)</td><td>The Postgres 18 or later that <code>DATABASE_URL</code> names, or its own embedded PGlite under <code>DATA_DIR</code> when <code>DATABASE_URL=local</code></td></tr>
               <tr><td>The <code>mcp-skills</code> command</td><td>Its own, in <code>DATA_DIR/pg</code> (PGlite, nothing to install)</td></tr>
             </tbody>
           </table>
         </div>
-        <p>A 4.x data dir is imported on the first start; everything that breaks is under
+        <p>A start imports nothing; coming from 4.x, bring your skills across with
+          <a href="#transfer">export and import</a> — everything that breaks is under
           <a href="{{ site.repo }}/blob/main/README.md#upgrading">Upgrading</a>.</p>
 
         <h3>Environment variables</h3>
@@ -327,13 +352,13 @@ docker compose exec mcp-skills-manager node server/dist/skills.js export /data/e
           <table>
             <thead><tr><th>Variable</th><th>Default</th><th>Description</th></tr></thead>
             <tbody>
-              <tr><td><code>DATABASE_URL</code></td><td>—</td><td>Required by the server: a <code>postgres://</code> URL</td></tr>
-              <tr><td><code>BETTER_AUTH_SECRET</code></td><td>—</td><td>Required by the server: signs sessions, 32 random characters or more</td></tr>
+              <tr><td><code>DATABASE_URL</code></td><td>—</td><td>Required by the server: a <code>postgres://</code> URL, or <code>local</code> for the embedded PGlite database under <code>DATA_DIR</code></td></tr>
+              <tr><td><code>BETTER_AUTH_SECRET</code></td><td>—</td><td>Signs sessions, 32 random characters or more. Required by the server unless <code>SECURE_LOCAL_NET=true</code>, which makes one per run</td></tr>
               <tr><td><code>APP_URL</code></td><td><code>http://localhost:&lt;port&gt;</code></td><td>Where people open the server. Pages of other origins are refused</td></tr>
               <tr><td><code>OIDC_ISSUER</code>, <code>OIDC_CLIENT_ID</code>, <code>OIDC_CLIENT_SECRET</code></td><td>—</td><td>The provider people sign in with; or pair one on the sign-in page</td></tr>
-              <tr><td><code>SECURE_LOCAL_NET</code></td><td><code>false</code></td><td><code>true</code> signs in whoever opens the web UI and opens <code>/mcp</code> (trusted networks only)</td></tr>
+              <tr><td><code>SECURE_LOCAL_NET</code></td><td><code>false</code></td><td><code>true</code> signs in whoever opens the web UI and opens <code>/mcp</code>, with no secret to set (trusted networks only)</td></tr>
               <tr><td><code>PORT</code></td><td><code>3000</code></td><td>HTTP listen port</td></tr>
-              <tr><td><code>DATA_DIR</code></td><td><code>./data</code> for the server, <code>~/.local/share/mcp-skills-manager</code> for the command</td><td>Where an older version's files are imported from, and the command's database</td></tr>
+              <tr><td><code>DATA_DIR</code></td><td><code>./data</code> for the server, <code>~/.local/share/mcp-skills-manager</code> for the command</td><td>The server's embedded database when <code>DATABASE_URL=local</code>, and the command's database. Nothing else is written to disk</td></tr>
               <tr><td><code>TRUST_PROXY</code></td><td><code>false</code></td><td>How many reverse proxies in front may say who a client is, or their addresses</td></tr>
             </tbody>
           </table>

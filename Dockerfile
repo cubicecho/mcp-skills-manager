@@ -61,8 +61,9 @@ COPY server/drizzle ./server/drizzle
 COPY --from=builder /app/app/dist ./app/dist
 
 ENV NODE_ENV=production
-# Everything is in the Postgres that DATABASE_URL names. /data is where an older
-# version's files are imported from, and a place for exports.
+# Everything is in the database DATABASE_URL names. /data holds the embedded PGlite
+# database when DATABASE_URL=local — the one disk a local-network run uses — and is
+# a place exports and imports land.
 ENV DATA_DIR=/data
 
 # Given to `node` before VOLUME: Docker seeds a new named volume from it, owner included.

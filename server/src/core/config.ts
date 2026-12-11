@@ -1,4 +1,5 @@
 // What the environment says about signing in, checked. Read at call time, so a test sees its own environment.
+import { randomBytes } from 'node:crypto';
 import { ClientAuthMethod, type PinnedProvider } from '@cubicecho/better-auth-oidc-pairing';
 import { EnvVar, OIDC_DEFAULTS, SIGN_IN_DEFAULTS } from './defaults.ts';
 
@@ -111,6 +112,34 @@ export function authSecret(env: NodeJS.ProcessEnv = process.env): string {
     );
   }
   return secret;
+}
+
+/** A secret made for one run, and whether the caller may say so. */
+export interface SecretChoice {
+  /** What signs sessions. */
+  secret: string;
+  /** Whether `secret` was made here, because the environment has none worth using. */
+  isEphemeral: boolean;
+}
+
+/**
+ * Reads the signing secret for a server that lets its network in without a credential, making one for this run
+ * when the environment has none worth using.
+ *
+ * @param [env] - The environment.
+ * @returns The secret, and whether it was made here.
+ *
+ * @remarks
+ * On an open server a new secret only ends browser sessions, which sign in again on their own; API keys are
+ * hashed by better-auth itself and survive it. The made secret never touches disk, so a run leaves nothing behind.
+ */
+export function authSecretOrEphemeral(env: NodeJS.ProcessEnv = process.env): SecretChoice {
+  const secret = read(EnvVar.AuthSecret, env);
+  const isUsable = describeWeakSecret(secret) === undefined;
+  if (secret !== undefined && isUsable) {
+    return { secret, isEphemeral: false };
+  }
+  return { secret: randomBytes(SIGN_IN_DEFAULTS.localSecretBytes).toString('hex'), isEphemeral: true };
 }
 
 /** How a client identifies itself to the provider, by the name `OIDC_CLIENT_AUTH` gives it. */

@@ -1,4 +1,4 @@
-// Only the bin (cli.ts) and the tests import this: a deployed server never runs on PGlite.
+// The bin (cli.ts), the tests, and a deployed server started with DATABASE_URL=local import this.
 import { existsSync } from 'node:fs';
 import { chmod, mkdir, readFile } from 'node:fs/promises';
 import path from 'node:path';

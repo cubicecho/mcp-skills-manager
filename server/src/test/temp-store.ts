@@ -8,11 +8,11 @@ import { useTestDb } from './test-db.ts';
 
 /** The store a test is running against, and what it reads and writes. */
 export interface TempStore {
-  /** Absolute path of the test's own temp data directory. */
+  /** Absolute path of the test's own temp directory, for what it writes beside the store. */
   dir: string;
   /** The test's database, empty before the store's first start. */
   db: DB;
-  /** A store over `dir` and `db`, already initialised. */
+  /** A store over `db`, already initialised. */
   store: ConfigStore;
 }
 
@@ -34,7 +34,7 @@ export function useTempStore(options?: Pick<ConfigStoreOptions, 'fetchSource'>):
   beforeEach(async () => {
     temp.dir = await mkdtemp(path.join(tmpdir(), 'mcp-skills-test-'));
     temp.db = database.db;
-    temp.store = new ConfigStore({ ...options, db: temp.db, dataDir: temp.dir });
+    temp.store = new ConfigStore({ ...options, db: temp.db });
     await temp.store.init();
   });
 

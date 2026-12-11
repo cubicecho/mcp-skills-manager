@@ -180,7 +180,7 @@ npm run db:up / db:down  # a local Postgres (docker-compose.dev.yml)
 | --- | --- |
 | **Biome** | Single formatter+linter on the org config: `useImportType`, `noUnusedImports`, `useBlockStatements`, `noMagicNumbers`, kebab-case filenames, and `no-negation.grit` (negate a logic check with `=== false`, not `!`). Vendored cubeui files are excluded |
 | **Express 5 + `@cubicecho/mcp-host` (MCP SDK 2)** | `/mcp` is one mcp-host door (`createSkillDoor` in `gateway/routes.ts`, closed on shutdown): 2026-07-28 requests per request, `server/discover` among them, and 2025-era ones without sessions. Only with `httpLiveUpdates` (or on the daemon) does a 2025-era request go, by `isLegacyRequest`, to `McpSessionManager`'s own `NodeStreamableHTTPServerTransport` sessions instead. Import SDK names from mcp-host; `@modelcontextprotocol/server` and `/node` are listed only for what it does not re-export (`Server`, `ProtocolError`, the session transport). The CLI entry (`server/src/cli.ts`) bridges stdio to a local daemon's `/mcp` through `@cubicecho/mcp-daemon`. One low-level `Server` per request or session exposing tools + resources. Tests run on both eras with `BOTH_ERAS` from `@cubicecho/mcp-host/testing`; `@modelcontextprotocol/client` is for the tests only |
-| **Drizzle `1.0.0-rc.5`** | Everything that is kept. Two entry points, never a fallback between them: `index.ts` (Docker) requires `DATABASE_URL`, Postgres 18+ (`db/postgres.ts`); `cli.ts` (the bin) opens PGlite in `DATA_DIR/pg` (`db/pglite.ts`), which no other module may import, and ignores `DATABASE_URL`, since an agent may run in a project that sets its own. PGlite is pinned: its Postgres major must equal compose's, as it holds users' data. Boot refuses a database with migrations it does not know |
+| **Drizzle `1.0.0-rc.5`** | Everything that is kept. Two entry points, never a fallback between them: `index.ts` (Docker) requires `DATABASE_URL` — a Postgres 18+ URL (`db/postgres.ts`), or `local` for the embedded PGlite under `DATA_DIR` (`db/pglite.ts`, imported only on that branch); `cli.ts` (the bin) opens PGlite in `DATA_DIR/pg` and ignores `DATABASE_URL`, since an agent may run in a project that sets its own. PGlite is pinned: its Postgres major must equal compose's, as it holds users' data. Boot refuses a database with migrations it does not know |
 | **graphql-yoga 6 + @vantreeseba/drizzle-graphql** | `/graphql`: reads generated from the tables, no generated write; every mutation is hand-written in `server/src/graphql/resolvers.ts` |
 | **Node ≥26 type stripping** | Server dev runs `.ts` directly (`node --watch`), no build step; `tsc` with `rewriteRelativeImportExtensions` emits `dist/` for prod — so **use `.ts` extensions in all relative imports** in `server/` and `shared/` |
 | **Vite + React 19 + shadcn/ui + TanStack Router/Query** | Same frontend stack as sibling repos — GraphQL documents typed by codegen, with TanStack Query as the cache; `react-markdown` + `remark-gfm` for the editor preview |
@@ -238,8 +238,8 @@ const input = createSkillRequestSchema.parse(request); // throws → BAD_USER_IN
 ```
 
 **Database writes go through `ConfigStore`,** in the order they were made (`enqueue`), and it keeps the copy everyone
-reads. `config/records.ts` and `config/skill-records.ts` map rows to the shared shapes; `config/import-files.ts` is the one-time import of an older
-version's files, and leaves a mark in `settings.json`'s place that stops a 4.x server.
+reads. `config/records.ts` and `config/skill-records.ts` map rows to the shared shapes. Nothing reads or watches skill
+files: a deployed server writes nothing to disk, and the bin's data dir holds only its database and session secret.
 
 **Frontmatter parses leniently** (`.passthrough()`), so unknown keys survive round-trips.
 

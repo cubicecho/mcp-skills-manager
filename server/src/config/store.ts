@@ -27,7 +27,6 @@ import { serializeMarkdown } from '../skills/markdown.ts';
 import { byName } from '../skills/skill-name.ts';
 import { fetchGitFolder, type SkillSourceFetcher } from '../sources/git-fetch.ts';
 import { SkillSync } from '../sources/skill-sync.ts';
-import { importFiles } from './import-files.ts';
 import * as records from './records.ts';
 import {
   isSameDocument,
@@ -103,8 +102,6 @@ export interface InitOptions {
 export interface ConfigStoreOptions {
   /** The migrated database. */
   db: DB;
-  /** Where an older version's files are imported from, the first time. */
-  dataDir: string;
   /**
    * Fetches a linked skill's folder from its git source.
    *
@@ -369,8 +366,6 @@ function isSameFiles(a: SkillBundle, b: SkillBundle): boolean {
 export class ConfigStore extends EventEmitter<{ change: [ConfigState]; usage: [] }> {
   /** The database. */
   private readonly db: DB;
-  /** Where an older version's files are imported from. */
-  private readonly dataDir: string;
 
   /** Settings in force; the schema defaults until the first load. */
   private settings: SettingsFile = settingsFileSchema.parse({});
@@ -390,9 +385,9 @@ export class ConfigStore extends EventEmitter<{ change: [ConfigState]; usage: []
   private readonly sync: SkillSync;
 
   /**
-   * Sets up the paths and collaborators; nothing is read until `init`.
+   * Sets up the collaborators; nothing is read until `init`.
    *
-   * @param options - The database, the data dir, and collaborators to swap in, such as a fake `fetchSource` in tests.
+   * @param options - The database, and collaborators to swap in, such as a fake `fetchSource` in tests.
    */
   constructor(options: ConfigStoreOptions) {
     super();
@@ -400,7 +395,6 @@ export class ConfigStore extends EventEmitter<{ change: [ConfigState]; usage: []
     // tracks concurrent clients and is no leak signal: turn the 10-listener warning off.
     this.setMaxListeners(0);
     this.db = options.db;
-    this.dataDir = options.dataDir;
     this.usage = new UsageTracker(options.db, () => {
       if (this.isAnnouncing) {
         this.emit('usage');
@@ -410,14 +404,16 @@ export class ConfigStore extends EventEmitter<{ change: [ConfigState]; usage: []
   }
 
   /**
-   * Imports an older version's files, loads everything, then seeds the defaults when the store is empty.
+   * Loads everything, then seeds the defaults when the store is empty.
    *
    * @param options - How to start.
    * @param [options.isSeeding] - Whether an empty store gets the starter skill and workspace.
    */
   async init({ isSeeding = true }: InitOptions = {}): Promise<void> {
-    await importFiles(this.db, this.dataDir);
     await this.loadAll();
+    // Settings are updated by an UPDATE of their row, so the row must exist. One server makes it, and the
+    // others find it: the insert stands down when there is one.
+    await records.insertSettings(this.db, this.settings);
     // Usage stays authoritative in memory, so it is loaded once here rather than in loadAll() (which reruns on every
     // reload).
     await this.usage.load();

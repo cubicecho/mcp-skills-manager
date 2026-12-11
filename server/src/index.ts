@@ -4,6 +4,7 @@ import { Access } from './auth/access.ts';
 import {
   appUrl,
   authSecret,
+  authSecretOrEphemeral,
   isPublicLocalNetMeant,
   isSecureLocalNet,
   oidcProvider,
@@ -11,7 +12,8 @@ import {
 } from './core/config.ts';
 import { DATABASE_DEFAULTS, EnvVar } from './core/defaults.ts';
 import { errorMessage, loggableError } from './core/errors.ts';
-import { connectTimeoutMs, databaseUrl } from './db/database-url.ts';
+import type { Database } from './db/database.ts';
+import { connectTimeoutMs, type DatabaseTarget, databaseTarget } from './db/database-url.ts';
 import { openPostgres } from './db/postgres.ts';
 import { requirePostgres } from './db/version.ts';
 import { waitForDatabase } from './db/wait.ts';
@@ -22,29 +24,23 @@ import { closeOnSignal } from './http/shutdown.ts';
 const PRODUCTION = 'production';
 
 /**
- * Starts the HTTP server as the container runs it, on Postgres, and closes everything on SIGTERM or SIGINT.
+ * Starts the HTTP server as the container runs it, and closes everything on SIGTERM or SIGINT.
  *
  * @remarks
- * `DATABASE_URL` and `BETTER_AUTH_SECRET` are required, and PGlite is never loaded here. The data dir is `DATA_DIR`, else `./data`. A port
- * already in use ends the process with exit code 1. The bin (`cli.ts`) runs the same server on a local database.
+ * `DATABASE_URL` is required: a `postgres://` URL, or `local` for the embedded PGlite database under `DATA_DIR` —
+ * one container and one volume, for a server on a local network. The server writes nothing else to disk:
+ * everything it keeps is a database row. A port already in use ends the process with exit code 1. The bin
+ * (`cli.ts`) runs the same server on a local database.
  */
 async function main(): Promise<void> {
-  // First, so a server with no Postgres fails with a sentence before anything opens.
-  const url = databaseUrl();
+  // First, so a server with no database fails with a sentence before anything opens.
+  const target = databaseTarget();
   const signIn = signInOptions();
   const trustedProxies = trustProxy();
-  const dataDir = path.resolve(process.env[EnvVar.DataDir] ?? './data');
-  const database = openPostgres(url, { isProduction: process.env.NODE_ENV === PRODUCTION });
-  try {
-    await waitForDatabase(database.db, { connectTimeoutMs: connectTimeoutMs(DATABASE_DEFAULTS.connectTimeoutMs) });
-  } catch (error) {
-    throw new Error(`[db] Could not reach ${database.location}: ${causeOf(error)}`, { cause: error });
-  }
-  await requirePostgres(database.db);
+  const database = await openDatabase(target);
   await database.ensureSchema();
   const server = await startServer({
     database,
-    dataDir,
     signIn,
     trustProxy: trustedProxies,
     log: console.log,
@@ -54,6 +50,29 @@ async function main(): Promise<void> {
     exit: (code) => process.exit(code),
     log: console.log,
   });
+}
+
+/**
+ * Opens the database `DATABASE_URL` names: Postgres, waited for and version-checked; or `local`, the embedded
+ * PGlite under `DATA_DIR`, which holds a lock so no second server opens it and checks the Postgres major itself.
+ *
+ * @param target - What the environment named.
+ * @returns The database, not yet migrated.
+ */
+async function openDatabase(target: DatabaseTarget): Promise<Database> {
+  if (target.kind === 'pglite') {
+    // Loaded here, not with the module: a Postgres run needs no PGlite, and a local one needs no client.
+    const { openLocalDatabase } = await import('./db/pglite.ts');
+    return openLocalDatabase(path.resolve(process.env[EnvVar.DataDir] ?? './data'));
+  }
+  const database = openPostgres(target.url, { isProduction: process.env.NODE_ENV === PRODUCTION });
+  try {
+    await waitForDatabase(database.db, { connectTimeoutMs: connectTimeoutMs(DATABASE_DEFAULTS.connectTimeoutMs) });
+  } catch (error) {
+    throw new Error(`[db] Could not reach ${database.location}: ${causeOf(error)}`, { cause: error });
+  }
+  await requirePostgres(database.db);
+  return database;
 }
 
 /**
@@ -73,9 +92,12 @@ function signInOptions(): SignInOptions {
         `${EnvVar.PublicLocalNet}=true if nothing on the internet reaches this server.`,
     );
   }
+  // An open server takes the secret the environment gives, or makes one for this run: nothing to set up on a LAN.
+  const { secret, isEphemeral } = isTrusted ? authSecretOrEphemeral() : { secret: authSecret(), isEphemeral: false };
   return {
     access: isTrusted ? Access.TrustedNetwork : Access.Guarded,
-    secret: authSecret(),
+    secret,
+    secretIsEphemeral: isEphemeral,
     appUrl,
     pinned: oidcProvider(),
   };
