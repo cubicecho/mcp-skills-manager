@@ -169,7 +169,6 @@ function SettingsPage() {
     <PageLayout
       title="Settings"
       description="Server status and configuration."
-      width="prose"
       contentSlot={
         <div className="flex flex-col gap-6 py-6">
           <CardLayout
@@ -205,7 +204,15 @@ function SettingsPage() {
             level={2}
             title="Reload from the database"
             description="Changes made here or over MCP show at once. Reload to pick up what another server on the same database changed."
-            contentSlot={<Button variant="outline" onClick={reload} content="Reload" iconSlot={<RefreshCw />} />}
+            contentSlot={
+              <Button
+                variant="outline"
+                className="self-start"
+                onClick={reload}
+                content="Reload"
+                iconSlot={<RefreshCw />}
+              />
+            }
           />
 
           <CardLayout

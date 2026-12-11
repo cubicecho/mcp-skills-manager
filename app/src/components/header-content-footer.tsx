@@ -17,7 +17,7 @@ import { cn, hasSlot, INSET_FOCUS_EDGE, type SlotNode } from "@/lib/utils";
 export const PAGE_COLUMN = "mx-auto w-full max-w-(--breakpoint-2xl)";
 
 /**
- * The reading column: a page of prose, a settings screen, a form.
+ * The reading column: a page of prose, a reading pane inside a wider page.
  *
  * Narrower than {@link PAGE_COLUMN} because the constraint is a line length, not a viewport.
  * Both app shells that had grown a page component of their own defaulted to exactly this, and
@@ -95,7 +95,8 @@ export type HeaderContentFooterProps = {
    *   anything already inside its own column.
    * - `page` — slots share the capped, centred {@link PAGE_COLUMN}, inset to match the header.
    *   Every list page, every board.
-   * - `prose` — the narrower {@link PROSE_COLUMN}. Settings, a detail page, a form.
+   * - `prose` — the narrower {@link PROSE_COLUMN}. A reading pane inside a page, as the skill
+   *   editor's preview is; every page of the app itself shares `page`.
    */
   width?: HeaderContentFooterWidth | undefined;
   /**

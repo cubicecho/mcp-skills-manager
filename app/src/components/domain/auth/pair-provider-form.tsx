@@ -27,7 +27,7 @@ export function PairProviderForm({
 
   return (
     <form.AppForm>
-      <FormElement className="gap-4" onSubmit={() => void form.handleSubmit()}>
+      <FormElement className="max-w-lg gap-4" onSubmit={() => void form.handleSubmit()}>
         <InputField
           form={form}
           name="setupUrl"

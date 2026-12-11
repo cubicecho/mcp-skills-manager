@@ -77,8 +77,8 @@ export type PageLayoutProps = {
   /** Pinned under the body: paging, totals, a save bar. Absent, no row is drawn. */
   footerSlot?: SlotNode | undefined;
   /**
-   * The column the header and body share. `page` for a list or a board, `prose` for settings, a
-   * detail page or a form, `full` for a pane that is already inside someone else's column.
+   * The column the header and body share. `page` for every page of the app, `prose` for a reading
+   * pane inside one, `full` for a pane that is already inside someone else's column.
    */
   width?: HeaderContentFooterProps["width"];
   /**
