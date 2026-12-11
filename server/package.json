@@ -21,6 +21,7 @@
     "@cubicecho/mcp-host": "^1.2.0",
     "@cubicecho/server-kit": "^0.6.1",
     "@electric-sql/pglite": "0.5.17",
+    "@huggingface/transformers": "^4.3.2",
     "@mcp-skills/shared": "*",
     "@modelcontextprotocol/node": "^2.1.2",
     "@modelcontextprotocol/server": "^2.4.0",
@@ -37,6 +38,7 @@
     "graphql-yoga": "^6.1.1",
     "minisearch": "^7.2.0",
     "pg": "^8.23.1",
+    "stemmer": "^2.0.1",
     "yaml": "^2.6.0",
     "zod": "^4.6.5"
   },

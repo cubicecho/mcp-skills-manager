@@ -1,9 +1,11 @@
 import type { Skill, SkillFileRead } from '@mcp-skills/shared';
-import type { SearchResult } from 'minisearch';
 import MiniSearch from 'minisearch';
+import { stemmer } from 'stemmer';
+import { namesSomething } from './identifiers.ts';
 import { parseMarkdown } from './markdown.ts';
 import type { Section } from './sections.ts';
 import { splitSections } from './sections.ts';
+import type { VectorDoc, VectorStore } from './vector-store.ts';
 
 /** The `path` of a passage in the skill's own body (SKILL.md, or the flat `.md`), rather than in a supporting file. */
 export const BODY_PATH = '';
@@ -29,8 +31,29 @@ export interface SkillHit {
   passages: Passage[];
 }
 
+/**
+ * How a search ranks: by BM25 alone, by the cosine of embedded passages alone, or by both fused. The last two need a
+ * vector store; without one every search is lexical.
+ */
+export type SearchMode = 'lexical' | 'dense' | 'hybrid';
+
+/** How a ranked search ranks, past its query. */
+export interface RankOptions {
+  /** Left out: hybrid when the index has a vector store, else lexical. */
+  mode?: SearchMode;
+  /** The least cosine a passage found only by its vector needs to count; left out, {@link MIN_COSINE}. */
+  minCosine?: number;
+  /** Whether a query that names something is fused by score towards BM25 rather than by rank; left out, true. */
+  routeNames?: boolean;
+  /**
+   * Hybrid only: fuse the two sides' rankings of skills, each skill ranked as that side alone would rank it, rather than
+   * fusing passages and adding them up per skill.
+   */
+  fuseSkills?: boolean;
+}
+
 /** What a catalogue search takes. */
-export interface SkillSearchOptions {
+export interface SkillSearchOptions extends RankOptions {
   /** Free text; the terms are ranked by BM25, so a skill need not contain all of them. */
   query: string;
   /** Keeps only the skills carrying at least one of these, case ignored; empty keeps them all. */
@@ -45,6 +68,32 @@ export interface SkillSearchIndexDeps {
   getSkills: () => Skill[];
   /** Reads a supporting file; left out, only skill metadata and bodies are indexed. */
   readFile?: (skillName: string, relPath: string) => Promise<Pick<SkillFileRead, 'content' | 'binary'>>;
+  /** Where passages are embedded; left out, the index is BM25 only. */
+  vectors?: VectorStore;
+  /** How BM25 sees text; left out, as it always has. */
+  lexical?: LexicalOptions;
+}
+
+/** Changes to how BM25 sees text, each off unless set; the benchmark measures them one by one. */
+export interface LexicalOptions {
+  /** Reduce words to their Porter stem on both sides, so `deploying` matches `deploy`. */
+  stem?: boolean;
+  /** Index a section's heading with the headings it sits under (`Security › Secrets`), not alone. */
+  trail?: boolean;
+  /** Keep a joined name (`max_batch`, `src/cli.ts`, `--dry-run`) as one more term beside its parts. */
+  wholeIdentifiers?: boolean;
+  /** MiniSearch's BM25 parameters; left out, its defaults (k 1.2, b 0.7, d 0.5). */
+  bm25?: { k: number; b: number; d: number };
+}
+
+/** One document a search ranked, by BM25, by cosine or by both. */
+interface RankedDoc {
+  id: number;
+  score: number;
+  /** The document terms BM25 matched in it; none when only its vector found it. */
+  terms: string[];
+  /** The query terms BM25 matched in it. */
+  queryTerms: string[];
 }
 
 /** One indexed document: a skill's metadata, or one section of its body or a supporting file. */
@@ -64,6 +113,21 @@ interface DocInfo {
   /** Present for a section document; absent for the metadata document. */
   chunk?: Section & { path: string };
 }
+
+/** The `k` of reciprocal rank fusion: a document at rank r of a list adds 1 / (k + r). ragdown's, and the usual one. */
+const RRF_K = 60;
+
+/** How many of each side's best documents are fused. */
+const FUSION_POOL = 100;
+
+/** How much BM25 counts against cosine when a query that names something is fused by score. ragdown measured 0.8. */
+const NAMED_LEXICAL_WEIGHT = 0.8;
+
+/**
+ * The least cosine a passage found only by its vector needs, for the default model (granite-small): ragdown measured
+ * on-topic questions above 0.8 and unrelated prompts up to 0.75. The benchmark sweeps it.
+ */
+export const MIN_COSINE = 0.75;
 
 /** Words too common to tell skills apart; dropped from documents and queries alike. */
 const STOP_WORDS = new Set(
@@ -119,26 +183,46 @@ const EXTENSION_RE = /\.[^./]+$/;
 /** The boundary inside a camelCase word, where `useAppForm` is split into `use`, `app`, `form`. */
 const CAMEL_BOUNDARY_RE = /(?<=[a-z0-9])(?=[A-Z])/;
 
+/** A word of letters only, the one kind of term that is stemmed: a name or a number is left as it is. */
+const PLAIN_WORD_RE = /^\p{Ll}+$/u;
+
+/** A name joined by `_ . / : -`, or a flag; the default tokenizer splits it at the joins. */
+const JOINED_NAME_RE = /(?:--?)?[\p{L}\p{N}]+(?:[_./:-][\p{L}\p{N}]+)+|--[\p{L}\p{N}][\p{L}\p{N}-]*/gu;
+
 /**
- * Turns a document token into its index terms: the lower-cased word, plus its camelCase parts.
+ * Makes the term processing an index's options ask for.
  *
- * @param token - One token of a document field.
- * @returns The terms, or null for a stop word.
+ * @param options - The lexical options.
+ * @returns How a document token and a query token become terms, and how text becomes tokens.
  */
-function indexTerms(token: string): string[] | null {
-  const lower = token.toLowerCase();
-  if (STOP_WORDS.has(lower)) {
-    return null;
-  }
-  const parts = token
-    .split(CAMEL_BOUNDARY_RE)
-    .map((part) => part.toLowerCase())
-    .filter((part) => part.length > 1 && part !== lower && STOP_WORDS.has(part) === false);
-  return [lower, ...new Set(parts)];
+function termProcessing(options: LexicalOptions) {
+  const finish = (term: string) => (options.stem && PLAIN_WORD_RE.test(term) ? stemmer(term) : term);
+  const defaultTokenize = MiniSearch.getDefault('tokenize') as (text: string) => string[];
+  const tokenize = options.wholeIdentifiers
+    ? (text: string) => [...defaultTokenize(text), ...(text.match(JOINED_NAME_RE) ?? [])]
+    : defaultTokenize;
+  /** A document token's terms: the lower-cased word, plus its camelCase parts; null for a stop word. */
+  const indexTerms = (token: string): string[] | null => {
+    const lower = token.toLowerCase();
+    if (STOP_WORDS.has(lower)) {
+      return null;
+    }
+    const parts = token
+      .split(CAMEL_BOUNDARY_RE)
+      .map((part) => part.toLowerCase())
+      .filter((part) => part.length > 1 && part !== lower && STOP_WORDS.has(part) === false);
+    return [...new Set([lower, ...parts].map(finish))];
+  };
+  /** A query token's term: the lower-cased word; null for a stop word. */
+  const queryTerm = (token: string): string | null => {
+    const lower = token.toLowerCase();
+    return STOP_WORDS.has(lower) ? null : finish(lower);
+  };
+  return { indexTerms, queryTerm, tokenize };
 }
 
 /**
- * Turns a query token into its search term.
+ * Turns a query token into its search term, for counting a query's terms.
  *
  * @param token - One token of the query.
  * @returns The lower-cased word, or null for a stop word.
@@ -263,12 +347,17 @@ export class SkillSearchIndex {
    */
   constructor(deps: SkillSearchIndexDeps) {
     this.deps = deps;
+    const lexical = deps.lexical ?? {};
+    const terms = termProcessing(lexical);
     this.mini = new MiniSearch<IndexDoc>({
       fields: ['name', 'description', 'tags', 'path', 'heading', 'text'],
       storeFields: [],
-      processTerm: indexTerms,
+      tokenize: terms.tokenize,
+      processTerm: terms.indexTerms,
       searchOptions: {
-        processTerm: queryTerm,
+        ...(lexical.bm25 === undefined ? {} : { bm25: lexical.bm25 }),
+        tokenize: terms.tokenize,
+        processTerm: terms.queryTerm,
         boost: FIELD_BOOST,
         combineWith: 'OR',
         prefix: (term) => term.length >= MIN_PREFIX_LENGTH,
@@ -296,10 +385,13 @@ export class SkillSearchIndex {
 
     await this.refresh();
     const byName = new Map(candidates.map((skill) => [skill.name, skill]));
-    const results =
-      terms.length > 0 ? this.mini.search(options.query, { filter: (r) => byName.has(this.skillOf(r)) }) : [];
+    const mode = this.modeOf(options);
+    if (mode === 'hybrid' && options.fuseSkills) {
+      return this.fuseSkillRankings(candidates, options);
+    }
+    const results = await this.rankDocs(options.query, (id) => byName.has(this.skillOf({ id })), options);
 
-    const perSkill = new Map<string, { meta: number; sections: SearchResult[]; terms: Set<string> }>();
+    const perSkill = new Map<string, { meta: number; sections: RankedDoc[]; terms: Set<string> }>();
     for (const result of results) {
       const name = this.skillOf(result);
       const entry = perSkill.get(name) ?? { meta: 0, sections: [], terms: new Set<string>() };
@@ -331,8 +423,8 @@ export class SkillSearchIndex {
         .slice(0, COUNTED_SECTIONS)
         .reduce((sum, result, i) => sum + result.score * SECTION_DECAY ** i, 0);
       // Matching more of the query's terms counts: a skill with all of them keeps its whole score, one with
-      // a single term of many keeps about half.
-      const coverage = terms.length > 0 ? entry.terms.size / terms.length : 1;
+      // a single term of many keeps about half. Only BM25 sees terms, so a fused or cosine ranking skips it.
+      const coverage = terms.length > 0 && mode === 'lexical' ? entry.terms.size / terms.length : 1;
       const score = (entry.meta + sectionScore) * ((1 + coverage) / 2) * (isLiteral ? LITERAL_BONUS : 1);
       const passages = entry.sections.slice(0, PASSAGES_PER_SKILL).map((result) => this.passageOf(result));
       hits.push({ name: skill.name, skill, score, passages });
@@ -351,18 +443,127 @@ export class SkillSearchIndex {
    * @param limit - Most sections to return.
    * @returns The matching sections of its body and supporting files, best first.
    */
-  async searchPassages(skill: Skill, query: string, limit: number): Promise<Passage[]> {
-    if (queryTerms(query).length === 0) {
+  async searchPassages(skill: Skill, query: string, limit: number, options: RankOptions = {}): Promise<Passage[]> {
+    if (query.trim().length === 0) {
       return [];
     }
     await this.refresh();
-    const results = this.mini.search(query, {
-      filter: (r) => {
-        const info = this.docs.get(r.id);
+    const results = await this.rankDocs(
+      query,
+      (id) => {
+        const info = this.docs.get(id);
         return info?.skill === skill.name && info.chunk !== undefined;
       },
-    });
+      options,
+    );
     return results.slice(0, limit).map((result) => this.passageOf(result));
+  }
+
+  /**
+   * Fuses the skill rankings of BM25 alone and cosine alone by reciprocal rank (or, for a query that names something,
+   * by score weighted towards BM25).
+   *
+   * @param candidates - The skills that passed the tag filter.
+   * @param options - The search.
+   * @returns The fused hits, best first; each keeps BM25's passages where it has them, else cosine's.
+   */
+  private async fuseSkillRankings(candidates: Skill[], options: SkillSearchOptions): Promise<SkillHit[]> {
+    const wide = { ...options, limit: candidates.length, fuseSkills: false };
+    const lexical = await this.search(candidates, { ...wide, mode: 'lexical' });
+    const dense = await this.search(candidates, { ...wide, mode: 'dense' });
+    const isNamed = (options.routeNames ?? true) && namesSomething(options.query);
+    const fused = new Map<string, { hit: SkillHit; score: number }>();
+    const addSide = (side: SkillHit[], weight: number) => {
+      const top = side[0]?.score ?? 0;
+      const bottom = side.at(-1)?.score ?? 0;
+      const span = top - bottom;
+      side.forEach((hit, rank) => {
+        const share = isNamed ? weight * (span > 0 ? (hit.score - bottom) / span : 1) : 1 / (RRF_K + rank + 1);
+        const entry = fused.get(hit.skill.name);
+        const keep = entry === undefined || entry.hit.passages.length === 0 ? hit : entry.hit;
+        fused.set(hit.skill.name, { hit: keep, score: (entry?.score ?? 0) + share });
+      });
+    };
+    addSide(lexical, NAMED_LEXICAL_WEIGHT);
+    addSide(dense, 1 - NAMED_LEXICAL_WEIGHT);
+    return [...fused.values()]
+      .map(({ hit, score }) => ({ name: hit.skill.name, skill: hit.skill, score, passages: hit.passages }))
+      .sort(byScore)
+      .slice(0, options.limit)
+      .map(({ skill, score, passages }) => ({ skill, score, passages }));
+  }
+
+  /**
+   * The mode a search runs in.
+   *
+   * @param options - What the search asked for.
+   * @returns Its mode; lexical whatever it asked when there is no vector store.
+   */
+  private modeOf(options: RankOptions): SearchMode {
+    if (this.deps.vectors === undefined) {
+      return 'lexical';
+    }
+    return options.mode ?? 'hybrid';
+  }
+
+  /**
+   * Ranks the documents a search may see.
+   *
+   * @param query - The free-text query.
+   * @param accept - Which document ids it may see.
+   * @param options - The mode, cosine floor and routing.
+   * @returns The documents best first. Lexical: BM25's ranking. Dense: by cosine, at or over the floor. Hybrid: both
+   * sides' best fused by reciprocal rank, or, for a query that names something, by score weighted towards BM25; a
+   * document only the vector side found needs the floor.
+   */
+  private async rankDocs(query: string, accept: (id: number) => boolean, options: RankOptions): Promise<RankedDoc[]> {
+    const mode = this.modeOf(options);
+    const lexical: RankedDoc[] =
+      mode === 'dense' || queryTerms(query).length === 0
+        ? []
+        : this.mini
+            .search(query, { filter: (r) => accept(r.id) })
+            .map((r) => ({ id: r.id, score: r.score, terms: r.terms, queryTerms: r.queryTerms }));
+    const vectors = this.deps.vectors;
+    if (mode === 'lexical' || vectors === undefined) {
+      return lexical;
+    }
+
+    const minCosine = options.minCosine ?? MIN_COSINE;
+    const cosines = vectors.score(await vectors.embedQuery(query), accept);
+    const dense = [...cosines]
+      .filter(([, value]) => value >= minCosine)
+      .sort((a, b) => b[1] - a[1])
+      .slice(0, FUSION_POOL)
+      .map(([id, score]): RankedDoc => ({ id, score, terms: [], queryTerms: [] }));
+    if (mode === 'dense') {
+      return dense;
+    }
+
+    const lexicalPool = lexical.slice(0, FUSION_POOL);
+    const byId = new Map<number, RankedDoc>();
+    const fused = new Map<number, number>();
+    const isNamed = (options.routeNames ?? true) && namesSomething(query);
+    const addSide = (side: RankedDoc[], weight: number) => {
+      const top = side[0]?.score ?? 0;
+      const bottom = side.at(-1)?.score ?? 0;
+      const span = top - bottom;
+      side.forEach((doc, rank) => {
+        if (byId.has(doc.id) === false || doc.terms.length > 0) {
+          byId.set(doc.id, doc);
+        }
+        const share = isNamed ? weight * (span > 0 ? (doc.score - bottom) / span : 1) : 1 / (RRF_K + rank + 1);
+        fused.set(doc.id, (fused.get(doc.id) ?? 0) + share);
+      });
+    };
+    addSide(lexicalPool, NAMED_LEXICAL_WEIGHT);
+    addSide(dense, 1 - NAMED_LEXICAL_WEIGHT);
+    return [...fused]
+      .map(([id, score]) => {
+        const doc = byId.get(id) ?? { id, score, terms: [], queryTerms: [] };
+        return { ...doc, score };
+      })
+      .sort((a, b) => b.score - a.score);
   }
 
   /**
@@ -393,6 +594,7 @@ export class SkillSearchIndex {
     for (const { skill, sections } of built) {
       this.drop(skill.name);
       this.add(skill, sections);
+      await this.embed(skill, sections);
     }
   }
 
@@ -444,12 +646,48 @@ export class SkillSearchIndex {
       docs.push({
         id,
         path: section.path.replace(EXTENSION_RE, ''),
-        heading: section.heading,
+        heading:
+          this.deps.lexical?.trail && section.trail !== undefined
+            ? [...section.trail, section.heading].join(' › ')
+            : section.heading,
         text: section.text,
       });
     }
     this.mini.addAll(docs);
     this.indexed.set(skill.name, { skill, ids });
+  }
+
+  /**
+   * Embeds a skill's documents, when the index has a vector store.
+   *
+   * @param skill - The skill, just added.
+   * @param sections - Its sections, as {@link sectionsOf} returns them.
+   */
+  private async embed(skill: Skill, sections: Array<Section & { path: string }>): Promise<void> {
+    const vectors = this.deps.vectors;
+    const ids = this.indexed.get(skill.name)?.ids;
+    if (vectors === undefined || ids === undefined) {
+      return;
+    }
+    const [metaId, ...sectionIds] = ids;
+    const docs: VectorDoc[] = [];
+    if (metaId !== undefined) {
+      const tags = skill.tags.length > 0 ? `\nTags: ${skill.tags.join(', ')}` : '';
+      docs.push({ id: metaId, breadcrumb: skill.name, text: `${skill.description}${tags}` });
+    }
+    sections.forEach((section, i) => {
+      const id = sectionIds[i];
+      if (id !== undefined) {
+        const trail = [skill.name, section.path || 'SKILL.md', section.heading].filter(Boolean).join(' › ');
+        docs.push({ id, breadcrumb: trail, text: section.text || section.heading });
+      }
+    });
+    try {
+      await vectors.add(docs);
+    } catch (error) {
+      // BM25 still answers; the passages of this skill are only missing from the vector side.
+      console.error(`Embedding the skill "${skill.name}" failed:`, error);
+    }
   }
 
   /**
@@ -466,6 +704,7 @@ export class SkillSearchIndex {
       this.mini.discard(id);
       this.docs.delete(id);
     }
+    this.deps.vectors?.remove(entry.ids);
     this.indexed.delete(name);
   }
 
@@ -485,7 +724,7 @@ export class SkillSearchIndex {
    * @param result - A result for a section document.
    * @returns The passage, its snippet cut around the first matched term.
    */
-  private passageOf(result: SearchResult): Passage {
+  private passageOf(result: RankedDoc): Passage {
     const chunk = this.docs.get(result.id)?.chunk;
     return {
       path: chunk?.path ?? BODY_PATH,
