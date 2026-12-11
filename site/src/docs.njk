@@ -438,8 +438,12 @@ mcp-skills import --zip backup.zip                  <span class="cmt"># restore;
           <li><strong><code>per-skill</code></strong> (default) — one no-arg tool per skill; calling it returns that
             skill's body.</li>
           <li><strong><code>loader</code></strong> — a single <code>load_skill(name)</code> tool, so the advertised
-            tool count stays fixed no matter how many skills the endpoint serves.</li>
+            tool count stays fixed no matter how many skills the endpoint serves. Since no skill is named in its tool
+            list, a loader endpoint also sends MCP <code>instructions</code> telling the agent to search it at the start
+            of every task.</li>
         </ul>
+        <p>How the two modes compare with skills on disk, in time and context: <a href="{{ '/benchmark/' | url }}">the
+          benchmark</a>.</p>
 
         <h3 id="resources">Resources</h3>
         <p>Every skill is also an MCP resource at <code>skill://&lt;name&gt;</code>, and each bundled supporting file at

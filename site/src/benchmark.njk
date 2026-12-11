@@ -1,0 +1,132 @@
+---
+layout: base.njk
+title: Benchmark
+description: Skills from MCP Skills Manager vs skills on disk in Claude Code — whether sessions find and follow them, and what it costs in time and context.
+permalink: /benchmark/
+---
+
+<section class="section docs">
+  <div class="wrap wrap-docs">
+    <div class="docs-layout">
+      <aside class="toc">
+        <p class="toc-title">On this page</p>
+        <nav>
+          <a href="#summary">In short</a>
+          <a href="#setup">What was run</a>
+          <a href="#results">Results</a>
+          <div class="toc-sub">
+            <a href="#found">Finding the skill</a>
+            <a href="#time">Time</a>
+            <a href="#context">Context</a>
+            <a href="#instructions">Loader instructions</a>
+          </div>
+          <a href="#caveats">Caveats</a>
+          <a href="#rerun">Run it yourself</a>
+        </nav>
+      </aside>
+
+      <article class="docs-body">
+        <h1>Skills from MCP vs skills on disk</h1>
+        <p>Claude Code reads skills from <code>.claude/skills</code>. MCP Skills Manager serves the same skills over
+          MCP, so they can be shared between machines, agents and people. Does getting them over MCP cost anything?
+          We ran the same tasks both ways to find out.</p>
+
+        <h2 id="summary">In short</h2>
+        <ul class="notes">
+          <li><strong>Sessions found and followed their skill either way.</strong> Skills on disk passed 98% of runs;
+            both MCP modes passed 100%. No session picked a near-miss skill.</li>
+          <li><strong>MCP adds a second or two.</strong> A session has to call the server before the skill is in its
+            context: the skill was loaded after 1.5 s on disk, 2.7 s with one tool per skill, and 4.0 s with the
+            loader. A whole run took 8.1 s, 9.6 s and 10.9 s on average.</li>
+          <li><strong>On disk, every skill costs context in every session.</strong> The first request grew from 16.5k
+            tokens with 20 skills to 22.9k with 200. In loader mode it stayed at 15.5k, however many skills the
+            endpoint serves.</li>
+          <li><strong>Loader mode tells the session to look.</strong> Its endpoint sends MCP instructions to search it at the
+            start of every task. Before it did, 1 in 8 loader sessions with no instruction of their own never looked,
+            and answered without the skill.</li>
+        </ul>
+        <p>It is not a speed win: a skill already in context is the quickest to reach. It is close enough that
+          where the skills live can be decided by everything else — sharing, versions, search, workspaces.</p>
+
+        <h2 id="setup">What was run</h2>
+        <p>Eight tasks need the house rules of a made-up company, Acme: release notes, commit messages, API errors,
+          feature flags, incident reports, structured logging, a compose service and a SQL migration. No model knows
+          those rules, so a task passes only when the session found its skill and followed it. Each is asked the way
+          a person would ("write the commit message for this acme change …"), without naming a skill, and graded by
+          regular expressions on the answer — the commit's <code>Ticket:</code> and <code>Risk:</code> trailers, a 422
+          and not a 400, no <code>RENAME COLUMN</code> in the migration. No model judges.</p>
+        <div class="table-scroll">
+          <table>
+            <thead><tr><th>Arm</th><th>How the session gets the skills</th></tr></thead>
+            <tbody>
+              <tr><td>On disk</td><td>Folders in the project's <code>.claude/skills</code>, loaded natively by Claude Code</td></tr>
+              <tr><td>MCP per-skill</td><td>A workspace in <a href="{{ '/docs/#tool-modes' | url }}"><code>per-skill</code> mode</a>: each skill is its own tool</td></tr>
+              <tr><td>MCP loader</td><td>The same workspace in <code>loader</code> mode: <code>list_skills</code>, <code>search_skills</code> and <code>load_skill</code> only</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <p>Each arm ran with a 20-skill and a 200-skill catalogue. Both hold a near-miss skill for each subject (the
+          open-source SDK's changelog, GraphQL errors, …); the rest is filler. Each also ran with and without a line in
+          the project's <code>CLAUDE.md</code> saying to look for a skill first. That is twelve conditions, each task
+          twice: 192 runs of <code>claude -p</code> on Claude Opus 5.5, with only the project's settings, read-only
+          tools, and the server on another machine on the same LAN.</p>
+
+        <h2 id="results">Results</h2>
+        <div class="table-scroll">
+          <table>
+            <thead><tr><th></th><th>On disk</th><th>MCP per-skill</th><th>MCP loader</th></tr></thead>
+            <tbody>
+              <tr><td>Tasks passed</td><td>98%</td><td>100%</td><td>100%</td></tr>
+              <tr><td>Passed with no instruction in <code>CLAUDE.md</code></td><td>100%</td><td>100%</td><td>100%</td></tr>
+              <tr><td>Skill loaded after</td><td>1.5 s</td><td>2.7 s</td><td>4.0 s</td></tr>
+              <tr><td>Whole run (mean / median)</td><td>8.1 s / 6.7 s</td><td>9.6 s / 8.2 s</td><td>10.9 s / 9.6 s</td></tr>
+              <tr><td>Tool calls per run</td><td>1.2</td><td>2.4</td><td>3.4</td></tr>
+              <tr><td>First request, 20 skills</td><td>16.5k tokens</td><td>15.6k tokens</td><td>15.5k tokens</td></tr>
+              <tr><td>First request, 200 skills</td><td>22.9k tokens</td><td>18.2k tokens</td><td>15.5k tokens</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <p>64 runs per arm. Times are wall-clock, from launching the session to its exit, MCP connection included.</p>
+
+        <h3 id="found">Finding the skill</h3>
+        <p>Every session in every arm loaded the right skill, and none loaded its near miss. The one failed run on disk
+          loaded the skill and left out a single field of the answer, which is ordinary model noise.</p>
+
+        <h3 id="time">Time</h3>
+        <p>On disk, Claude Code already has the list of skills in its context and loads one in a single call. Over MCP
+          it takes one more step in per-skill mode (finding the skill's tool among the deferred tools) and two in loader
+          mode (<code>search_skills</code>, then <code>load_skill</code>). Each step is a model turn, which is where
+          the extra one to three seconds go; the server's own answers take milliseconds.</p>
+
+        <h3 id="context">Context</h3>
+        <p>Claude Code puts every skill on disk in its context in every session, so each skill you add costs tokens
+          before any work starts. Per-skill mode costs less, as Claude Code defers MCP tools behind a search. Loader
+          mode costs nothing per skill: its three tools are the same for 20 skills or 2,000.</p>
+
+        <h3 id="instructions">Loader instructions</h3>
+        <p>In loader mode no skill is named anywhere in the session's context, so a session nobody told to look might
+          not. In the first run, before the endpoint sent instructions, that happened in 4 of 32 loader runs without a
+          <code>CLAUDE.md</code> line: the session answered from general knowledge and missed the house rules. A
+          loader endpoint now answers with MCP <code>instructions</code> telling the session to search it at the
+          start of every task, which Claude Code puts in its system prompt. With them, all 32 found their skill, for
+          about 150 more tokens of context.</p>
+
+        <h2 id="caveats">Caveats</h2>
+        <ul class="notes">
+          <li>One model, short single-answer tasks, 16 runs per condition. Read gaps of a few points as noise.</li>
+          <li>Cost is left out on purpose. It depends mostly on what is already in the prompt cache, which differed
+            between arms from run to run; with a cold cache, 200 skills on disk wrote about 10k more tokens to it per
+            session than the other conditions, a cost a long session pays once.</li>
+          <li>Over a slower network, each MCP call adds its round trip to the times above.</li>
+          <li>What this does not measure: sharing skills between machines and people, version history, search over
+            skill bodies, or workspaces — the reasons to run the server in the first place.</li>
+        </ul>
+
+        <h2 id="rerun">Run it yourself</h2>
+        <p>The catalogue, the tasks with their checks, and the scripts that set up a server, run every condition and
+          report are in <a href="{{ site.repo }}/tree/main/bench/disk-vs-mcp"><code>bench/disk-vs-mcp</code></a>. It
+          needs Claude Code signed in, Python 3 and a server you can sign in to; its README has the four commands.</p>
+      </article>
+    </div>
+  </div>
+</section>
