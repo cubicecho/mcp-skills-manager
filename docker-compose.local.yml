@@ -1,0 +1,38 @@
+# The local-network stack: one container, one volume, nothing to configure.
+#
+#   docker compose -f docker-compose.local.yml up -d
+#
+# The server runs on an embedded PGlite database in /data (the volume — the only disk it
+# uses), and its network is trusted: whoever opens the web UI is signed in, and /mcp is
+# open. Private networks only. One server process holds the database at a time.
+#
+# Set APP_URL to the address people open it at when that is not http://localhost:3000 —
+# the server refuses pages whose Host it does not know.
+services:
+  mcp-skills-manager:
+    image: vantreeseba/mcp-skills-manager:latest
+    ports:
+      - '3000:3000'
+    volumes:
+      - mcp_skills_local:/data
+    environment:
+      # The embedded database under /data, instead of a Postgres URL.
+      DATABASE_URL: local
+      # Anyone who reaches the server is signed in; /mcp is open.
+      SECURE_LOCAL_NET: 'true'
+      APP_URL: ${APP_URL:-http://localhost:3000}
+    restart: unless-stopped
+    healthcheck:
+      test:
+        [
+          'CMD',
+          'node',
+          '-e',
+          'fetch("http://localhost:" + (process.env.PORT || 3000) + "/healthz").then((r) => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))',
+        ]
+      interval: 30s
+      timeout: 5s
+      start_period: 15s
+      retries: 3
+volumes:
+  mcp_skills_local:

@@ -1,6 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { chmod, readFile, rename, rm, writeFile } from 'node:fs/promises';
-import { errorMessage } from '../core/errors.ts';
+import { chmod, rename, rm, writeFile } from 'node:fs/promises';
 
 /** File mode for skill content: world-readable. */
 const DEFAULT_FILE_MODE = 0o644;
@@ -37,41 +36,4 @@ export async function writeBufferAtomic(file: string, content: Buffer, mode = DE
  */
 export async function writeTextAtomic(file: string, content: string, mode = DEFAULT_FILE_MODE): Promise<void> {
   await writeBufferAtomic(file, Buffer.from(content, 'utf8'), mode);
-}
-
-/**
- * Reads a file as JSON.
- *
- * @param file - Absolute path of the file to read.
- * @returns The parsed value, unvalidated.
- * @throws When the file cannot be read or is not JSON.
- */
-export async function readJsonFile(file: string): Promise<unknown> {
-  return JSON.parse(await readFile(file, 'utf8'));
-}
-
-/**
- * Reads a JSON config file and validates it, naming the file when it is not JSON or fails validation.
- *
- * @typeParam T - The validated shape.
- * @param file - Absolute path of the file to read.
- * @param parse - Validates the parsed value, throwing when it is not the expected shape.
- * @returns The validated value.
- * @throws Error when the file is not JSON, or fails validation.
- */
-export async function parseJsonFile<T>(file: string, parse: (value: unknown) => T): Promise<T> {
-  const raw = await readFile(file, 'utf8');
-  let json: unknown;
-  try {
-    json = JSON.parse(raw);
-  } catch (error) {
-    // Only the place: the parser quotes what is there, and an older version's settings hold its token.
-    const [place = ''] = errorMessage(error).match(/at position \d+.*/) ?? [];
-    throw new Error(`${file} is not valid JSON${place === '' ? '' : `, ${place}`}`);
-  }
-  try {
-    return parse(json);
-  } catch (cause) {
-    throw new Error(`${file} failed validation: ${errorMessage(cause)}`, { cause });
-  }
 }

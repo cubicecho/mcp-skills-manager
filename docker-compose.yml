@@ -13,16 +13,17 @@ services:
     # (and reach Postgres on a published port, since host networking leaves the
     # compose network).
     volumes:
-      # Everything is in Postgres. What an older version kept here, skills included, is
-      # imported on the first start and kept as *.imported. A folder the export and
-      # import commands can use: docker compose exec mcp-skills-manager node
-      # server/dist/skills.js export /data/export
+      # The server itself uses no disk: everything is in Postgres. The folder is where
+      # exports and imports land: docker compose exec mcp-skills-manager node
+      # server/dist/skills.js export /data/export. A run that needs no Postgres at all:
+      # docker-compose.local.yml, one container on an embedded database.
       - ./data:/data
     environment:
       # Required: the server refuses to start without it.
       DATABASE_URL: postgres://mcp_skills:${POSTGRES_PASSWORD:-mcp_skills}@postgres:5432/mcp_skills
-      # Required: signs sessions. Put it in .env once, and keep it.
-      BETTER_AUTH_SECRET: ${BETTER_AUTH_SECRET:?BETTER_AUTH_SECRET is required. Generate one with `openssl rand -hex 32`}
+      # Signs sessions. Required unless SECURE_LOCAL_NET is on, which makes one per run.
+      # Put it in .env once, and keep it: `openssl rand -hex 32`.
+      BETTER_AUTH_SECRET: ${BETTER_AUTH_SECRET:-}
       # Where people open the server.
       APP_URL: ${APP_URL:-http://localhost:3000}
       # The provider people sign in with. Left out, paste a setup URL on the sign-in page.
@@ -32,6 +33,7 @@ services:
       OIDC_CLIENT_AUTH: ${OIDC_CLIENT_AUTH:-}
       OIDC_NAME: ${OIDC_NAME:-}
       # true signs in whoever opens the web UI, and opens /mcp. Trusted networks only.
+      # With it, BETTER_AUTH_SECRET may be left out: the server makes one per run.
       SECURE_LOCAL_NET: ${SECURE_LOCAL_NET:-}
       TRUST_PROXY: ${TRUST_PROXY:-}
       # Ignored since sign-in. Passed on so the server can say so.

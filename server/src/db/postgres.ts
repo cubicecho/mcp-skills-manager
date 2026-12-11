@@ -29,7 +29,7 @@ export function poolConfig(connectionString: string, options: OpenOptions): pg.P
 /**
  * Opens the server's Postgres. Nothing connects until the first query, so boot waits for it with `waitForDatabase`.
  *
- * @param connectionString - A postgres:// URL, already checked by `databaseUrl`.
+ * @param connectionString - A postgres:// URL, already checked by `databaseTarget`.
  * @param options - How to open it.
  * @returns The database, not yet migrated.
  */

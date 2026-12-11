@@ -10,7 +10,13 @@ import { signInLines, startServer } from './serve.ts';
 /** It starts two servers on a database of their own. */
 const SERVER_TEST_TIMEOUT_MS = 60_000;
 
-const STATE = { access: Access.Guarded, appUrl: 'https://skills.example.com', providers: 1, isClaimed: true };
+const STATE = {
+  access: Access.Guarded,
+  appUrl: 'https://skills.example.com',
+  secretIsEphemeral: false,
+  providers: 1,
+  isClaimed: true,
+};
 
 describe('what the boot log says about signing in', () => {
   it('warns once of a token that is ignored, without saying it', () => {
@@ -31,6 +37,13 @@ describe('what the boot log says about signing in', () => {
     expect(signInLines({ ...STATE, access: Access.TrustedNetwork }, {}).join('\n')).toContain('Private networks only');
     expect(signInLines({ ...STATE, access: Access.Loopback }, {}).join('\n')).toContain('only this computer');
   });
+
+  it('says when the secret was made for this run', () => {
+    const lines = signInLines({ ...STATE, access: Access.TrustedNetwork, secretIsEphemeral: true }, {}).join('\n');
+    expect(lines).toContain('BETTER_AUTH_SECRET is not set');
+    expect(lines).toContain('sign in again after a restart');
+    expect(signInLines({ ...STATE, secretIsEphemeral: true }, {}).join('\n')).not.toContain('made for this run');
+  });
 });
 
 describe('a server whose network is no longer trusted', { timeout: SERVER_TEST_TIMEOUT_MS }, () => {
@@ -39,7 +52,7 @@ describe('a server whose network is no longer trusted', { timeout: SERVER_TEST_T
     const database = await openLocalDatabase(dataDir);
     await database.ensureSchema();
     const signIn = { access, secret: TEST_SECRET, appUrl: () => TEST_APP_URL };
-    const server = await startServer({ database, dataDir, host: '127.0.0.1', port: 0, signIn, log: () => {} });
+    const server = await startServer({ database, host: '127.0.0.1', port: 0, signIn, log: () => {} });
     try {
       const response = await fetch(`http://127.0.0.1:${server.port}/graphql`, {
         method: 'POST',

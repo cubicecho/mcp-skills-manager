@@ -2,27 +2,37 @@ import { EnvVar } from '../core/defaults.ts';
 
 /** The URL schemes Postgres is reached by. */
 const POSTGRES_SCHEME = /^postgres(ql)?:\/\//;
+/** The value that runs the server on an embedded PGlite database under `DATA_DIR`. */
+const LOCAL = 'local';
+
+/** What `DATABASE_URL` names: a Postgres to reach, or an embedded database to open. */
+export type DatabaseTarget =
+  | { kind: 'postgres'; url: string }
+  | {
+      kind: 'pglite';
+    };
 
 /**
  * Reads where the deployed server's database is.
  *
  * @param [env] - The environment.
- * @returns `DATABASE_URL`.
- * @throws Error saying what to set, when it is unset or no Postgres URL. There is no fallback: a server that has lost
+ * @returns The target: a `postgres://` URL, or `local` for the embedded PGlite under `DATA_DIR`.
+ * @throws Error saying what to set, when it is unset or neither. There is no fallback: a server that has lost
  * the variable must stop, not start on an empty database.
  */
-export function databaseUrl(env: NodeJS.ProcessEnv = process.env): string {
+export function databaseTarget(env: NodeJS.ProcessEnv = process.env): DatabaseTarget {
   const url = env[EnvVar.DatabaseUrl]?.trim() ?? '';
-  const isPostgres = POSTGRES_SCHEME.test(url) && URL.canParse(url);
-  if (isPostgres === false) {
-    throw new Error(
-      `[db] ${EnvVar.DatabaseUrl} must be a postgres:// URL, for example ` +
-        'postgres://mcp_skills:password@postgres:5432/mcp_skills. Settings, workspaces and usage now live in Postgres ' +
-        '18 or later; those in DATA_DIR are imported on the first start. ' +
-        'To run without Postgres on your own machine, use the mcp-skills command instead.',
-    );
+  if (url.toLowerCase() === LOCAL) {
+    return { kind: 'pglite' };
   }
-  return url;
+  if (POSTGRES_SCHEME.test(url) && URL.canParse(url)) {
+    return { kind: 'postgres', url };
+  }
+  throw new Error(
+    `[db] ${EnvVar.DatabaseUrl} must be a postgres:// URL, for example ` +
+      'postgres://mcp_skills:password@postgres:5432/mcp_skills, or `local` to run the embedded PGlite database ' +
+      `under ${EnvVar.DataDir}. Settings, workspaces and usage live in the database either way.`,
+  );
 }
 
 /**

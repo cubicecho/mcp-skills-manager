@@ -19,14 +19,14 @@ export interface SignInOptions extends Pick<AuthOptions, 'secret' | 'pinned'> {
   access: Access;
   /** Says where people reach the server, given the port it listens on. */
   appUrl: (port: number) => string;
+  /** Whether `secret` was made for this run because the environment has none worth using. */
+  secretIsEphemeral?: boolean;
 }
 
 /** How the HTTP server is started. */
 export interface StartServerOptions {
   /** The database, migrated; closed with the server. */
   database: Database;
-  /** The data dir, absolute. */
-  dataDir: string;
   /** The address to listen on; every interface when undefined. */
   host?: string;
   /** The port; `PORT` or the settings' when undefined, any free one when 0. */
@@ -61,10 +61,10 @@ export interface StartedServer {
  */
 export async function startServer(options: StartServerOptions): Promise<StartedServer> {
   const startedAt = new Date();
-  const { database, dataDir, log, trustProxy } = options;
+  const { database, log, trustProxy } = options;
   const { access, secret, pinned } = options.signIn;
   const isDaemon = options.isDaemon === true;
-  const store = new ConfigStore({ db: database.db, dataDir });
+  const store = new ConfigStore({ db: database.db });
   await store.init();
 
   const port = options.port ?? resolvePort(store.getSettings().port);
@@ -122,10 +122,11 @@ export async function startServer(options: StartServerOptions): Promise<StartedS
   const address = httpServer.address();
   const boundPort = typeof address === 'object' && address !== null ? address.port : port;
   log(`[db] using ${database.location}`);
-  log(`mcp-skills-manager listening on port ${boundPort} (data dir: ${dataDir})`);
+  log(`mcp-skills-manager listening on port ${boundPort}`);
   for (const line of signInLines({
     access,
     appUrl,
+    secretIsEphemeral: options.signIn.secretIsEphemeral === true,
     providers: providers.length,
     isClaimed: await hasUsers(database.db),
   })) {
@@ -155,6 +156,8 @@ export async function startServer(options: StartServerOptions): Promise<StartedS
 interface SignInState {
   access: Access;
   appUrl: string;
+  /** Whether the signing secret was made for this run. */
+  secretIsEphemeral: boolean;
   /** How many providers there are. */
   providers: number;
   /** Whether anyone has an account. */
@@ -169,7 +172,7 @@ interface SignInState {
  * @returns The lines to log.
  */
 export function signInLines(
-  { access, appUrl, providers, isClaimed }: SignInState,
+  { access, appUrl, secretIsEphemeral, providers, isClaimed }: SignInState,
   env: NodeJS.ProcessEnv = process.env,
 ): string[] {
   const lines: string[] = [];
@@ -186,6 +189,12 @@ export function signInLines(
       `[auth] ${EnvVar.SecureLocalNet} is on: anyone who reaches this server is signed in as the local admin, and /mcp ` +
         'is open. Private networks only.',
     );
+    if (secretIsEphemeral) {
+      lines.push(
+        `[auth] ${EnvVar.AuthSecret} is not set: sessions are signed with a secret made for this run, so browsers ` +
+          'sign in again after a restart. Set it to keep them.',
+      );
+    }
   } else {
     lines.push(`[auth] people sign in at ${appUrl}; agents send an API key made there`);
   }

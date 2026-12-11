@@ -9,7 +9,8 @@ large. ⭐ marks the highest-leverage picks.
 - [x] **E1 · The standard backend** (#36) — skills, their files and versions,
       workspaces, settings and usage in a database: Postgres 18 for the server,
       PGlite for the `mcp-skills` command. The first start imports what an older
-      version kept as files. GraphQL in place of the REST API, with plain HTTP
+      version kept as files — since removed; the deployed server keeps nothing on
+      disk, and `DATABASE_URL=local` runs the embedded PGlite in one container. GraphQL in place of the REST API, with plain HTTP
       left for files. People sign in through OpenID Connect and agents send API
       keys, in place of one bearer token. `export` and `import` move skills to
       and from ordinary `SKILL.md` folders. Not done: an automatic one-way export

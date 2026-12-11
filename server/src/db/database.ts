@@ -7,7 +7,7 @@ import type { relations } from './relations.ts';
 /** The committed migrations, in the server package's `drizzle/` folder, two levels up from `src/db/` or `dist/db/`. */
 export const MIGRATIONS_FOLDER = fileURLToPath(new URL('../../drizzle', import.meta.url));
 
-/** The Drizzle client: node-postgres in the server, PGlite in the bin and the tests, which run the same SQL. */
+/** The Drizzle client: node-postgres in the server, PGlite in the bin, a `local` deployment and the tests, which run the same SQL. */
 export type DB = PgAsyncDatabase<PgQueryResultHKT, typeof relations>;
 /** The transaction a multi-row write runs in. */
 export type Transaction = Parameters<Parameters<DB['transaction']>[0]>[0];
