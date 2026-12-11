@@ -45,6 +45,8 @@ export interface VectorDoc {
   /** Put in front of each piece, so a passage is found by the skill and heading it sits under. */
   breadcrumb: string;
   text: string;
+  /** Pieces to embed as they are, each besides `text`'s, when the document is a set of short texts (example requests). */
+  pieces?: string[];
 }
 
 /**
@@ -93,7 +95,7 @@ export class VectorStore {
   async add(docs: VectorDoc[]): Promise<void> {
     const inputs = docs.map((doc) => ({
       id: doc.id,
-      texts: piecesOf(doc.text).map((piece) => `${doc.breadcrumb}\n\n${piece}`),
+      texts: [...piecesOf(doc.text), ...(doc.pieces ?? [])].map((piece) => `${doc.breadcrumb}\n\n${piece}`),
     }));
     const missing = [...new Set(inputs.flatMap((input) => input.texts))].filter(
       (text) => this.cache.has(keyOf(text)) === false,

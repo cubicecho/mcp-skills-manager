@@ -1,7 +1,9 @@
 // Measures skill search: BM25 alone against cosine alone and the two fused, on a folder of exported skills and a file of
 // questions with known answers. Run from the repo root:
 //   node server/src/bench/search-bench.ts --skills <dir> --questions <file.json> [--model granite-small]
-//     [--floors 0.7,0.75,0.8] [--cache <dir>] [--out <report.json>]
+//     [--floors 0.7,0.75,0.8] [--examples <examples.json>] [--cache <dir>] [--out <report.json>]
+// --model is a local ONNX model (granite-small, embeddinggemma) or a Model2Vec static one (potion-base-8M, blink-8M,
+// potion-retrieval-32M). --examples maps skill names to example requests, merged into each skill's frontmatter.
 import { readFile, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import path from 'node:path';
@@ -10,8 +12,8 @@ import type { Skill } from '@mcp-skills/shared';
 import { parseDocument } from '../config/skill-content.ts';
 import { readSkillsFolder } from '../config/skill-dir.ts';
 import { isBinary } from '../config/skill-files.ts';
-import type { LocalModelName } from '../skills/embedder.ts';
-import { LOCAL_MODELS, LocalEmbedder } from '../skills/embedder.ts';
+import type { Embedder, LocalModelName, StaticModelName } from '../skills/embedder.ts';
+import { LOCAL_MODELS, LocalEmbedder, STATIC_MODELS, StaticEmbedder } from '../skills/embedder.ts';
 import type { LexicalOptions, RankOptions, SkillHit } from '../skills/search-index.ts';
 import { BODY_PATH, SkillSearchIndex } from '../skills/search-index.ts';
 import { VectorStore } from '../skills/vector-store.ts';
@@ -59,6 +61,7 @@ function readArgs() {
       questions: { type: 'string' },
       model: { type: 'string', default: 'granite-small' },
       floors: { type: 'string', default: '0.7,0.75,0.8' },
+      examples: { type: 'string' },
       cache: { type: 'string', default: path.join(homedir(), '.cache', 'mcp-skills-bench', 'models') },
       out: { type: 'string' },
     },
@@ -66,10 +69,19 @@ function readArgs() {
   if (values.skills === undefined || values.questions === undefined) {
     throw new Error('Usage: search-bench.ts --skills <dir> --questions <file.json> [--model] [--floors] [--out]');
   }
-  if (values.model in LOCAL_MODELS === false) {
-    throw new Error(`--model must be one of ${Object.keys(LOCAL_MODELS).join(', ')}`);
+  const models = [...Object.keys(LOCAL_MODELS), ...Object.keys(STATIC_MODELS)];
+  if (models.includes(values.model) === false) {
+    throw new Error(`--model must be one of ${models.join(', ')}`);
   }
-  return { ...values, skills: values.skills, questions: values.questions, model: values.model as LocalModelName };
+  return { ...values, skills: values.skills, questions: values.questions, model: values.model };
+}
+
+/** Loads the model the command line names. */
+async function loadEmbedder(model: string, cache: string): Promise<Embedder> {
+  if (model in STATIC_MODELS) {
+    return StaticEmbedder.load(model as StaticModelName, path.join(path.dirname(cache), 'm2v'));
+  }
+  return LocalEmbedder.load(LOCAL_MODELS[model as LocalModelName], cache);
 }
 
 /**
@@ -211,6 +223,17 @@ async function main(): Promise<void> {
   const args = readArgs();
   const { skills, files } = await loadSkills(args.skills);
   const set = JSON.parse(await readFile(args.questions, 'utf8')) as QuestionSet;
+  if (args.examples !== undefined) {
+    const examples = JSON.parse(await readFile(args.examples, 'utf8')) as Record<string, string[]>;
+    for (const skill of skills) {
+      const own = examples[skill.name];
+      if (own === undefined) {
+        console.error(`no examples for ${skill.name}`);
+      } else {
+        skill.frontmatter = { ...skill.frontmatter, examples: own };
+      }
+    }
+  }
   const readFileOf = async (skillName: string, relPath: string) => {
     const content = files.get(skillName)?.get(relPath);
     if (content === undefined) {
@@ -220,7 +243,7 @@ async function main(): Promise<void> {
   };
 
   const loadStarted = performance.now();
-  const embedder = await LocalEmbedder.load(LOCAL_MODELS[args.model], args.cache);
+  const embedder = await loadEmbedder(args.model, args.cache);
   const loadMs = performance.now() - loadStarted;
   // Vectors from an earlier run of the same model, so changing only the questions or the fusion does not embed again.
   const cacheFile = path.join(args.cache, `vectors-${embedder.name}.json`);
@@ -256,55 +279,46 @@ async function main(): Promise<void> {
   }
 
   const floors = args.floors.split(',').map(Number);
-  const all: LexicalOptions = { stem: true, trail: true, wholeIdentifiers: true };
+  // What main ranks with since #67; the baseline every other variant adds to.
+  const main: LexicalOptions = { trail: true, wholeIdentifiers: true };
+  const withExamples = (boost: number): LexicalOptions => ({ ...main, examples: boost });
+  const EXAMPLE_BOOST = 2;
   const variants: Variant[] = [
-    { label: 'lexical (BM25, today)', options: { mode: 'lexical' } },
-    { label: 'lexical + stem', options: { mode: 'lexical' }, lexical: { stem: true } },
-    { label: 'lexical + trail', options: { mode: 'lexical' }, lexical: { trail: true } },
-    { label: 'lexical + whole ids', options: { mode: 'lexical' }, lexical: { wholeIdentifiers: true } },
-    { label: 'lexical + all three', options: { mode: 'lexical' }, lexical: all },
-    {
-      label: 'lexical + all, b 0.4',
-      options: { mode: 'lexical' },
-      lexical: { ...all, bm25: { k: 1.2, b: 0.4, d: 0.5 } },
-    },
-    {
-      label: 'lexical + all, b 0.9',
-      options: { mode: 'lexical' },
-      lexical: { ...all, bm25: { k: 1.2, b: 0.9, d: 0.5 } },
-    },
+    { label: 'lexical, before #67', options: { mode: 'lexical' } },
+    { label: 'lexical (main)', options: { mode: 'lexical' }, lexical: main },
+    ...[1, 2, 3].map((boost) => ({
+      label: `lexical + examples ×${boost}`,
+      options: { mode: 'lexical' } as const,
+      lexical: withExamples(boost),
+    })),
     ...floors.map(
-      (floor) => ({ label: `dense, floor ${floor}`, options: { mode: 'dense', minCosine: floor } }) as const,
+      (floor) =>
+        ({ label: `dense, floor ${floor}`, options: { mode: 'dense', minCosine: floor }, lexical: main }) as const,
     ),
-    ...floors.map(
-      (floor) => ({ label: `hybrid, floor ${floor}`, options: { mode: 'hybrid', minCosine: floor } }) as const,
-    ),
-    { label: 'hybrid, no floor', options: { mode: 'hybrid', minCosine: -1 } },
-    { label: 'hybrid, RRF only (no name routing)', options: { mode: 'hybrid', routeNames: false } },
     ...floors.map(
       (floor) =>
         ({
-          label: `hybrid + all lexical, floor ${floor}`,
-          options: { mode: 'hybrid', minCosine: floor },
-          lexical: all,
+          label: `dense + examples, floor ${floor}`,
+          options: { mode: 'dense', minCosine: floor },
+          lexical: withExamples(EXAMPLE_BOOST),
         }) as const,
     ),
     ...floors.map(
       (floor) =>
         ({
-          label: `skill-fused, floor ${floor}`,
+          label: `fused, floor ${floor}`,
           options: { mode: 'hybrid', minCosine: floor, fuseSkills: true },
+          lexical: main,
         }) as const,
     ),
     ...floors.map(
       (floor) =>
         ({
-          label: `skill-fused + ids + trail, floor ${floor}`,
+          label: `fused + examples, floor ${floor}`,
           options: { mode: 'hybrid', minCosine: floor, fuseSkills: true },
-          lexical: { trail: true, wholeIdentifiers: true },
+          lexical: withExamples(EXAMPLE_BOOST),
         }) as const,
     ),
-    { label: 'lexical + ids + trail', options: { mode: 'lexical' }, lexical: { trail: true, wholeIdentifiers: true } },
   ];
 
   const reports: VariantReport[] = [];

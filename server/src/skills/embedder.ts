@@ -130,6 +130,119 @@ export class LocalEmbedder implements Embedder {
   }
 }
 
+/** The Model2Vec static models: a vector per token, averaged. No network runs, so no ONNX Runtime. */
+export const STATIC_MODELS = {
+  'potion-base-8M': 'minishlab/potion-base-8M',
+  'potion-retrieval-32M': 'minishlab/potion-retrieval-32M',
+  'blink-8M': 'minishlab/blink-8M',
+} as const;
+
+/** The name of a static model. */
+export type StaticModelName = keyof typeof STATIC_MODELS;
+
+/** Tokens a static model averages at most, as Model2Vec's `encode` does by default. */
+const STATIC_MAX_TOKENS = 512;
+
+/** The bytes before a safetensors file's JSON header: its length, as a little-endian u64. */
+const SAFETENSORS_PREFIX = 8;
+
+/**
+ * A Model2Vec static model (`model.safetensors` + `tokenizer.json`), in plain JS: the text's WordPiece tokens, unknown
+ * ones dropped, each looked up in one matrix and averaged, then scaled to unit length, as `StaticModel.encode` does.
+ */
+export class StaticEmbedder implements Embedder {
+  readonly name: string;
+  readonly dim: number;
+  private readonly matrix: Float32Array;
+  private readonly encode: (text: string) => number[];
+
+  private constructor(name: string, matrix: Float32Array, dim: number, encode: (text: string) => number[]) {
+    this.name = name;
+    this.matrix = matrix;
+    this.dim = dim;
+    this.encode = encode;
+  }
+
+  /**
+   * Loads a model, downloading its three files into the cache folder the first time.
+   *
+   * @param name - The model.
+   * @param cacheDir - Where the files are kept, one folder per model.
+   * @returns The embedder.
+   */
+  static async load(name: StaticModelName, cacheDir: string): Promise<StaticEmbedder> {
+    const { mkdir, readFile, writeFile } = await import('node:fs/promises');
+    const path = await import('node:path');
+    const dir = path.join(cacheDir, name);
+    await mkdir(dir, { recursive: true });
+    const fileOf = async (file: string): Promise<Buffer> => {
+      const local = path.join(dir, file);
+      const cached = await readFile(local).catch(() => undefined);
+      if (cached !== undefined) {
+        return cached;
+      }
+      const response = await fetch(`https://huggingface.co/${STATIC_MODELS[name]}/resolve/main/${file}`);
+      if (response.ok === false) {
+        throw new Error(`Downloading ${file} of ${name}: HTTP ${response.status}`);
+      }
+      const bytes = Buffer.from(await response.arrayBuffer());
+      await writeFile(local, bytes);
+      return bytes;
+    };
+    const weights = await fileOf('model.safetensors');
+    const headerLength = Number(weights.readBigUInt64LE(0));
+    const header = JSON.parse(
+      weights.toString('utf8', SAFETENSORS_PREFIX, SAFETENSORS_PREFIX + headerLength),
+    ) as Record<string, { dtype: string; shape: number[]; data_offsets: [number, number] }>;
+    const tensor = header.embeddings;
+    if (tensor === undefined || tensor.dtype !== 'F32' || tensor.shape.length !== 2) {
+      throw new Error(`${name}: expected one F32 matrix named "embeddings"`);
+    }
+    const start = SAFETENSORS_PREFIX + headerLength + tensor.data_offsets[0];
+    // Copied out, so the matrix is aligned whatever the header's length.
+    const matrix = new Float32Array(
+      weights.buffer.slice(
+        weights.byteOffset + start,
+        weights.byteOffset + start + (tensor.data_offsets[1] - tensor.data_offsets[0]),
+      ),
+    );
+    const dim = tensor.shape[1] ?? 0;
+    if (matrix.length !== (tensor.shape[0] ?? 0) * dim) {
+      throw new Error(`${name}: the matrix does not match its shape`);
+    }
+    const { Tokenizer } = await import('@huggingface/tokenizers');
+    const tokenizerJson = JSON.parse((await fileOf('tokenizer.json')).toString('utf8')) as {
+      model: { unk_token?: string; vocab: Record<string, number> };
+    };
+    const tokenizer = new Tokenizer(tokenizerJson, {});
+    const unk =
+      tokenizerJson.model.unk_token === undefined
+        ? undefined
+        : tokenizerJson.model.vocab[tokenizerJson.model.unk_token];
+    const encode = (text: string) =>
+      tokenizer
+        .encode(text, { add_special_tokens: false })
+        .ids.filter((id: number) => id !== unk)
+        .slice(0, STATIC_MAX_TOKENS);
+    return new StaticEmbedder(name, matrix, dim, encode);
+  }
+
+  async embed(texts: string[]): Promise<Float32Array[]> {
+    return texts.map((text) => {
+      const vector = new Float32Array(this.dim);
+      const ids = this.encode(text);
+      for (const id of ids) {
+        const row = id * this.dim;
+        for (let i = 0; i < this.dim; i++) {
+          vector[i] = (vector[i] ?? 0) + (this.matrix[row + i] ?? 0);
+        }
+      }
+      // Averaging before scaling changes nothing once the vector is unit length, so the sum is scaled directly.
+      return normalize(vector);
+    });
+  }
+}
+
 /** The length of a {@link HashEmbedder}'s vectors. */
 const HASH_DIM = 256;
 

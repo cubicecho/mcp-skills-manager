@@ -84,6 +84,11 @@ export interface LexicalOptions {
   wholeIdentifiers?: boolean;
   /** MiniSearch's BM25 parameters; left out, its defaults (k 1.2, b 0.7, d 0.5). */
   bm25?: { k: number; b: number; d: number };
+  /**
+   * Index the skill's example requests (frontmatter `examples`, a list of strings) as their own field at this boost, and
+   * embed each as a piece of the skill's metadata; left out, they are ignored.
+   */
+  examples?: number;
 }
 
 /** One document a search ranked, by BM25, by cosine or by both. */
@@ -102,6 +107,7 @@ interface IndexDoc {
   name?: string;
   description?: string;
   tags?: string;
+  examples?: string;
   path?: string;
   heading?: string;
   text?: string;
@@ -247,6 +253,17 @@ function queryTerms(query: string): string[] {
 }
 
 /**
+ * A skill's example requests: its frontmatter `examples`, when that is a list of strings.
+ *
+ * @param skill - The skill.
+ * @returns The requests; none when the key is missing or not a list.
+ */
+function examplesOf(skill: Skill): string[] {
+  const examples: unknown = skill.frontmatter.examples;
+  return Array.isArray(examples) ? examples.filter((example): example is string => typeof example === 'string') : [];
+}
+
+/**
  * Tells whether a skill carries at least one of the wanted tags.
  *
  * @param skill - The skill to test.
@@ -350,7 +367,7 @@ export class SkillSearchIndex {
     const lexical = deps.lexical ?? {};
     const terms = termProcessing(lexical);
     this.mini = new MiniSearch<IndexDoc>({
-      fields: ['name', 'description', 'tags', 'path', 'heading', 'text'],
+      fields: ['name', 'description', 'tags', 'examples', 'path', 'heading', 'text'],
       storeFields: [],
       tokenize: terms.tokenize,
       processTerm: terms.indexTerms,
@@ -358,7 +375,7 @@ export class SkillSearchIndex {
         ...(lexical.bm25 === undefined ? {} : { bm25: lexical.bm25 }),
         tokenize: terms.tokenize,
         processTerm: terms.queryTerm,
-        boost: FIELD_BOOST,
+        boost: { ...FIELD_BOOST, examples: lexical.examples ?? 0 },
         combineWith: 'OR',
         prefix: (term) => term.length >= MIN_PREFIX_LENGTH,
         fuzzy: (term) => (term.length >= MIN_FUZZY_LENGTH ? FUZZY_DISTANCE : false),
@@ -638,7 +655,13 @@ export class SkillSearchIndex {
     const metaId = this.nextId++;
     ids.push(metaId);
     this.docs.set(metaId, { skill: skill.name });
-    docs.push({ id: metaId, name: skill.name, description: skill.description, tags: skill.tags.join(' ') });
+    docs.push({
+      id: metaId,
+      name: skill.name,
+      description: skill.description,
+      tags: skill.tags.join(' '),
+      ...(this.deps.lexical?.examples === undefined ? {} : { examples: examplesOf(skill).join('\n') }),
+    });
     for (const section of sections) {
       const id = this.nextId++;
       ids.push(id);
@@ -673,7 +696,12 @@ export class SkillSearchIndex {
     const docs: VectorDoc[] = [];
     if (metaId !== undefined) {
       const tags = skill.tags.length > 0 ? `\nTags: ${skill.tags.join(', ')}` : '';
-      docs.push({ id: metaId, breadcrumb: skill.name, text: `${skill.description}${tags}` });
+      docs.push({
+        id: metaId,
+        breadcrumb: skill.name,
+        text: `${skill.description}${tags}`,
+        ...(this.deps.lexical?.examples === undefined ? {} : { pieces: examplesOf(skill) }),
+      });
     }
     sections.forEach((section, i) => {
       const id = sectionIds[i];
