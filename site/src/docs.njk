@@ -32,6 +32,7 @@ permalink: /docs/
           <a href="#workspaces">Workspaces</a>
           <a href="#versions">Version history</a>
           <a href="#transfer">Export and import</a>
+          <a href="#backup">Backup and restore</a>
           <a href="#config">Configuration</a>
           <a href="#sign-in">Signing in</a>
           <a href="#api">API</a>
@@ -331,6 +332,19 @@ mcp-skills import &lt;dir&gt;   <span class="cmt"># load such a folder; --replac
 <span class="cmt"># with Docker, whose server must be running</span>
 docker compose exec mcp-skills-manager node server/dist/skills.js export /data/export</code></pre>
         <p>Neither deletes anything. An export is the way to back up readable skills, or to keep them in git.</p>
+
+        <h2 id="backup">Backup and restore</h2>
+        <pre class="code"><code>mcp-skills export --zip backup.zip                  <span class="cmt"># everything, the default</span>
+mcp-skills export --zip backup.zip --scope skills   <span class="cmt"># skills only: shareable, git-safe</span>
+mcp-skills import --zip backup.zip                  <span class="cmt"># restore; --replace overwrites what differs</span></code></pre>
+        <p>A whole-server backup is one <code>.zip</code> the server validates on both ends: every skill as a folder holding
+          its <code>SKILL.md</code> and supporting files, and — by the scope you choose — the workspaces and the server
+          settings. Accounts, sessions and API keys are never carried. The web UI carries the same thing: export at a
+          scope you pick, or restore an archive you have.</p>
+        <p>An archive always holds a <code>manifest.json</code> naming the format, the scope and the server version, so a
+          restore refuses anything that is not a backup of this format. A skill linked to a git repo carries its link, not
+          its content: restoring it re-establishes the link and syncs from the repo. A restore leaves skills that differ
+          alone unless <code>--replace</code> asks for them to be replaced, and the port stays the target's.</p>
 
         <h2 id="config">Configuration</h2>
         <p>Skills, workspaces, settings and usage are in the database. Nothing reads them from disk.</p>

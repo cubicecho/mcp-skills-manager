@@ -216,18 +216,26 @@ export function installApiMock(routes: ApiRoutes = {}): () => void {
       return realFetch(input, init);
     }
     const text = await request.text();
-    const body = text === '' ? undefined : JSON.parse(text);
+    // The backup routes carry a raw .zip, which no JSON.parse reads; everything else the app posts is JSON.
+    const contentType = request.headers.get('Content-Type') ?? '';
+    const isJson = pathname === GRAPHQL_PATH || contentType.includes('application/json');
+    let body: unknown;
+    if (text !== '') {
+      body = isJson ? JSON.parse(text) : text;
+    }
     const isOperation = pathname === GRAPHQL_PATH;
-    const key = isOperation ? operationName(body.query) : `${request.method} ${pathname}`;
+    // An operation's body is always the GraphQL envelope; a route's may be a raw archive, passed on as it is.
+    const operation = isOperation ? (body as GraphQLRequestBody) : undefined;
+    const key = operation === undefined ? `${request.method} ${pathname}` : operationName(operation.query);
     const isStream = key === SUBSCRIPTION && key in routes === false;
     if (isStream) {
       return openStream(request.signal);
     }
-    const answer = await answerOf(routes, key, isOperation ? body.variables : body);
+    const answer = await answerOf(routes, key, operation === undefined ? body : operation.variables);
     if (answer === PENDING) {
       return new Promise<Response>(() => {});
     }
-    return isOperation ? answerOperation(key, body, answer) : answerRoute(answer);
+    return operation === undefined ? answerRoute(answer) : answerOperation(key, operation, answer);
   };
 
   return () => {

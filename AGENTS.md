@@ -34,6 +34,13 @@ changes too (`workspaces.version`): an edit or delete with a `baseVersion` that 
 transfer routes (`/local/skills` with the bridge token for the bin, `/api/transfer` with a key it makes for itself for
 `skills.js`), which read a skill by id and load one by the name it has in the bundle. `config/skill-dir.ts` reads and writes skills as files for them, for git, and for the first-start import.
 
+**Backup and restore** (`server/src/transfer/backup.ts`, routes in `backup-routes.ts`) is the same folder's whole-server
+shape: one `.zip` — skills as folders the way `skill-dir.ts` lays them out, `git-info.json` for a linked skill instead
+of its content, `workspaces.json` and `settings.json` by scope (`skills`, `with-workspaces`, `all`; the port never
+travels), and a `manifest.json` that makes a restore refuse anything else. Served as `/api/backup` behind `requireCaller`
+and `/local/backup` behind `requireBridge`; the CLI's `--zip` uses them, or opens the database itself. The contract is
+`shared/src/backup.ts`.
+
 A directory skill's **prompts** — each `prompts/<name>.md` — are served as MCP
 prompts (`prompts/list`, `prompts/get`) on every endpoint that serves the skill,
 which clients surface as slash commands. Optional frontmatter declares
@@ -138,7 +145,7 @@ tests beside it:
 | `gateway/` | the MCP endpoints, their sessions, tools, prompts and resources |
 | `skills/` | pure functions on skills: names, Markdown, search, passage edits |
 | `sources/` | skills fetched from git |
-| `transfer/` | the export and import commands |
+| `transfer/` | the export and import commands, and the whole-server backup `.zip` |
 | `discovery/` | the Server Cards and the AI Catalog |
 
 ## Commands

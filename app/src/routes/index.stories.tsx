@@ -36,6 +36,16 @@ export const NothingMatches: Story = {
   },
 };
 
+export const OpensTheBackupDialog: Story = {
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await userEvent.click(await canvas.findByRole('button', { name: 'Backup' }));
+    await expect(
+      await within(canvasElement.ownerDocument.body).findByRole('dialog', { name: 'Server backup' }),
+    ).toBeVisible();
+  },
+};
+
 export const NoSkillsYet: Story = {
   parameters: { api: appRoutes({ Skills: { skills: [] } }) },
   play: async ({ canvasElement }) => {

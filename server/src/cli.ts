@@ -1,6 +1,8 @@
 #!/usr/bin/env node
+import { writeFile } from 'node:fs/promises';
 import type { ParseArgsOptionsConfig } from 'node:util';
 import { defaultStateDir, type McpCliApp, readState, runCli, statePaths } from '@cubicecho/mcp-daemon';
+import type { BackupReport } from '@mcp-skills/shared';
 import { Access, isLoopback } from './auth/access.ts';
 import { localSecret } from './auth/local-secret.ts';
 import { appUrl, isSecureLocalNet, oidcProvider, trustProxy } from './core/config.ts';
@@ -8,7 +10,23 @@ import { resolveDataDir } from './core/data-dir.ts';
 import { errorMessage, loggableError } from './core/errors.ts';
 import { SERVER_VERSION } from './core/version.ts';
 import { type SignInOptions, type StartedServer, type StartServerOptions, startServer } from './http/serve.ts';
-import { isTransferCommand, parseTransfer, runTransfer, type TransferCommand } from './transfer/commands.ts';
+import {
+  backupImportFailed,
+  backupReportLines,
+  buildBackupZip,
+  downloadBackupZip,
+  readBackupZip,
+  restoreBackupZip,
+  uploadBackupZip,
+} from './transfer/backup.ts';
+import { BACKUP_LOCAL_PATH } from './transfer/backup-routes.ts';
+import {
+  isTransferCommand,
+  parseTransfer,
+  runTransfer,
+  TransferCommand,
+  type TransferRequest,
+} from './transfer/commands.ts';
 import { LOCAL_TRANSFER_PATH } from './transfer/router.ts';
 import { httpVault, isReachable, type SkillVault, storeVault } from './transfer/vault.ts';
 
@@ -155,6 +173,74 @@ async function runningVault(dir: string): Promise<SkillVault | null> {
 }
 
 /**
+ * Runs a zip transfer: through the running server, whose backup route has the database open, else on
+ * the database itself. A zip works on the whole server — every skill, and by scope the workspaces
+ * and the settings — where a folder carries skills alone.
+ *
+ * @param request - The request, in zip mode.
+ * @param zipPath - The archive to write or read, absolute.
+ * @param dir - The data dir, to find the daemon.
+ * @param log - Where to report.
+ * @returns The exit code: 1 when an import left something behind.
+ */
+async function transferZip(
+  request: TransferRequest,
+  zipPath: string,
+  dir: string,
+  log: (line: string) => void,
+): Promise<number> {
+  const state = await readState(statePaths(defaultStateDir(STATE_APP_NAME, dir)));
+  if (state !== null && state.version !== SERVER_VERSION) {
+    // The backup routes are new, so an older daemon would not have them.
+    throw new Error(
+      `version ${state.version} (pid ${state.pid}) has ${dir} open, and this is ${SERVER_VERSION}. ` +
+        `Stop it first: mcp-skills daemon stop --data-dir ${dir}`,
+    );
+  }
+  if (state !== null) {
+    const url = `${state.url}${BACKUP_LOCAL_PATH}`;
+    if (request.command === TransferCommand.Export) {
+      const scope = request.scope ?? 'all';
+      await writeFile(zipPath, await downloadBackupZip(url, state.token, scope));
+      log(`wrote ${zipPath} (${scope})`);
+      return 0;
+    }
+    return reportZip(await uploadBackupZip(url, state.token, await readBackupZip(zipPath), request.isReplacing), log);
+  }
+  const { openLocalDatabase } = await import('./db/pglite.ts');
+  const database = await openLocalDatabase(dir);
+  try {
+    await database.ensureSchema();
+    const { ConfigStore } = await import('./config/store.ts');
+    const store = new ConfigStore({ db: database.db });
+    await store.init({ isSeeding: false });
+    if (request.command === TransferCommand.Export) {
+      const scope = request.scope ?? 'all';
+      await writeFile(zipPath, await buildBackupZip(store, scope, SERVER_VERSION));
+      log(`wrote ${zipPath} (${scope})`);
+      return 0;
+    }
+    return reportZip(await restoreBackupZip(store, await readBackupZip(zipPath), request.isReplacing), log);
+  } finally {
+    await database.close();
+  }
+}
+
+/**
+ * Prints a zip restore's report and gives its exit code: 1 when something was left behind.
+ *
+ * @param report - What the restore did.
+ * @param log - Where to report.
+ * @returns The exit code.
+ */
+function reportZip(report: BackupReport, log: (line: string) => void): number {
+  for (const line of backupReportLines(report)) {
+    log(line);
+  }
+  return backupImportFailed(report) ? 1 : 0;
+}
+
+/**
  * Runs the export or import command: through the running server, which has the database open, else on the database.
  *
  * @param command - The command.
@@ -165,6 +251,9 @@ async function transferSkills(command: TransferCommand, args: string[]): Promise
   const request = parseTransfer(command, args);
   const dir = dataDirOf({ 'data-dir': request.dataDir });
   const log = (line: string) => console.error(line);
+  if (request.zip !== undefined) {
+    return transferZip(request, request.zip, dir, log);
+  }
   const running = await runningVault(dir);
   if (running !== null) {
     return runTransfer(running, request, log);

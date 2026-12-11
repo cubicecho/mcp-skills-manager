@@ -68,6 +68,8 @@ clients.
 - 🕓 **Version history** — every save keeps the version before it, and a stale
   edit is refused rather than undoing someone else's
 - 📦 **Export and import** — skills as ordinary `SKILL.md` folders, in both directions
+- 💾 **Backup and restore** — the whole server as one `.zip` (skills, and by scope the
+  workspaces and the settings), from the web UI or the CLI
 - 📁 **Two skill formats** — a flat `<name>.md` file, or a
   `<name>/SKILL.md` directory (Claude Code convention) with supporting files
 - 🔌 **HTTP and stdio** transports
@@ -178,6 +180,7 @@ The same bin runs the other modes:
 | `mcp-skills daemon status` | whether it runs, its version, pid and address |
 | `mcp-skills daemon stop` | stops it |
 | `mcp-skills export <dir>`, `mcp-skills import <dir>` | [skills to and from files](#export-and-import) |
+| `mcp-skills export --zip <file>`, `mcp-skills import --zip <file>` | [the whole server as one .zip](#backup-and-restore) |
 | `mcp-skills --help` | all of this |
 
 It is not published to npm. Install it from a checkout: `npm install && npm run build && npm install -g .`
@@ -265,6 +268,33 @@ A file or skill that differs is left alone and named, and the command exits 1;
 `--replace` overwrites it (a replaced skill keeps its history). Neither command
 deletes anything. The `mcp-skills` command's database is one opaque folder, so
 an export is the way to back up readable skills.
+
+### Backup and restore
+
+A whole-server backup is one `.zip` the server validates on both ends: every
+skill as a folder holding its `SKILL.md` and supporting files (a file-format
+skill as a lone `<name>.md`), and — by the scope you choose — the workspaces
+and the server settings. Accounts, sessions and API keys are never carried.
+
+```bash
+mcp-skills export --zip backup.zip                  # everything, the default
+mcp-skills export --zip backup.zip --scope skills   # skills only: shareable, git-safe
+mcp-skills export --zip backup.zip --scope with-workspaces
+mcp-skills import --zip backup.zip                  # restore; --replace overwrites what differs
+```
+
+The web UI carries the same thing (the backup button beside the skills' header):
+export at a scope you pick, or restore an archive you have. The deployed server
+serves it as `GET`/`POST /api/backup` too, and the daemon as `/local/backup`.
+
+An archive always holds a `manifest.json` naming the format, the scope and the
+server version, so a restore refuses anything that is not a backup of this
+format. A skill linked to a git repo carries its link (`git-info.json`), not
+its content: restoring it re-establishes the link and syncs from the repo. One
+whose repo cannot be reached fails that skill, and the rest go on. A restore
+leaves skills that differ alone unless `--replace` (or the dialog's toggle)
+asks for them to be replaced, and a replaced skill keeps its version history.
+The port stays the target's: a backup never carries it over.
 
 ### Skill prompts
 

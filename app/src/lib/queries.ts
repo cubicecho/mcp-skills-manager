@@ -330,6 +330,24 @@ export function useImportSkill() {
 }
 
 /**
+ * Restores a whole-server backup, which can change anything it carries.
+ *
+ * @returns The mutation.
+ */
+export function useImportBackup() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ zip, replace }: { zip: Blob; replace: boolean }) => api.importBackup(zip, replace),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: queryKeys.skills });
+      queryClient.invalidateQueries({ queryKey: queryKeys.workspaces });
+      queryClient.invalidateQueries({ queryKey: queryKeys.settings });
+      queryClient.invalidateQueries({ queryKey: queryKeys.status });
+    },
+  });
+}
+
+/**
  * Imports a skill from a folder in a git repo and caches its detail.
  *
  * @returns The mutation.

@@ -49,13 +49,13 @@ import { UsageTracker } from './usage-tracker.ts';
 const DOCUMENT_FIELDS = ['description', 'body', 'tags'] as const;
 
 /** The zip format's number for Unix, whose entries carry a mode. */
-const ZIP_OS_UNIX = 3;
+export const ZIP_OS_UNIX = 3;
 /** The mode of a regular file. */
-const ZIP_FILE_MODE = 0o100644;
+export const ZIP_FILE_MODE = 0o100644;
 /** The mode of an executable file. */
-const ZIP_EXECUTABLE_MODE = 0o100755;
+export const ZIP_EXECUTABLE_MODE = 0o100755;
 /** A zip entry's mode is in the upper 16 bits of its attributes. */
-const ZIP_MODE_SHIFT = 65_536;
+export const ZIP_MODE_SHIFT = 65_536;
 
 /** What loading a bundle came to. */
 export type LoadResult = 'added' | 'replaced' | 'unchanged' | 'differs';

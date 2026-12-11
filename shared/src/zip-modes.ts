@@ -1,6 +1,7 @@
 import { strFromU8 } from 'fflate';
 
-// Reads which files of a .zip are executable, which fflate's unzip does not tell. The offsets are the zip format's.
+// Which files of a .zip are executable, which fflate's unzip does not tell: the browser reads it of an
+// upload before it sends the files, and the server of a backup on restore. The offsets are the zip format's.
 
 /** Starts the record that ends an archive. */
 const END_SIGNATURE = 0x06054b50;

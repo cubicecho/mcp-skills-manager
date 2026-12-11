@@ -1,8 +1,7 @@
 import type { SkillFileContent, SkillFormat } from '@mcp-skills/shared';
-import { slugify } from '@mcp-skills/shared';
+import { readZipModes, slugify } from '@mcp-skills/shared';
 import { unzipSync } from 'fflate';
 import type { PickedFile } from '@/components/ui/file-picker-base';
-import { readZipModes } from './zip-modes';
 
 /**
  * A skill upload as normalized on the client. An `.md` file, a picked folder,

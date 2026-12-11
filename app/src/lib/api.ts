@@ -2,6 +2,9 @@
 // .zip export, which have none, use their HTTP routes.
 import {
   type ApiErrorCode,
+  type BackupReport,
+  type BackupScope,
+  backupReportSchema,
   fileEncodingSchema,
   type GitSource,
   HttpStatus,
@@ -728,6 +731,44 @@ export async function exportSkill(id: string): Promise<Blob> {
     throw await toRequestError(response);
   }
   return response.blob();
+}
+
+/** Where the whole-server backup routes are. */
+const BACKUP_ROUTE = '/api/backup';
+
+/**
+ * Fetches a whole-server backup: every skill, and by scope the workspaces and the settings.
+ *
+ * @param scope - What the archive carries.
+ * @returns The archive, for the caller to offer as a download.
+ */
+export async function exportBackup(scope: BackupScope): Promise<Blob> {
+  const response = await authorizedFetch(`${BACKUP_ROUTE}?scope=${scope}`);
+  const isRefused = response.ok === false;
+  if (isRefused) {
+    throw await toRequestError(response);
+  }
+  return response.blob();
+}
+
+/**
+ * Restores a whole-server backup.
+ *
+ * @param zip - The archive, as the file picker handed it over.
+ * @param isReplacing - Whether skills that differ are replaced, keeping their history.
+ * @returns What the server did with it, per skill and — when the zip carried them — per workspace and the settings.
+ */
+export async function importBackup(zip: Blob, isReplacing: boolean): Promise<BackupReport> {
+  const response = await authorizedFetch(`${BACKUP_ROUTE}?replace=${isReplacing}`, {
+    method: 'POST',
+    rawBody: zip,
+    contentType: 'application/zip',
+  });
+  const isRefused = response.ok === false;
+  if (isRefused) {
+    throw await toRequestError(response);
+  }
+  return backupReportSchema.parse(await response.json());
 }
 
 /**

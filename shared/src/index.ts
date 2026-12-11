@@ -1,4 +1,5 @@
 export * from './api.ts';
+export * from './backup.ts';
 export * from './defaults.ts';
 export * from './settings.ts';
 export * from './skill.ts';
@@ -7,3 +8,4 @@ export * from './skill-source.ts';
 export * from './slug.ts';
 export * from './wire.ts';
 export * from './workspace.ts';
+export * from './zip-modes.ts';

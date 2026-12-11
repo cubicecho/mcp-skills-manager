@@ -24,6 +24,7 @@ import { discoveryEndpoints } from '../discovery/endpoints.ts';
 import { createMcpRouter } from '../gateway/routes.ts';
 import type { McpSessionManager } from '../gateway/session-manager.ts';
 import { createGraphQLRouter, GRAPHQL_PATH } from '../graphql/handler.ts';
+import { BACKUP_API_PATH, BACKUP_LOCAL_PATH, createBackupRouter } from '../transfer/backup-routes.ts';
 import { API_TRANSFER_PATH, createTransferRouter, LOCAL_TRANSFER_PATH } from '../transfer/router.ts';
 import { checkHealth } from './health.ts';
 
@@ -191,6 +192,11 @@ export function createApp(deps: AppDeps): express.Express {
   if (deps.bridgeToken !== undefined) {
     // For the bin, which reads the bridge token from the owner-only state file: the database is open here, not there.
     app.use(LOCAL_TRANSFER_PATH, requireBridge(deps.bridgeToken), createTransferRouter(store));
+  }
+  // The whole-server backup: one route to download the archive, one to upload it.
+  app.use(BACKUP_API_PATH, requireCaller, createBackupRouter(store));
+  if (deps.bridgeToken !== undefined) {
+    app.use(BACKUP_LOCAL_PATH, requireBridge(deps.bridgeToken), createBackupRouter(store));
   }
   const actions = createActions(store);
   app.use(FILE_ROUTES_PATH, requireCaller, createFileRoutes(store, actions));

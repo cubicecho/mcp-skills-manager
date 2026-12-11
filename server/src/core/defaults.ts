@@ -15,6 +15,9 @@ export const USAGE_FLUSH_MS = 500;
 /** Largest JSON body the bin's own routes accept, as `express.json` reads it: one skill, its files base64. */
 export const LOCAL_BODY_LIMIT = '512mb';
 
+/** Largest body the backup routes accept: a whole server's skills, workspaces and settings as one .zip. */
+export const BACKUP_BODY_LIMIT = '512mb';
+
 /** How long the database may take to answer before /healthz says it does not, in ms. Docker gives up after 5 s. */
 export const HEALTH_TIMEOUT_MS = 3000;
 

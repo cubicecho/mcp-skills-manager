@@ -1,6 +1,7 @@
 import { createFileRoute } from '@tanstack/react-router';
 import { useMemo, useState } from 'react';
-import { BookMarked } from '@/components/app-icons';
+import { BookMarked, FileArchive } from '@/components/app-icons';
+import { BackupDialog } from '@/components/domain/backup/backup-dialog';
 import { ConnectCard } from '@/components/domain/connect-card';
 import { NewSkillDialog } from '@/components/domain/skill/new-skill-dialog';
 import { SkillFilters } from '@/components/domain/skill/skill-filters';
@@ -26,6 +27,7 @@ function SkillsPage() {
   const { data } = skills;
   const { data: status } = useServerStatus();
   const [newOpen, setNewOpen] = useState(false);
+  const [backupOpen, setBackupOpen] = useState(false);
   const [chosen, setChosen] = useState(NO_FILTERS);
 
   const allTags = useMemo(() => (data ? collectTags(data) : []), [data]);
@@ -40,13 +42,21 @@ function SkillsPage() {
   const filterStatus = isFiltered && data ? `${visible.length} of ${formatCount(data.length, 'skill')}` : undefined;
 
   const newSkillButton = <Button onClick={() => setNewOpen(true)} content="New skill" iconSlot={<Plus />} />;
+  const backupButton = (
+    <Button variant="outline" onClick={() => setBackupOpen(true)} content="Backup" iconSlot={<FileArchive />} />
+  );
 
   return (
     <>
       <PageLayout
         title="Skills"
         description="Markdown documents served to agents over MCP. Each is exposed as both a tool and a resource."
-        actionSlot={newSkillButton}
+        actionSlot={
+          <>
+            {backupButton}
+            {newSkillButton}
+          </>
+        }
         headerContentSlot={
           hasSkills ? (
             <SkillFilters
@@ -96,6 +106,7 @@ function SkillsPage() {
         }
       />
       {newOpen && <NewSkillDialog open onOpenChange={setNewOpen} />}
+      {backupOpen && <BackupDialog open onOpenChange={setBackupOpen} />}
     </>
   );
 }

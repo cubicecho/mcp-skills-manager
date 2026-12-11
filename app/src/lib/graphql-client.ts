@@ -48,6 +48,10 @@ interface RequestOptions {
   method?: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
   /** Sent as JSON. */
   body?: unknown;
+  /** Sent as it is, with `contentType`: a body that is no JSON, like a backup's .zip. */
+  rawBody?: BodyInit;
+  /** The media type of `rawBody`; `application/json` when it is left out. */
+  contentType?: string;
   /** The media type asked for. */
   accept?: string;
   /** Ends the request, and a stream it answered with. */
@@ -58,22 +62,23 @@ interface RequestOptions {
  * Sends a request with the session's token in its header, asking to sign in on a 401.
  *
  * @param path - Request path.
- * @param [options] - The method, the JSON body, the media type asked for, and what ends it.
+ * @param [options] - The method, the body (JSON, or raw with its media type), the media type asked for, and what ends it.
  * @returns The response, whatever its status.
  */
 export async function authorizedFetch(
   path: string,
-  { method = 'GET', body, accept, signal }: RequestOptions = {},
+  { method = 'GET', body, rawBody, contentType, accept, signal }: RequestOptions = {},
 ): Promise<Response> {
   const token = getToken();
+  const payload = rawBody ?? (body === undefined ? undefined : JSON.stringify(body));
   const response = await fetch(path, {
     method,
     headers: {
       ...(token ? { Authorization: `Bearer ${token}` } : {}),
       ...(accept === undefined ? {} : { Accept: accept }),
-      ...(body === undefined ? {} : { 'Content-Type': 'application/json' }),
+      ...(payload === undefined ? {} : { 'Content-Type': contentType ?? 'application/json' }),
     },
-    body: body === undefined ? undefined : JSON.stringify(body),
+    body: payload,
     signal,
   });
   if (response.status === HttpStatus.Unauthorized) {
