@@ -72,7 +72,8 @@ hint must say what the handler does — anything that overwrites is destructive,
 one line per skill (`renderIndex` / `renderSearchHits` in `skill-render.ts`), not JSON.
 `search_skills` ranks with a MiniSearch BM25 index (`server/src/skills/search-index.ts`)
 over each skill's metadata plus every heading-split section (`sections.ts`) of its
-body and text supporting files. One index per store is shared by all endpoints
+body and text supporting files. A section's heading is indexed with the headings above it, and a name joined by
+`_ . / : -` (`max_batch`, `src/cli.ts`) is a term whole as well as by its words. One index per store is shared by all endpoints
 (`searchIndexFor` in `endpoint.ts`) and each search narrows it to the served skills;
 it re-indexes any skill whose object the store replaced, so changes keep it
 current. Hits list their best sections as `↳ path § heading`; `skill` + `query`

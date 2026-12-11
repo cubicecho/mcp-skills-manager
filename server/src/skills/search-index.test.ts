@@ -147,4 +147,21 @@ describe('SkillSearchIndex', () => {
     const { index } = indexOver(() => [UI]);
     expect(await index.searchPassages(UI, 'the and of', 5)).toEqual([]);
   });
+
+  it('ranks a joined name above a skill that only holds its words apart', async () => {
+    const whole = skill({ name: 'batching', body: '# Limits\n\nSet max_batch to cap a request.' });
+    const apart = skill({ name: 'sizing', body: '# Max batch\n\nThe max batch: a batch of max size.' });
+    const { index } = indexOver(() => [apart, whole]);
+    const hits = await index.search([apart, whole], opts('max_batch'));
+    expect(hits[0]?.skill.name).toBe('batching');
+  });
+
+  it('matches a section by the headings it sits under, and shows its own heading', async () => {
+    const deploy = skill({ name: 'deploy', body: '# Kubernetes\n\n## Secrets\n\nMount them as files.' });
+    const other = skill({ name: 'other', body: '# Secrets\n\nKeep them out of the repo.' });
+    const { index } = indexOver(() => [other, deploy]);
+    const hits = await index.search([other, deploy], opts('kubernetes secrets'));
+    expect(hits[0]?.skill.name).toBe('deploy');
+    expect(hits[0]?.passages[0]?.heading).toBe('Secrets');
+  });
 });
