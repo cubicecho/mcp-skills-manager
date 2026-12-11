@@ -120,6 +120,27 @@ const EXTENSION_RE = /\.[^./]+$/;
 const CAMEL_BOUNDARY_RE = /(?<=[a-z0-9])(?=[A-Z])/;
 
 /**
+ * A name joined by `_ . / : -` (`max_batch`, `src/cli.ts`, `skill://name`), or a flag (`--workspace`). The default
+ * tokenizer splits these at the joins; kept whole as well, one matches the name itself above each of its words.
+ */
+const JOINED_NAME_RE = /(?:--?)?[\p{L}\p{N}]+(?:[_./:-][\p{L}\p{N}]+)+|--[\p{L}\p{N}][\p{L}\p{N}-]*/gu;
+
+/** How the heading of a section is joined to the headings it sits under, in the indexed `heading` field. */
+const TRAIL_SEPARATOR = ' › ';
+
+const defaultTokenize = MiniSearch.getDefault('tokenize') as (text: string) => string[];
+
+/**
+ * Splits text into tokens: MiniSearch's words, then every joined name whole.
+ *
+ * @param text - A document field or a query.
+ * @returns The tokens.
+ */
+function tokenize(text: string): string[] {
+  return [...defaultTokenize(text), ...(text.match(JOINED_NAME_RE) ?? [])];
+}
+
+/**
  * Turns a document token into its index terms: the lower-cased word, plus its camelCase parts.
  *
  * @param token - One token of a document field.
@@ -266,8 +287,10 @@ export class SkillSearchIndex {
     this.mini = new MiniSearch<IndexDoc>({
       fields: ['name', 'description', 'tags', 'path', 'heading', 'text'],
       storeFields: [],
+      tokenize,
       processTerm: indexTerms,
       searchOptions: {
+        tokenize,
         processTerm: queryTerm,
         boost: FIELD_BOOST,
         combineWith: 'OR',
@@ -444,7 +467,7 @@ export class SkillSearchIndex {
       docs.push({
         id,
         path: section.path.replace(EXTENSION_RE, ''),
-        heading: section.heading,
+        heading: [...(section.trail ?? []), section.heading].join(TRAIL_SEPARATOR),
         text: section.text,
       });
     }
