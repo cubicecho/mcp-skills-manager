@@ -31,7 +31,10 @@ straight to the right reference file.
 Skills are advertised as tools in one of two modes (a global default, optionally
 overridden per workspace): **per-skill** (the default — one no-arg tool per skill)
 or **loader** (a single `load_skill(name)` tool that keeps the tool footprint
-fixed no matter how many skills exist).
+fixed no matter how many skills exist). Since no skill is named in a loader
+endpoint's tool list, it also sends MCP `instructions` telling the agent to
+search it at the start of every task, which clients such as Claude Code put in
+the system prompt.
 
 Agents can also **author skills over MCP**: every endpoint exposes authoring
 tools (`create_skill`, `update_skill`, `edit_skill`, `rename_skill`,

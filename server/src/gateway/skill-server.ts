@@ -19,6 +19,7 @@ import {
   READ_ONLY_HINTS,
   SEARCH_TOOL_DEFINITION,
   SEARCH_TOOL_NAME,
+  serverInstructions,
 } from './meta-tools.ts';
 import { fileMimeType } from './mime.ts';
 import {
@@ -37,17 +38,19 @@ import { fillPrompt, listPromptRefs, missingArguments, parsePrompt } from './ski
 import { renderIndex, renderPassages, renderSearchHits, renderSkill, skillTitle } from './skill-render.ts';
 
 /**
- * Builds the capabilities the server advertises.
+ * Builds the options the skill server is constructed with: its capabilities and any instructions.
  *
  * @param liveUpdates - Whether the transport is long-lived, and so can push `listChanged` and take `subscribe`.
  * @param servesPrompts - Whether the endpoint can read skill files; a prompt is one, so none are served without.
+ * @param instructions - What the server tells a client about using it, if anything (`serverInstructions`).
  * @returns The options object the `Server` constructor takes.
  *
  * @remarks
  * The stateless HTTP path leaves live updates off: it cannot push, and re-lists fresh on every request anyway.
  */
-function skillCapabilities(liveUpdates: boolean, servesPrompts: boolean) {
+function skillServerOptions(liveUpdates: boolean, servesPrompts: boolean, instructions: string | undefined) {
   return {
+    ...(instructions === undefined ? {} : { instructions }),
     capabilities: {
       tools: {},
       resources: liveUpdates ? { listChanged: true, subscribe: true } : {},
@@ -151,9 +154,11 @@ export interface SkillServerDeps {
 export function createSkillServer(deps: SkillServerDeps): Server {
   const liveUpdates = Boolean(deps.onSkillsChanged);
   const servesPrompts = deps.readSupportingFile !== undefined;
+  // Read once: a server is built per request or per session, and its instructions are fixed for its life.
+  const instructions = serverInstructions(deps.getSkillToolMode?.() ?? 'per-skill', deps.getSkills().length);
   const server = new Server(
     { name: `mcp-skills/${deps.label}`, version: SERVER_VERSION },
-    skillCapabilities(liveUpdates, servesPrompts),
+    skillServerOptions(liveUpdates, servesPrompts, instructions),
   );
 
   registerToolHandlers(server, deps);

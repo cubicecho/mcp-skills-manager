@@ -90,6 +90,21 @@ describe('MCP HTTP router', () => {
       expect((await client.listResources()).resources.length).toBeGreaterThan(0);
       await client.close();
     });
+
+    it('tells a client to search here first in loader mode, and nothing in per-skill mode', async () => {
+      server = await boot(temp.db, temp.store);
+      const perSkill = await connectEra({ fetch: (request) => fetch(request) }, { url: server.url.href });
+      expect(perSkill.getInstructions()).toBeUndefined();
+      await perSkill.close();
+
+      await temp.store.updateSettings({ skillToolMode: 'loader' });
+      const loader = await connectEra({ fetch: (request) => fetch(request) }, { url: server.url.href });
+      const count = temp.store.getGlobalSkills().length;
+      expect(loader.getInstructions()).toContain(`This server holds ${count} skills`);
+      expect(loader.getInstructions()).toContain('`search_skills`');
+      expect(loader.getInstructions()).toContain('`load_skill`');
+      await loader.close();
+    });
   });
 
   describe('stateless (default)', () => {
