@@ -4,10 +4,12 @@ export interface Section {
   heading: string;
   /** The text under the heading, trimmed. */
   text: string;
+  /** The headings it sits under, outermost first; left out when there are none. */
+  trail?: string[];
 }
 
 /** An ATX heading line; captures its text without the leading marks or a closing run of `#`. */
-const HEADING_RE = /^ {0,3}#{1,6}[ \t]+(.*?)(?:[ \t]+#+)?[ \t]*$/;
+const HEADING_RE = /^ {0,3}(#{1,6})[ \t]+(.*?)(?:[ \t]+#+)?[ \t]*$/;
 
 /** The line that opens or closes a fenced code block. */
 const FENCE_RE = /^ {0,3}(`{3,}|~{3,})/;
@@ -27,11 +29,14 @@ export function splitSections(markdown: string): Section[] {
   let heading = '';
   let lines: string[] = [];
   let fence: string | undefined;
+  // The open headings above the current one, as [level, text], outermost first.
+  let open: Array<[number, string]> = [];
+  let trail: string[] = [];
 
   const flush = () => {
     const text = lines.join('\n').trim();
     if (heading.length > 0 || text.length > 0) {
-      sections.push({ heading, text });
+      sections.push(trail.length > 0 ? { heading, text, trail } : { heading, text });
     }
   };
 
@@ -46,13 +51,18 @@ export function splitSections(markdown: string): Section[] {
       lines.push(line);
       continue;
     }
-    const headingText = fence === undefined ? line.match(HEADING_RE)?.[1] : undefined;
+    const match = fence === undefined ? line.match(HEADING_RE) : null;
+    const headingText = match?.[2];
     if (headingText === undefined) {
       lines.push(line);
       continue;
     }
     flush();
+    const level = match?.[1]?.length ?? 1;
+    open = open.filter(([openLevel]) => openLevel < level);
+    trail = open.map(([, text]) => text);
     heading = headingText.trim();
+    open.push([level, heading]);
     lines = [];
   }
   flush();

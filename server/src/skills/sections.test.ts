@@ -6,7 +6,18 @@ describe('splitSections', () => {
     expect(splitSections('intro\n\n# One\n\nfirst\n\n### Deep ###\n\nsecond')).toEqual([
       { heading: '', text: 'intro' },
       { heading: 'One', text: 'first' },
-      { heading: 'Deep', text: 'second' },
+      { heading: 'Deep', text: 'second', trail: ['One'] },
+    ]);
+  });
+
+  it('records the headings each section sits under, closing those at its level or deeper', () => {
+    const trails = splitSections('# A\n\n## B\n\n### C\n\n## D\n\n# E').map((s) => [s.heading, s.trail ?? []]);
+    expect(trails).toEqual([
+      ['A', []],
+      ['B', ['A']],
+      ['C', ['A', 'B']],
+      ['D', ['A']],
+      ['E', []],
     ]);
   });
 
