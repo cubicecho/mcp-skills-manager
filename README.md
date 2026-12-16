@@ -34,7 +34,10 @@ or **loader** (a single `load_skill(name)` tool that keeps the tool footprint
 fixed no matter how many skills exist). Since no skill is named in a loader
 endpoint's tool list, it also sends MCP `instructions` telling the agent to
 search it at the start of every task, which clients such as Claude Code put in
-the system prompt.
+the system prompt (setting `loaderInstructions`, on by default). With
+`searchAutoLoad` on, `search_skills` also returns the best match in full when it
+clearly outranks the rest, saving the agent its `load_skill` call; a caller's own
+`load_best` argument wins over the setting.
 
 Agents can also **author skills over MCP**: every endpoint exposes authoring
 tools (`create_skill`, `update_skill`, `edit_skill`, `rename_skill`,
@@ -194,6 +197,48 @@ credential the bridges send, made anew at each start. A new session replaces a d
 open on it carry on with the new one; a `serve` in the foreground is used as it is. So keep one version installed: an older
 5.x takes over from a newer one too, unless the newer has migrated the database, which it then refuses. This comes from
 [`@cubicecho/mcp-daemon`](https://github.com/cubicecho/mcp-daemon).
+
+### Claude Code prompt hook
+
+`mcp-skills-hook` is a Claude Code `UserPromptSubmit` hook: on every prompt it searches an endpoint with the prompt and
+puts the matches in the session's context before the model's first turn, so the agent need not go looking. With
+`--mode hint` (the default) it adds the best few as catalogue lines, for the agent to load; with `--mode load` it also
+adds the best match in full when it clearly outranks the rest (twice the second's score), so no tool call stands
+between the task and its skill. It fails open: a server that is down or slower than `--timeout` adds nothing.
+
+```json
+{
+  "hooks": {
+    "UserPromptSubmit": [
+      { "hooks": [{ "type": "command", "command": "mcp-skills-hook --url https://skills.lan/mcp/w/backend --mode hint" }] }
+    ]
+  }
+}
+```
+
+`--key` sends an API key, `--limit` sets how many matches to list (3). It runs as its own bin, not as a command of
+`mcp-skills`, so a prompt waits only for the search (about half a second on a LAN), not for the whole server to load.
+
+### OpenCode prompt plugin
+
+[`integrations/opencode/mcp-skills`](integrations/opencode/mcp-skills) does the same in OpenCode: a plugin on its
+`prompt` hook (`chat.message` in OpenCode 1) that runs `mcp-skills-hook` with each prompt and adds what it finds to the
+message, after the prompt in a `<skills>` block. It takes the hook's settings as options:
+
+```json
+{
+  "plugins": [
+    {
+      "package": "./plugins/mcp-skills",
+      "options": { "url": "https://skills.lan/mcp/w/backend", "mode": "load" }
+    }
+  ]
+}
+```
+
+`key`, `limit` and `timeout` pass through too, and `command` names the hook when `mcp-skills-hook` is not on the PATH
+(e.g. `["node", "/opt/mcp-skills-manager/server/dist/hook.js"]`). Unlike Claude Code's hook context, the block is part
+of the message, so it shows in the session.
 
 ## Skills
 

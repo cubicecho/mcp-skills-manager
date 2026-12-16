@@ -78,6 +78,15 @@ it re-indexes any skill whose object the store replaced, so changes keep it
 current. Hits list their best sections as `↳ path § heading`; `skill` + `query`
 searches inside one skill. A skill holding every query word verbatim (the old
 substring match) still ranks, after a bonus, so mid-word literals keep working.
+`search_skills` takes `load_best`, and `settings.searchAutoLoad` is its default: the best hit is then returned whole
+as a second content block when it clearly outranks the next (`clearMatch`, `CLEAR_MATCH_RATIO` in `search-index.ts`),
+counted as a load. A loader endpoint sends MCP `instructions` (`serverInstructions` in `meta-tools.ts`) unless
+`settings.loaderInstructions` is off; they name nothing that changes, such as a count, so a client's cached system
+prompt survives an edit. `mcp-skills-hook` (`server/src/hook.ts`, logic in `hook/prompt-hook.ts`) is a Claude Code
+`UserPromptSubmit` hook over `search_skills`; it is its own bin because `cli.ts` loads the whole server first.
+`integrations/opencode/mcp-skills` is the same for OpenCode: a dependency-free plugin on its `prompt` hook (V1
+`chat.message`) that runs that bin and appends its `additionalContext` to the prompt, so the hook stays the one place
+that searches and words the context.
 A skill authored **via a workspace endpoint** is scoped to that workspace by default: written with a
 `global: false` frontmatter key (which hides it from the root `/mcp` aggregate —
 see `ConfigStore.getGlobalSkills`) and appended to the workspace's member list.
@@ -129,7 +138,7 @@ and it closes first on shutdown so the goodbye goes out.
 Monorepo (npm workspaces): `shared/` (zod schemas + types — the contract),
 `server/` (Express 5 + graphql-yoga + `@cubicecho/mcp-host`), `app/` (React + Vite + shadcn/ui).
 
-`server/src/` holds only the entry points at its root: `index.ts` (the deployed server), `cli.ts` (the `mcp-skills` bin) and
+`server/src/` holds only the entry points at its root: `index.ts` (the deployed server), `cli.ts` (the `mcp-skills` bin), `hook.ts` (the `mcp-skills-hook` bin) and
 `skills.ts` (the deployed server's export and import), each a path people run. Everything else is in a folder, with its
 tests beside it:
 
@@ -144,6 +153,7 @@ tests beside it:
 | `graphql/` | the schema, its permissions and resolvers |
 | `gateway/` | the MCP endpoints, their sessions, tools, prompts and resources |
 | `skills/` | pure functions on skills: names, Markdown, search, passage edits |
+| `hook/` | the Claude Code prompt hook (`mcp-skills-hook`) |
 | `sources/` | skills fetched from git |
 | `transfer/` | the export and import commands, and the whole-server backup `.zip` |
 | `discovery/` | the Server Cards and the AI Catalog |
