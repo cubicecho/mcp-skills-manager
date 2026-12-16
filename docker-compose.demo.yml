@@ -1,0 +1,10 @@
+# Demo instance for looking at the UI: a free host port (3000 is taken on
+# docker.lan) and the seeded demo data instead of the repo's ./data.
+# Not committed; run with:
+#   APP_URL=http://docker.lan:3001 docker compose -f docker-compose.yml -f docker-compose.demo.yml up -d --build
+services:
+  mcp-skills-manager:
+    ports: !override
+      - '3001:3000'
+    volumes: !override
+      - ./data/demo:/data

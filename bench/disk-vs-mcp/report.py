@@ -1,13 +1,17 @@
 """Works out each run's result and timings, and writes them as CSV.
 
-    python3 report.py <results dir>
+    python3 report.py <results dir> [arm=label ...]
+
+An `arm=label` renames an arm, for a results dir run under a server setting the arm's name does not say, such as
+`mcp-loader=mcp-autoload` for the loader with search auto-load on.
 
 Writes <results>/runs.csv (one row per run) and <results>/conditions.csv (one row per condition), and prints the
 conditions as a Markdown table.
 
 - passed: every check of the task held (tasks.py).
 - found: the run loaded the task's skill: the Skill tool, the skill's own MCP tool, load_skill, read_skill_file of its
-  SKILL.md, or a Read of its SKILL.md.
+  SKILL.md, a Read of its SKILL.md, a search_skills result that carried it in full (load_best), or the prompt hook's
+  context (mcp-load), which loads it before the first request.
 - confused: the run loaded the near-miss skill for the task's subject (corpus.CONFUSERS).
 - wall_s: from launching `claude -p` to its exit, start-up and MCP connection included; duration_s is the session's
   own figure, from its first request to its answer.
@@ -43,12 +47,28 @@ def loads_skill(name, inp, skill):
             or (name == "Read" and inp.get("file_path", "").endswith(f"/skills/{skill}/SKILL.md")))
 
 
-def parse(path):
+def marker(skill):
+    """A line of the skill's body no other skill has, to spot the skill where it arrives whole."""
+    description, body = corpus.TARGETS.get(skill) or (None, "")
+    return max(body.splitlines(), key=len) if body else None
+
+
+def texts_of(content):
+    """The text of a message's or a tool result's content, whichever shape it takes."""
+    if isinstance(content, str):
+        return content
+    return "\n".join(texts_of(c.get("content", "")) if c.get("type") == "tool_result" else c.get("text", "")
+                     for c in content if isinstance(c, dict))
+
+
+def parse(path, renames=None):
     task_id, cond, rep = path.stem.split("__", 1)[0], *path.stem.split("__", 1)[1].rsplit("__", 1)
     arm, size, instr = cond.split("__")
+    arm = (renames or {}).get(arm, arm)
     task = TASK_BY_ID[task_id]
     start, end, result, timeout, startup = None, None, None, False, None
     calls, t_skill, calls_before, confused = 0, None, None, False
+    mark, pending = marker(task["skill"]), {}  # pending: tool_use id -> (seconds from start, calls before it)
     for line in path.read_text().splitlines():
         try:
             d = json.loads(line)
@@ -63,6 +83,19 @@ def parse(path):
             timeout = True
         elif kind == "result":
             result = d
+        elif kind == "system" and d.get("subtype") == "hook_response" and t_skill is None and mark and mark in json.dumps(d):
+            # The prompt hook's context (run.py asks for hook events), in place before the first request.
+            t_skill, calls_before = iso(d["written_at"]) - start, 0
+        elif kind == "user" and t_skill is None and mark:
+            for c in d["message"].get("content") or []:
+                is_result = isinstance(c, dict) and c.get("type") == "tool_result"
+                if is_result and c.get("tool_use_id") in pending and mark in texts_of([c]):
+                    t_skill, calls_before = pending[c["tool_use_id"]]
+                    break
+            else:
+                # Hook context can also arrive as text in the first user turn.
+                if mark in texts_of(d["message"].get("content") or []):
+                    t_skill, calls_before = 0.0, 0
         elif kind == "assistant":
             usage = d["message"].get("usage") or {}
             if startup is None and usage:
@@ -72,6 +105,7 @@ def parse(path):
                     continue
                 if t_skill is None and loads_skill(c["name"], c["input"], task["skill"]):
                     t_skill, calls_before = iso(d["timestamp"]) - start, calls
+                pending[c["id"]] = (iso(d["timestamp"]) - start, calls)
                 if loads_skill(c["name"], c["input"], CONFUSER_FOR[task["skill"]]):
                     confused = True
                 calls += 1
@@ -127,7 +161,8 @@ def write(path, rows):
 
 def main():
     results = pathlib.Path(sys.argv[1])
-    rows = [parse(p) for p in sorted((results / "runs").glob("*.jsonl")) if '"type": "bench_end"' in p.read_text()]
+    renames = dict(arg.split("=", 1) for arg in sys.argv[2:])
+    rows = [parse(p, renames) for p in sorted((results / "runs").glob("*.jsonl")) if '"type": "bench_end"' in p.read_text()]
     conds = summarize(rows)
     write(results / "runs.csv", rows)
     write(results / "conditions.csv", conds)

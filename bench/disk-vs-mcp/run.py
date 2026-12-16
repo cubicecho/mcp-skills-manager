@@ -5,10 +5,13 @@
 Each run is one headless `claude -p` in a condition's folder, with only that folder's settings, CLAUDE.md, skills and
 MCP config. Tools are read-only. The stream of each run is kept as <results>/runs/<task>__<condition>__<rep>.jsonl,
 with the wall-clock start written first, so a rerun skips what is done and `report.py` can work it all out.
+
+BENCH_ARMS=mcp-hint,mcp-load (a comma-separated list of arms) runs only those arms' conditions.
 """
 
 import concurrent.futures as cf
 import json
+import os
 import pathlib
 import subprocess
 import sys
@@ -24,7 +27,7 @@ BLOCKED = ["Bash", "Edit", "Write", "NotebookEdit", "Agent", "WebFetch", "WebSea
 
 
 def run(cond_dir, out, task, model):
-    cmd = ["claude", "-p", "--output-format", "stream-json", "--verbose", "--setting-sources", "project",
+    cmd = ["claude", "-p", "--output-format", "stream-json", "--verbose", "--include-hook-events", "--setting-sources", "project",
            "--no-session-persistence", "--strict-mcp-config", "--mcp-config", str(cond_dir / ".mcp-config.json"),
            "--allowedTools", *READ_TOOLS, "--disallowedTools", *BLOCKED]
     if model:
@@ -50,10 +53,11 @@ def main():
     conds, results, reps, parallel = pathlib.Path(sys.argv[1]), pathlib.Path(sys.argv[2]), int(sys.argv[3]), int(sys.argv[4])
     model = sys.argv[5] if len(sys.argv) > 5 else None
     (results / "runs").mkdir(parents=True, exist_ok=True)
+    arms = [a for a in os.environ.get("BENCH_ARMS", "").split(",") if a]
     jobs = []
     for rep in range(1, reps + 1):
         for task in TASKS:
-            for cond in sorted(p for p in conds.iterdir() if p.is_dir()):
+            for cond in sorted(p for p in conds.iterdir() if p.is_dir() and (not arms or p.name.split("__")[0] in arms)):
                 out = results / "runs" / f"{task['id']}__{cond.name}__{rep}.jsonl"
                 if not done(out):
                     jobs.append((cond, out, task))
