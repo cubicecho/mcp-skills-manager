@@ -130,24 +130,15 @@ and it closes first on shutdown so the goodbye goes out.
 Monorepo (npm workspaces): `shared/` (zod schemas + types — the contract),
 `server/` (Express 5 + graphql-yoga + `@cubicecho/mcp-host`), `app/` (React + Vite + shadcn/ui).
 
-`server/src/` holds only the entry points at its root: `index.ts` (the deployed server), `cli.ts` (the `mcp-skills` bin) and
-`skills.ts` (the deployed server's export and import), each a path people run. Everything else is in a folder, with its
-tests beside it:
+## Project notes
 
-| Folder | Holds |
-| --- | --- |
-| `core/` | what every other folder reads: environment, defaults, consts, errors, version, the bin's data dir |
-| `http/` | the Express app (`createApp`), starting the server, `/healthz`, timeouts, graceful shutdown |
-| `auth/` | sign-in, sessions, API keys, the guards, the local daemon's bridge |
-| `db/` | tables, migrations, the two ways to open a database |
-| `config/` | `ConfigStore`, and skills as rows, as a tree and as files |
-| `api/` | the operator's actions, the routes for files, the error middleware |
-| `graphql/` | the schema, its permissions and resolvers |
-| `gateway/` | the MCP endpoints, their sessions, tools, prompts and resources |
-| `skills/` | pure functions on skills: names, Markdown, search, passage edits |
-| `sources/` | skills fetched from git |
-| `transfer/` | the export and import commands, and the whole-server backup `.zip` |
-| `discovery/` | the Server Cards and the AI Catalog |
+- [Vision](_agents/vision.md): what this is for, and what it won't do.
+- [Domain model](_agents/domain-model.md): concepts, actors, invariants, glossary.
+- [Map](_agents/map.md): packages, every source folder, entry points, generated files, and where it runs.
+- [Decisions](_agents/decisions/): why things are the way they are.
+- [Conventions](_agents/conventions.md): where this project differs from the shared coding standards. These override
+  them.
+- [Traps](_agents/traps.md): read before changing GraphQL subscriptions, logging, or how names are sorted.
 
 ## Commands
 
