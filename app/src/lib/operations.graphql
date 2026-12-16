@@ -37,6 +37,8 @@ fragment SettingFields on Setting {
   skillToolMode
   httpLiveUpdates
   lanAdvertise
+  searchAutoLoad
+  loaderInstructions
 }
 
 fragment ServerStatusFields on ServerStatus {

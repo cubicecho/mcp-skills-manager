@@ -68,6 +68,16 @@ export const settingsFileSchema = z
      * are served either way; this only controls the announcement.
      */
     lanAdvertise: z.boolean().default(false),
+    /**
+     * Has `search_skills` return the best match's whole skill with its results when it clearly outranks the rest,
+     * saving the agent the `load_skill` call that would follow. A caller's own `load_best` argument wins over it.
+     */
+    searchAutoLoad: z.boolean().default(false),
+    /**
+     * Has a loader endpoint send MCP `instructions` telling the agent to search it at the start of every task. No
+     * skill is named in a loader endpoint's tool list, so without them an agent nobody told to look may not.
+     */
+    loaderInstructions: z.boolean().default(true),
   })
   .passthrough();
 
@@ -86,6 +96,8 @@ export const updateSettingsRequestSchema = z
     skillToolMode: skillToolModeSchema.optional(),
     httpLiveUpdates: z.boolean().optional(),
     lanAdvertise: z.boolean().optional(),
+    searchAutoLoad: z.boolean().optional(),
+    loaderInstructions: z.boolean().optional(),
   })
   .strict();
 /** A change of settings. */

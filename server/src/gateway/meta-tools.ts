@@ -102,6 +102,12 @@ export const SEARCH_TOOL_DEFINITION: Tool = {
         maximum: MAX_SEARCH_LIMIT,
         description: `Most results to return when the query ranks them (default ${DEFAULT_SEARCH_LIMIT}).`,
       },
+      load_best: {
+        type: 'boolean',
+        description:
+          'Also return the best match’s whole skill, as `load_skill` would, when it clearly outranks the rest. ' +
+          'Left out, the server’s setting decides.',
+      },
     },
     additionalProperties: false,
   },
@@ -129,22 +135,23 @@ export const LOAD_TOOL_DEFINITION: Tool = {
  * Builds the MCP `instructions` a skill endpoint sends when it serves skills through `load_skill`.
  *
  * @param mode - How the endpoint advertises skills.
- * @param skillCount - How many skills it serves when the server is built.
  * @returns The instructions in `loader` mode, else nothing.
  *
  * @remarks
  * In `loader` mode no skill is named in the tool list, so a session that is never told to search here may not.
  * Clients such as Claude Code put a server's instructions in the system prompt, which is where this says to look
  * first. In `per-skill` mode every skill is its own tool, and its name and description already say what it covers.
+ * The text names nothing that changes, such as how many skills there are, so adding a skill leaves every client's
+ * cached system prompt as it was.
  */
-export function serverInstructions(mode: SkillToolMode, skillCount: number): string | undefined {
+export function serverInstructions(mode: SkillToolMode): string | undefined {
   if (mode !== 'loader') {
     return undefined;
   }
   return (
-    `This server holds ${skillCount} skills: instructions, house rules and playbooks for particular kinds of work. ` +
-    'None of them is in your context until you load it, so check here at the start of every task, even a small ' +
-    `one: call \`${SEARCH_TOOL_NAME}\` with a few words about the task, then \`${LOAD_TOOL_NAME}\` each skill that ` +
-    `covers it, and follow what it says. \`${INDEX_TOOL_NAME}\` lists the whole catalogue.`
+    'This server holds skills: instructions, house rules and playbooks for particular kinds of work. None of them ' +
+    'is in your context until you load it, so check here at the start of every task, even a small one: call ' +
+    `\`${SEARCH_TOOL_NAME}\` with a few words about the task, then \`${LOAD_TOOL_NAME}\` each skill that covers it, ` +
+    `and follow what it says. \`${INDEX_TOOL_NAME}\` lists the whole catalogue.`
   );
 }

@@ -72,6 +72,8 @@ export function endpointDeps(store: ConfigStore, options: EndpointOptions): Skil
     // Skills authored via a workspace endpoint are scoped to the workspace (global:false + added to it).
     authoring: { store, workspaceSlug },
     getSkillToolMode,
+    getSearchAutoLoad: () => store.isSearchAutoLoadOn(),
+    getLoaderInstructions: () => store.isLoaderInstructionsOn(),
     readSupportingFile: (name, relPath) => store.readSupportingFile(name, relPath),
     onSkillLoaded: (name) => store.recordSkillUse(name),
     searchIndex: searchIndexFor(store),

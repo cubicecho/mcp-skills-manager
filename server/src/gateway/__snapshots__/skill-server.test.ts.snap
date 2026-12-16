@@ -30,6 +30,10 @@ exports[`skill-server advertised tools with authoring on > pins every tool defin
           "minimum": 1,
           "type": "integer",
         },
+        "load_best": {
+          "description": "Also return the best match’s whole skill, as \`load_skill\` would, when it clearly outranks the rest. Left out, the server’s setting decides.",
+          "type": "boolean",
+        },
         "query": {
           "description": "Free-text search, ranked; required with \`skill\`.",
           "type": "string",
@@ -541,6 +545,10 @@ exports[`skill-server advertised tools with authoring on > pins every tool defin
           "maximum": 50,
           "minimum": 1,
           "type": "integer",
+        },
+        "load_best": {
+          "description": "Also return the best match’s whole skill, as \`load_skill\` would, when it clearly outranks the rest. Left out, the server’s setting decides.",
+          "type": "boolean",
         },
         "query": {
           "description": "Free-text search, ranked; required with \`skill\`.",
@@ -1058,6 +1066,10 @@ exports[`skill-server advertised tools with authoring on > pins the authoring to
           "maximum": 50,
           "minimum": 1,
           "type": "integer",
+        },
+        "load_best": {
+          "description": "Also return the best match’s whole skill, as \`load_skill\` would, when it clearly outranks the rest. Left out, the server’s setting decides.",
+          "type": "boolean",
         },
         "query": {
           "description": "Free-text search, ranked; required with \`skill\`.",

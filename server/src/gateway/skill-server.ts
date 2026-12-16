@@ -4,7 +4,7 @@ import { ProtocolError, ProtocolErrorCode, Server } from '@modelcontextprotocol/
 import { z } from 'zod';
 import { errorMessage } from '../core/errors.ts';
 import { SERVER_VERSION } from '../core/version.ts';
-import { SkillSearchIndex } from '../skills/search-index.ts';
+import { clearMatch, SkillSearchIndex } from '../skills/search-index.ts';
 import { bundledFiles, skillToolNames } from '../skills/skill-view.ts';
 import type { AuthoringDeps, AuthoringTool } from './authoring-tools.ts';
 import { buildAuthoringTools, issueSummary } from './authoring-tools.ts';
@@ -110,6 +110,15 @@ export interface SkillServerDeps {
    */
   getSkillToolMode?: () => SkillToolMode;
   /**
+   * Says whether `search_skills` returns the best match's whole skill when the caller does not say; left out, it
+   * does not. Called per search.
+   */
+  getSearchAutoLoad?: () => boolean;
+  /**
+   * Says whether a loader endpoint sends its MCP instructions; left out, it does. Read when the server is built.
+   */
+  getLoaderInstructions?: () => boolean;
+  /**
    * Reads a bundled supporting file's contents; left out, the server exposes neither file resources nor prompts.
    *
    * @remarks
@@ -155,7 +164,8 @@ export function createSkillServer(deps: SkillServerDeps): Server {
   const liveUpdates = Boolean(deps.onSkillsChanged);
   const servesPrompts = deps.readSupportingFile !== undefined;
   // Read once: a server is built per request or per session, and its instructions are fixed for its life.
-  const instructions = serverInstructions(deps.getSkillToolMode?.() ?? 'per-skill', deps.getSkills().length);
+  const instructions =
+    deps.getLoaderInstructions?.() === false ? undefined : serverInstructions(deps.getSkillToolMode?.() ?? 'per-skill');
   const server = new Server(
     { name: `mcp-skills/${deps.label}`, version: SERVER_VERSION },
     skillServerOptions(liveUpdates, servesPrompts, instructions),
@@ -190,6 +200,7 @@ const searchArgsSchema = z.strictObject({
   tags: z.array(z.string()).default([]),
   skill: z.string().optional(),
   limit: z.number().int().min(1).max(MAX_SEARCH_LIMIT).default(DEFAULT_SEARCH_LIMIT),
+  load_best: z.boolean().optional(),
 });
 
 /** What `load_skill` takes. */
@@ -316,8 +327,16 @@ function registerToolHandlers(server: Server, deps: SkillServerDeps): void {
         }
         return textResult(renderPassages(skill.name, await searchIndex.searchPassages(skill, args.query, args.limit)));
       }
-      const hits = await searchIndex.search(skills, args);
-      return textResult(renderSearchHits(hits, skillToolMode(), skillToolNames(skills)));
+      const isLoadWanted = args.load_best ?? deps.getSearchAutoLoad?.() ?? false;
+      // Whether the best stands clear needs the second best, whatever the limit.
+      const ranked = await searchIndex.search(skills, { ...args, limit: Math.max(args.limit, 2) });
+      const hits = ranked.slice(0, args.limit);
+      const listed = textResult(renderSearchHits(hits, skillToolMode(), skillToolNames(skills)));
+      const best = isLoadWanted && args.query.trim().length > 0 ? clearMatch(ranked) : undefined;
+      if (best === undefined) {
+        return listed;
+      }
+      return { content: [...listed.content, ...loadSkill(best.skill).content] };
     }
     if (skillToolMode() === 'loader' && req.params.name === LOAD_TOOL_NAME) {
       const { name: wanted } = parseToolArgs(LOAD_TOOL_NAME, loadArgsSchema, req.params.arguments);

@@ -247,6 +247,60 @@ describe('skill-server search tool', () => {
   });
 });
 
+describe('skill-server search with load_best', () => {
+  const FLAGS = skill({
+    name: 'feature-flags',
+    description: 'How to add, name and retire feature flags.',
+    body: '# Feature flags\n\nName every flag team.feature and give it an owner and an expiry date.',
+  });
+  const LOGS = skill({ name: 'logging', description: 'Structured logging fields.', body: '# Logging\n\nLog as JSON.' });
+  const CATALOGUE = [FLAGS, LOGS];
+  /** Every text block of a tool result. */
+  const texts = (result: Awaited<ReturnType<Client['callTool']>>) =>
+    (result.content as { type: string; text: string }[]).map((block) => block.text);
+
+  it('returns a clear best match in full after the list, and counts it as loaded', async () => {
+    const loaded: string[] = [];
+    const client = await connect(() => CATALOGUE, { onSkillLoaded: (name) => loaded.push(name) });
+    const result = texts(
+      await client.callTool({
+        name: 'search_skills',
+        arguments: { query: 'feature flag owner expiry', load_best: true },
+      }),
+    );
+    expect(result).toHaveLength(2);
+    expect(result[0]).toContain('feature-flags');
+    expect(result[1]).toContain('give it an owner and an expiry date');
+    expect(loaded).toEqual(['feature-flags']);
+  });
+
+  it('returns only the list when no match stands clear, when asked not to, or with no query', async () => {
+    const twins = [FLAGS, skill({ ...FLAGS, name: 'feature-flags-2' })];
+    const client = await connect(() => twins, { getSearchAutoLoad: () => true });
+    expect(texts(await client.callTool({ name: 'search_skills', arguments: { query: 'feature flag' } }))).toHaveLength(
+      1,
+    );
+
+    const clear = await connect(() => CATALOGUE, { getSearchAutoLoad: () => true });
+    const args = { query: 'feature flag owner expiry' };
+    expect(texts(await clear.callTool({ name: 'search_skills', arguments: args }))).toHaveLength(2);
+    expect(
+      texts(await clear.callTool({ name: 'search_skills', arguments: { ...args, load_best: false } })),
+    ).toHaveLength(1);
+    expect(texts(await clear.callTool({ name: 'search_skills', arguments: { load_best: true } }))).toHaveLength(1);
+  });
+
+  it('weighs the best against the second even when the limit lists one', async () => {
+    const twins = [FLAGS, skill({ ...FLAGS, name: 'feature-flags-2' })];
+    const client = await connect(() => twins);
+    const result = texts(
+      await client.callTool({ name: 'search_skills', arguments: { query: 'feature flag', limit: 1, load_best: true } }),
+    );
+    expect(result).toHaveLength(1);
+    expect(result[0]).toContain('skills: 1');
+  });
+});
+
 describe('skill-server loader mode', () => {
   let client: Client;
   beforeEach(async () => {

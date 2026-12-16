@@ -595,6 +595,24 @@ export class ConfigStore extends EventEmitter<{ change: [ConfigState]; usage: []
   }
 
   /**
+   * Reads `settings.searchAutoLoad`.
+   *
+   * @returns True when `search_skills` returns the best match's whole skill when it clearly outranks the rest.
+   */
+  isSearchAutoLoadOn(): boolean {
+    return this.settings.searchAutoLoad;
+  }
+
+  /**
+   * Reads `settings.loaderInstructions`.
+   *
+   * @returns True when a loader endpoint sends MCP instructions to search it first.
+   */
+  isLoaderInstructionsOn(): boolean {
+    return this.settings.loaderInstructions;
+  }
+
+  /**
    * Reads `settings.httpLiveUpdates`.
    *
    * @returns True when the HTTP `/mcp` endpoints run stateful so they can push live updates.

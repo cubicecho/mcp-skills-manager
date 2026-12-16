@@ -91,7 +91,7 @@ describe('MCP HTTP router', () => {
       await client.close();
     });
 
-    it('tells a client to search here first in loader mode, and nothing in per-skill mode', async () => {
+    it('tells a client to search here first in loader mode unless turned off, and nothing in per-skill mode', async () => {
       server = await boot(temp.db, temp.store);
       const perSkill = await connectEra({ fetch: (request) => fetch(request) }, { url: server.url.href });
       expect(perSkill.getInstructions()).toBeUndefined();
@@ -99,11 +99,21 @@ describe('MCP HTTP router', () => {
 
       await temp.store.updateSettings({ skillToolMode: 'loader' });
       const loader = await connectEra({ fetch: (request) => fetch(request) }, { url: server.url.href });
-      const count = temp.store.getGlobalSkills().length;
-      expect(loader.getInstructions()).toContain(`This server holds ${count} skills`);
-      expect(loader.getInstructions()).toContain('`search_skills`');
-      expect(loader.getInstructions()).toContain('`load_skill`');
+      const instructions = loader.getInstructions();
+      expect(instructions).toContain('`search_skills`');
+      expect(instructions).toContain('`load_skill`');
       await loader.close();
+
+      // A skill more changes nothing in them, so a client's cached system prompt survives it.
+      await temp.store.createSkill({ name: 'another', description: 'd', body: 'b' });
+      const again = await connectEra({ fetch: (request) => fetch(request) }, { url: server.url.href });
+      expect(again.getInstructions()).toBe(instructions);
+      await again.close();
+
+      await temp.store.updateSettings({ loaderInstructions: false });
+      const silent = await connectEra({ fetch: (request) => fetch(request) }, { url: server.url.href });
+      expect(silent.getInstructions()).toBeUndefined();
+      await silent.close();
     });
   });
 
