@@ -23,7 +23,6 @@ import { type Zippable, zipSync } from 'fflate';
 import { CHANGE_DEBOUNCE_MS } from '../core/defaults.ts';
 import { HttpError } from '../core/errors.ts';
 import type { DB, Transaction } from '../db/database.ts';
-import { serializeMarkdown } from '../skills/markdown.ts';
 import { byName } from '../skills/skill-name.ts';
 import { fetchGitFolder, type SkillSourceFetcher } from '../sources/git-fetch.ts';
 import { SkillSync } from '../sources/skill-sync.ts';
@@ -1025,23 +1024,11 @@ export class ConfigStore extends EventEmitter<{ change: [ConfigState]; usage: []
    */
   async readBundle(ref: SkillRef): Promise<SkillBundle> {
     const { id } = this.requireSkill(ref);
-    return this.db.transaction(async (tx) => {
-      const skill = await skillRecords.readSkill(tx, id);
-      const entries = await skillRecords.readSkillEntries(tx, id);
-      const files: SkillBundle['files'] = [];
-      for (const { path, blob, executable } of entries) {
-        if (blob !== null) {
-          files.push({ path, content: await skillRecords.readBlob(tx, blob.blobId), executable });
-        }
-      }
-      return {
-        name: skill.name,
-        format: skill.format,
-        document: serializeMarkdown(skill.frontmatter, skill.body),
-        files,
-        folders: entries.flatMap(({ path, blob }) => (blob === null ? [path] : [])),
-      };
-    });
+    const bundle = await this.db.transaction((tx) => skillRecords.readSkillBundle(tx, id));
+    if (bundle === null) {
+      throw new Error(`No skill has the id ${id}`);
+    }
+    return bundle;
   }
 
   /**

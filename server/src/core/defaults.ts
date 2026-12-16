@@ -129,6 +129,31 @@ export interface CredentialWatchSettings {
 
 export const CREDENTIAL_WATCH_DEFAULTS: Readonly<CredentialWatchSettings> = Object.freeze({ intervalMs: 5000 });
 
+/** Settings for the automatic export to `SKILLS_EXPORT_DIR`. */
+export interface AutoExportSettings {
+  /** How long changes are gathered before they are written, in ms. */
+  debounceMs: number;
+  /**
+   * How often the folder is brought up to date anyway, in ms: other servers' changes reach this one no other way, and
+   * a server that does not write it tries to take over.
+   */
+  pollMs: number;
+  /** The wait before the first retry after a failed export, in ms. */
+  firstRetryMs: number;
+  /** The longest wait between two retries, in ms. */
+  maxRetryMs: number;
+  /** How much the wait grows after each failed attempt. */
+  retryBackoffFactor: number;
+}
+
+export const AUTO_EXPORT_DEFAULTS: Readonly<AutoExportSettings> = Object.freeze({
+  debounceMs: 2000,
+  pollMs: 30_000,
+  firstRetryMs: 5000,
+  maxRetryMs: 300_000,
+  retryBackoffFactor: 2,
+});
+
 /** The environment variables the server reads. */
 export const EnvVar = {
   DataDir: 'DATA_DIR',
@@ -139,6 +164,7 @@ export const EnvVar = {
   KeepAliveTimeoutMs: 'HTTP_KEEP_ALIVE_TIMEOUT_MS',
   DatabaseUrl: 'DATABASE_URL',
   DbConnectTimeoutMs: 'DB_CONNECT_TIMEOUT_MS',
+  SkillsExportDir: 'SKILLS_EXPORT_DIR',
   XdgDataHome: 'XDG_DATA_HOME',
   GitSshCommand: 'GIT_SSH_COMMAND',
   AuthSecret: 'BETTER_AUTH_SECRET',

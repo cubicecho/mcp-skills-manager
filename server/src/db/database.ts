@@ -12,6 +12,24 @@ export type DB = PgAsyncDatabase<PgQueryResultHKT, typeof relations>;
 /** The transaction a multi-row write runs in. */
 export type Transaction = Parameters<Parameters<DB['transaction']>[0]>[0];
 
+/** A lock one server holds at a time, for work one of them does for all that share the database. */
+export interface LeaderLock {
+  /**
+   * Takes the lock when it is free, or checks that this server still holds it.
+   *
+   * @returns True while this server holds it.
+   */
+  acquire(): Promise<boolean>;
+  /** Gives it up, for another server to take. */
+  release(): Promise<void>;
+}
+
+/** The lock of a database only this process opens: it always holds it. */
+export const SOLE_LEADER: LeaderLock = Object.freeze({
+  acquire: () => Promise.resolve(true),
+  release: () => Promise.resolve(),
+});
+
 /** An open database, and what boot and shutdown do with it. */
 export interface Database {
   db: DB;
@@ -19,6 +37,12 @@ export interface Database {
   location: string;
   /** Applies the committed migrations, refusing a database a newer version has already migrated. */
   ensureSchema: () => Promise<void>;
+  /**
+   * Makes a lock one server holds at a time.
+   *
+   * @param key - A number no other lock in the database uses.
+   */
+  leaderLock: (key: number) => LeaderLock;
   /** Closes it once nothing writes to it. */
   close: () => Promise<void>;
 }
