@@ -96,6 +96,19 @@ describe('AutoExport', () => {
     await vi.waitFor(async () => expect(await exported()).not.toContain('memo.md'));
   });
 
+  it('follows a change of a flag, which makes no version', async () => {
+    const skill = await temp.store.createSkill({ name: 'note', description: 'd', body: 'b' });
+    const auto = start();
+    await vi.waitFor(async () => expect(await exported()).toContain('note.md'));
+    expect(await readFile(path.join(dir, 'note.md'), 'utf8')).not.toMatch(/^readonly: true$/m);
+
+    await temp.store.updateSkill({ id: skill.id }, { readOnly: true });
+    auto.notify();
+    await vi.waitFor(async () =>
+      expect(await readFile(path.join(dir, 'note.md'), 'utf8')).toMatch(/^readonly: true$/m),
+    );
+  });
+
   it('logs a failure and tries again until it works, while changes go on', async () => {
     // A file where the folder should be.
     await writeFile(dir, 'in the way');

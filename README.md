@@ -283,8 +283,9 @@ the folder back, and nobody who signs in can change where it is.
 - A file at a path a skill has is overwritten.
 - A failure is logged as `[export] …` and tried again, ever more slowly. It
   never fails the change.
-- Of several servers on one Postgres, one writes the folder, and another takes
-  over when it stops. Give them the same folder or each its own: only one writes.
+- Of several servers on one Postgres, only one writes, and another takes over
+  when it stops. Give them all the same folder (a shared volume): a server that
+  is not writing leaves its own `SKILLS_EXPORT_DIR` as it is.
 - Nothing is committed: put the folder in a git repository and commit from
   there, on your own schedule.
 
