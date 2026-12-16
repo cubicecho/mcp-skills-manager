@@ -18,6 +18,7 @@
     "mcp-skills-hook": "server/dist/hook.js"
   },
   "scripts": {
+    "version": "node scripts/sync-plugin-version.mjs",
     "dev": "concurrently \"npm run dev:server\" \"npm run dev:app\"",
     "dev:app": "npm run dev -w app",
     "dev:server": "npm run dev -w server",
