@@ -34,6 +34,14 @@ changes too (`workspaces.version`): an edit or delete with a `baseVersion` that 
 transfer routes (`/local/skills` with the bridge token for the bin, `/api/transfer` with a key it makes for itself for
 `skills.js`), which read a skill by id and load one by the name it has in the bundle. `config/skill-dir.ts` reads and writes skills as files for them, for git, and for the first-start import.
 
+**Automatic export** (`SKILLS_EXPORT_DIR`, deployed server only, read in `core/config.ts`): `transfer/auto-export.ts`
+runs `transfer/folder-mirror.ts` at the start, `AUTO_EXPORT_DEFAULTS.debounceMs` after the store's `change`, and every
+`pollMs`, retrying failures with backoff. It reads the **database**, not the store's copy (`readSkillStamps`,
+`readSkillBundle`), since other servers' writes never reach this one's memory, and writes only while it holds
+`Database.leaderLock(EXPORT_LOCK)` (a Postgres session advisory lock; PGlite always holds it). The folder's
+`.mcp-skills-export.json` lists each skill's stamp and the hashes of what it wrote: an unchanged stamp is not read
+again, and only listed files still holding those bytes are ever removed. Nothing reads the folder back.
+
 **Backup and restore** (`server/src/transfer/backup.ts`, routes in `backup-routes.ts`) is the same folder's whole-server
 shape: one `.zip` — skills as folders the way `skill-dir.ts` lays them out, `git-info.json` for a linked skill instead
 of its content, `workspaces.json` and `settings.json` by scope (`skills`, `with-workspaces`, `all`; the port never
@@ -247,7 +255,8 @@ const input = createSkillRequestSchema.parse(request); // throws → BAD_USER_IN
 
 **Database writes go through `ConfigStore`,** in the order they were made (`enqueue`), and it keeps the copy everyone
 reads. `config/records.ts` and `config/skill-records.ts` map rows to the shared shapes. Nothing reads or watches skill
-files: a deployed server writes nothing to disk, and the bin's data dir holds only its database and session secret.
+files: a deployed server writes nothing to disk but the copy in `SKILLS_EXPORT_DIR`, when that is set, and the bin's data
+dir holds only its database and session secret.
 
 **Frontmatter parses leniently** (`.passthrough()`), so unknown keys survive round-trips.
 

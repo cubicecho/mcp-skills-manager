@@ -13,10 +13,11 @@ services:
     # (and reach Postgres on a published port, since host networking leaves the
     # compose network).
     volumes:
-      # The server itself uses no disk: everything is in Postgres. The folder is where
-      # exports and imports land: docker compose exec mcp-skills-manager node
-      # server/dist/skills.js export /data/export. A run that needs no Postgres at all:
-      # docker-compose.local.yml, one container on an embedded database.
+      # Everything the server keeps is in Postgres. The folder is where exports and
+      # imports land: docker compose exec mcp-skills-manager node
+      # server/dist/skills.js export /data/export, or SKILLS_EXPORT_DIR below. A run
+      # that needs no Postgres at all: docker-compose.local.yml, one container on an
+      # embedded database.
       - ./data:/data
     environment:
       # Required: the server refuses to start without it.
@@ -36,6 +37,8 @@ services:
       # With it, BETTER_AUTH_SECRET may be left out: the server makes one per run.
       SECURE_LOCAL_NET: ${SECURE_LOCAL_NET:-}
       TRUST_PROXY: ${TRUST_PROXY:-}
+      # A folder kept a one-way copy of the skills, such as /data/export. Left out, none.
+      SKILLS_EXPORT_DIR: ${SKILLS_EXPORT_DIR:-}
       # Ignored since sign-in. Passed on so the server can say so.
       MCP_SKILLS_TOKEN: ${MCP_SKILLS_TOKEN:-}
     restart: unless-stopped
