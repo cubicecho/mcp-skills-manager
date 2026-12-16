@@ -1,7 +1,7 @@
 import type { Skill } from '@mcp-skills/shared';
 import { describe, expect, it, vi } from 'vitest';
 import type { SkillSearchOptions } from './search-index.ts';
-import { BODY_PATH, SkillSearchIndex } from './search-index.ts';
+import { BODY_PATH, clearMatch, SkillSearchIndex } from './search-index.ts';
 
 function skill(overrides: Partial<Skill> & Pick<Skill, 'name'>): Skill {
   return {
@@ -163,5 +163,20 @@ describe('SkillSearchIndex', () => {
     const hits = await index.search([other, deploy], opts('kubernetes secrets'));
     expect(hits[0]?.skill.name).toBe('deploy');
     expect(hits[0]?.passages[0]?.heading).toBe('Secrets');
+  });
+});
+
+describe('clearMatch', () => {
+  const hit = (name: string, score: number) => ({ skill: skill({ name }), score, passages: [] });
+
+  it('takes the best when it is the only hit or stands twice as high as the second', () => {
+    expect(clearMatch([hit('a', 3)])?.skill.name).toBe('a');
+    expect(clearMatch([hit('a', 4), hit('b', 2)])?.skill.name).toBe('a');
+  });
+
+  it('takes nothing when the best is close to the second, unranked, or missing', () => {
+    expect(clearMatch([hit('a', 3), hit('b', 2)])).toBeUndefined();
+    expect(clearMatch([hit('a', 0)])).toBeUndefined();
+    expect(clearMatch([])).toBeUndefined();
   });
 });

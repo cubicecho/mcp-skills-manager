@@ -20,7 +20,7 @@ export const Route = createFileRoute('/settings')({
   component: SettingsPage,
 });
 
-/** Toggles for how the MCP endpoints behave: tool exposure, agent authoring and HTTP live updates. */
+/** Toggles for how the MCP endpoints behave: tool exposure, how agents find skills, agent authoring and HTTP live updates. */
 function McpOptionsCard() {
   const toast = useToasts();
   const { data: settings, isPending } = useSettings();
@@ -49,6 +49,48 @@ function McpOptionsCard() {
                 updateSettings.mutate(
                   { skillToolMode: checked ? 'per-skill' : 'loader' },
                   { onSuccess: () => toast.success('MCP tool exposure updated'), onError: toast.apiError },
+                )
+              }
+            />
+            <ToggleRow
+              title="Tell agents to search first"
+              description={
+                settings.loaderInstructions
+                  ? 'A loader endpoint tells the agent to search it at the start of every task.'
+                  : 'A loader endpoint sends no instructions; the agent decides when to search it.'
+              }
+              checked={settings.loaderInstructions}
+              disabled={updateSettings.isPending}
+              onCheckedChange={(loaderInstructions) =>
+                updateSettings.mutate(
+                  { loaderInstructions },
+                  {
+                    onSuccess: () =>
+                      toast.success(
+                        loaderInstructions ? 'Loader endpoints tell agents to search first' : 'Loader instructions off',
+                      ),
+                    onError: toast.apiError,
+                  },
+                )
+              }
+            />
+            <ToggleRow
+              title="Load the best search match"
+              description={
+                settings.searchAutoLoad
+                  ? 'When one match clearly outranks the rest, search_skills returns that whole skill, saving a load_skill call.'
+                  : 'search_skills lists matches only; the agent loads the one it wants.'
+              }
+              checked={settings.searchAutoLoad}
+              disabled={updateSettings.isPending}
+              onCheckedChange={(searchAutoLoad) =>
+                updateSettings.mutate(
+                  { searchAutoLoad },
+                  {
+                    onSuccess: () =>
+                      toast.success(searchAutoLoad ? 'Search loads the best match' : 'Search lists matches only'),
+                    onError: toast.apiError,
+                  },
                 )
               }
             />

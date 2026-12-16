@@ -518,3 +518,28 @@ export class SkillSearchIndex {
     };
   }
 }
+
+/**
+ * How many times the second hit's score the best must reach to count as clearly the match.
+ *
+ * @remarks
+ * Scores grow with the query's length and the skills' size, so no fixed score tells a match from noise; how far the
+ * best stands above the rest does. On the disk-vs-MCP benchmark's tasks the right skill stood 1.5–7.8 times above
+ * the next, and on unrelated prompts mostly under 2.
+ */
+export const CLEAR_MATCH_RATIO = 2;
+
+/**
+ * Picks the hit that clearly outranks the rest, if one does.
+ *
+ * @param hits - A ranked search's hits, best first, with at least the two best when there are two.
+ * @returns The best hit when it scored and stands {@link CLEAR_MATCH_RATIO} times above the second, or is the only
+ * one; else undefined.
+ */
+export function clearMatch(hits: readonly SkillHit[]): SkillHit | undefined {
+  const [best, second] = hits;
+  if (best === undefined || best.score <= 0) {
+    return undefined;
+  }
+  return second === undefined || best.score >= second.score * CLEAR_MATCH_RATIO ? best : undefined;
+}
