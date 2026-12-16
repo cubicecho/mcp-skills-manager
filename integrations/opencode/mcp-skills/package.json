@@ -1,0 +1,8 @@
+{
+  "name": "opencode-mcp-skills",
+  "version": "0.1.0",
+  "private": true,
+  "description": "OpenCode plugin: searches an MCP Skills Manager endpoint with each prompt and adds the matching skills to it",
+  "type": "module",
+  "main": "index.js"
+}

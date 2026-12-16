@@ -49,7 +49,7 @@ the guards in `server/src/gateway/authoring-tools.ts`.
 | Operator | A person signed in through an OpenID Connect provider | The web app: a session on `/graphql` and the file routes | Skills, workspaces, settings, their own API keys and sessions; read-only and git-linked skills' flags, name and membership |
 | Admin | The first person to sign in (`server/src/auth/admin.ts::claimFirstAdmin`) | As an operator | Also how people sign in: pairing or unpairing a provider (`server/src/auth/admin.ts::mayChangeSignIn`) |
 | Local admin | Whoever opens the web app on a trusted network or on this computer | `signInLocally` under `SECURE_LOCAL_NET` or `loopback` access | As an operator |
-| Agent | An MCP client, script or the transfer commands sending an API key | `/mcp` and workspace endpoints; `/graphql` and the file routes with a key | Skills and workspaces; never settings, keys, sessions or sign-in. Over MCP, only served skills that are neither read-only nor git-linked |
+| Agent | An MCP client, the prompt hook, a script or the transfer commands, sending an API key | `/mcp` and workspace endpoints; `/graphql` and the file routes with a key | Skills and workspaces; never settings, keys, sessions or sign-in. Over MCP, only served skills that are neither read-only nor git-linked |
 | Git repo | A folder in a remote repository a skill is linked to | A sync the operator or an agent asks for (`git` CLI, outbound) | The content of the one skill linked to it |
 | The server | Its own start and timers | Boot, the store's first load, the mDNS advertiser | Migrations; the starter skill and workspace on an empty database; usage counts |
 
@@ -226,6 +226,24 @@ loader mode, `load_skill`. Owner: `server/src/gateway/meta-tools.ts`.
 
 Finding skills, and the sections inside them, that match a query, best first. Owner:
 `server/src/skills/search-index.ts::SkillSearchIndex`; sections from `server/src/skills/sections.ts`.
+
+#### Clear match (`load_best`)
+
+A search's best hit when it outranks the next by enough that `search_skills` returns the whole
+skill with the results, counted as a load. Asked for per call, defaulted by `searchAutoLoad`.
+Owner: `server/src/skills/search-index.ts::clearMatch`; `shared/src/settings.ts::settingsFileSchema`.
+
+#### Loader instructions
+
+The MCP `instructions` a loader endpoint sends, telling the agent to search it first. They name
+nothing that changes, so a client's cached prompt survives an edit; on unless `loaderInstructions`
+is off. Owner: `server/src/gateway/meta-tools.ts::serverInstructions`.
+
+#### Prompt hook
+
+The `mcp-skills-hook` bin: run by a coding agent on each prompt, it searches an endpoint with the
+prompt and adds the best matches (`hint`), or also the clear match whole (`load`), to the context.
+Packaged as Claude Code and OpenCode plugins. Owner: `server/src/hook/prompt-hook.ts::hookCommand`.
 
 #### Skill resource
 

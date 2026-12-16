@@ -1,0 +1,63 @@
+{
+  "type": "diff",
+  "version": "9",
+  "dialect": "postgres",
+  "id": "a84895f0-493f-46d2-a0c2-413d5d9d38d6",
+  "prevIds": ["4bff87df-3133-4cda-b1bb-0851afc7c44d"],
+  "footprints": [
+    {
+      "statementType": "add_column",
+      "statementTarget": ["column", "public", "settings", "search_auto_load"],
+      "writes": [
+        "s|col|public.settings.search_auto_load",
+        "n|col|public.settings.search_auto_load",
+        "e|col|public.settings.search_auto_load"
+      ],
+      "reads": ["n|tbl|public.settings", "n|sch|public"]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": ["column", "public", "settings", "loader_instructions"],
+      "writes": [
+        "s|col|public.settings.loader_instructions",
+        "n|col|public.settings.loader_instructions",
+        "e|col|public.settings.loader_instructions"
+      ],
+      "reads": ["n|tbl|public.settings", "n|sch|public"]
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "settings",
+        "name": "search_auto_load",
+        "type": "boolean",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "false",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "settings",
+        "name": "loader_instructions",
+        "type": "boolean",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "true",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    }
+  ]
+}

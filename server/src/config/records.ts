@@ -43,6 +43,8 @@ export function storedSettings(config: SettingsFile): SettingsFile {
     skillToolMode: config.skillToolMode,
     httpLiveUpdates: config.httpLiveUpdates,
     lanAdvertise: config.lanAdvertise,
+    searchAutoLoad: config.searchAutoLoad,
+    loaderInstructions: config.loaderInstructions,
   };
 }
 

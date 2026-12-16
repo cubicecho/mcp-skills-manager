@@ -131,6 +131,8 @@ export const SETTINGS: SettingFieldsFragment = {
   skillToolMode: 'per-skill',
   httpLiveUpdates: false,
   lanAdvertise: false,
+  searchAutoLoad: false,
+  loaderInstructions: true,
 };
 
 /** A server people sign in to through a provider, as the admin sees it. */

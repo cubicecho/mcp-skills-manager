@@ -168,6 +168,10 @@ export const TYPE_DEFS = `
     skillToolMode: String
     httpLiveUpdates: Boolean
     lanAdvertise: Boolean
+    "Whether search_skills returns the best match's whole skill when it clearly outranks the rest."
+    searchAutoLoad: Boolean
+    "Whether a loader endpoint sends MCP instructions to search it first."
+    loaderInstructions: Boolean
   }
 
   extend type Mutation {

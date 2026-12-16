@@ -12,6 +12,8 @@ flowchart LR
   web[Web app] -->|GraphQL, file routes| server[Server]
   agent[MCP client] -->|HTTP /mcp, /mcp/w/slug| server
   local[Local MCP client] -->|stdio| bin[mcp-skills bin]
+  coder[Claude Code, OpenCode] -->|each prompt| hook[mcp-skills-hook]
+  hook -->|search_skills over HTTP| server
   bin -->|bridge to /mcp, /local| daemon[Local daemon]
   server -->|SQL| pg[(Postgres 18+)]
   daemon -->|SQL| pglite[(PGlite in the data dir)]
@@ -54,6 +56,7 @@ in a folder, with its tests beside it.
 | `server/src/graphql/` | The schema, its permissions and resolvers |
 | `server/src/gateway/` | The MCP endpoints, their sessions, tools, prompts and resources |
 | `server/src/skills/` | Pure functions on skills: names, Markdown, search, passage edits |
+| `server/src/hook/` | The prompt hook (`mcp-skills-hook`): find the search tool, search with the prompt, word the context |
 | `server/src/sources/` | Skills fetched from git |
 | `server/src/transfer/` | The export and import commands, and the whole-server backup `.zip` |
 | `server/src/discovery/` | The Server Cards and the AI Catalog |
@@ -70,6 +73,10 @@ in a folder, with its tests beside it.
 | `app/src/storybook/` | The stories' mock server, fixtures and providers |
 | `app/src/test/` | Fixtures and helpers for the jsdom tests |
 | `site/src/` | The site's pages, layouts, data and assets |
+| `integrations/claude-code/mcp-skills/` | The Claude Code plugin that runs the prompt hook, its options passed on as flags |
+| `integrations/opencode/mcp-skills/` | The OpenCode plugin that runs the prompt hook, with no dependencies |
+| `.claude-plugin/` | The Claude Code plugin marketplace this repo is (`marketplace.json`) |
+| `bench/disk-vs-mcp/` | A Python benchmark of skills on disk against skills over MCP, and the reports behind the site's page |
 | `.claude/skills/cubeui/` | Vendored notes on the cubeui components, for agents |
 
 ## Architecture invariants
@@ -92,6 +99,8 @@ in a folder, with its tests beside it.
 | `server/src/index.ts` | The deployed server (Docker, `npm start`); needs `DATABASE_URL` |
 | `server/src/cli.ts` | The `mcp-skills` bin: stdio bridged to the local daemon, `serve`, `daemon start\|stop\|status`, `export`, `import` |
 | `server/src/skills.ts` | The deployed server's `export` and `import` commands |
+| `server/src/hook.ts` | The `mcp-skills-hook` bin, a `UserPromptSubmit` hook; its own bin because `server/src/cli.ts` loads the whole server first |
+| `integrations/claude-code/mcp-skills/hooks/run.mjs`, `integrations/opencode/mcp-skills/index.js` | The plugins, each running `mcp-skills-hook` |
 | `app/src/main.tsx` | The web app |
 | `site/eleventy.config.js` | The docs site build |
 | `/mcp`, `/mcp/w/<slug>` | MCP endpoints (`server/src/gateway/routes.ts::createSkillDoor`) |
@@ -125,6 +134,7 @@ Not edited by hand.
 | `server/drizzle/` | `npm run db:generate`, from `server/src/db/tables/` | Yes: migrations are applied on boot |
 | `server/src/gateway/__snapshots__/` | Vitest, `npx vitest run -u` | Yes: the snapshots are the tests' expectations |
 | `server/dist/`, `app/dist/`, `app/storybook-static/`, `site/_site/` | `npm run build`, `npm run build-storybook`, the site's `npm run build` | No |
+| `bench/disk-vs-mcp/results/` | The benchmark's `run.py`, given that folder | No |
 | `app/src/components/ui/`, the root files of `app/src/components/`, `app/cubeui-*.css` and the listed `app/src/lib/` files | Vendored from shadcn/ui and cubeui; the list is the last override in `biome.json` | Yes |
 | `.claude/skills/cubeui/` | Vendored with cubeui | Yes |
 
@@ -136,5 +146,6 @@ None of the generated paths in git is marked `linguist-generated` yet: there is 
 | Environment | Runs on | Released by |
 |---|---|---|
 | Docker image | `ghcr.io/cubicecho/mcp-skills-manager` and Docker Hub `vantreeseba/mcp-skills-manager`, with Postgres by `docker-compose.yml`, or alone on PGlite by `docker-compose.local.yml` | semantic-release on `main` after CI passes (`.github/workflows/release.yml`, `.releaserc.json`), which tags the version and pushes the image |
-| `mcp-skills` bin | Node 26+ on a person's computer, from a built checkout (the root `package.json` `bin`) | The same release; no npm publish (`npmPublish: false`) |
+| `mcp-skills` and `mcp-skills-hook` bins | Node 26+ on a person's computer, from a built checkout (the root `package.json` `bin`) | The same release; no npm publish (`npmPublish: false`) |
+| Claude Code plugin | Installed from this repo as a marketplace (`.claude-plugin/marketplace.json`) | Whatever is on `main`; check it with `claude plugin validate .` |
 | Docs site | GitHub Pages, `https://cubicecho.github.io/mcp-skills-manager/` | `.github/workflows/pages.yml` on a push to `main` that changes `site/` |
