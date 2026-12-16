@@ -1,0 +1,57 @@
+{
+  "name": "mcp-skills",
+  "version": "0.1.0",
+  "description": "Searches an MCP Skills Manager endpoint with each prompt and adds the matching skills to the session's context before the model's first turn",
+  "author": { "name": "cubicecho" },
+  "homepage": "https://github.com/cubicecho/mcp-skills-manager",
+  "repository": "https://github.com/cubicecho/mcp-skills-manager",
+  "license": "MIT",
+  "keywords": ["skills", "mcp", "hook", "UserPromptSubmit"],
+  "userConfig": {
+    "url": {
+      "type": "string",
+      "title": "Skills endpoint",
+      "description": "The MCP endpoint to search: a skills server's /mcp or /mcp/w/<workspace>, or an mcp-router endpoint that aggregates one",
+      "required": true
+    },
+    "mode": {
+      "type": "string",
+      "title": "Mode",
+      "description": "hint: the best matches as one line each, for the agent to load. load: the same, plus the best match in full when it clearly outranks the rest",
+      "options": ["hint", "load"],
+      "default": "hint"
+    },
+    "api_key": {
+      "type": "string",
+      "title": "API key",
+      "description": "The key to send, when the endpoint asks for one",
+      "sensitive": true
+    },
+    "limit": {
+      "type": "number",
+      "title": "Matches",
+      "description": "Most matches to list",
+      "default": 3,
+      "min": 1,
+      "max": 20
+    },
+    "timeout": {
+      "type": "number",
+      "title": "Timeout (ms)",
+      "description": "How long to wait for the server before adding nothing",
+      "default": 3000,
+      "min": 100,
+      "max": 10000
+    },
+    "tool": {
+      "type": "string",
+      "title": "Search tool",
+      "description": "Only when the endpoint aggregates several skills servers: the search tool to call, e.g. work__search_skills"
+    },
+    "command": {
+      "type": "string",
+      "title": "Hook command",
+      "description": "How to run the hook when mcp-skills-hook is not on the PATH, e.g. node /opt/mcp-skills-manager/server/dist/hook.js"
+    }
+  }
+}

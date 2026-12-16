@@ -224,6 +224,22 @@ hook lists the endpoint's tools and takes `search_skills` bare or as `<server>__
 the load tool under the same prefix. When the endpoint aggregates more than one skills server, name the one to search
 with `--tool` (e.g. `--tool work__search_skills`). `--mode load` against a server older than `load_best` gives the hint.
 
+### Claude Code plugin
+
+[`integrations/claude-code/mcp-skills`](integrations/claude-code/mcp-skills) installs the hook for you, with its
+settings in a form instead of a command line. This repo is its marketplace:
+
+```
+/plugin install mcp-skills --marketplace cubicecho/mcp-skills-manager
+```
+
+(Before Claude Code 2.1.275: `/plugin marketplace add cubicecho/mcp-skills-manager`, then
+`/plugin install mcp-skills@mcp-skills-manager`.) Installing asks for the endpoint; the mode, API key (kept in Claude
+Code's credential store), number of matches, timeout and `--tool` are optional, and `/plugin configure
+mcp-skills@mcp-skills-manager` changes them later. The plugin runs `mcp-skills-hook`, so install that first (above);
+when it is not on the PATH, set the plugin's *Hook command*, e.g. `node /opt/mcp-skills-manager/server/dist/hook.js`.
+Like the hook, it adds nothing when the server is down or the hook is missing, and never stops the prompt.
+
 ### OpenCode prompt plugin
 
 [`integrations/opencode/mcp-skills`](integrations/opencode/mcp-skills) does the same in OpenCode: a plugin on its

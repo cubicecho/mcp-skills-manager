@@ -87,7 +87,9 @@ prompt survives an edit. `mcp-skills-hook` (`server/src/hook.ts`, logic in `hook
 `UserPromptSubmit` hook over `search_skills`; it is its own bin because `cli.ts` loads the whole server first. It
 finds the tool by listing (`findSkillTools`: bare, or `<server>__search_skills` behind an aggregate such as mcp-router),
 and sends `load_best` only in `load` mode and only when the tool's schema has it, as older servers refuse it.
-`integrations/opencode/mcp-skills` is the same for OpenCode: a dependency-free plugin on its `prompt` hook (V1
+`integrations/claude-code/mcp-skills` packages it as a Claude Code plugin (marketplace: the root
+`.claude-plugin/marketplace.json`): its options reach `hooks/run.mjs` as `CLAUDE_PLUGIN_OPTION_*`, and only the ones set
+become the hook's flags. Check it with `claude plugin validate .`. `integrations/opencode/mcp-skills` is the same for OpenCode: a dependency-free plugin on its `prompt` hook (V1
 `chat.message`) that runs that bin and appends its `additionalContext` to the prompt, so the hook stays the one place
 that searches and words the context.
 A skill authored **via a workspace endpoint** is scoped to that workspace by default: written with a

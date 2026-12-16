@@ -1,0 +1,13 @@
+{
+  "name": "mcp-skills-manager",
+  "description": "Claude Code plugins for MCP Skills Manager",
+  "owner": { "name": "cubicecho", "url": "https://github.com/cubicecho" },
+  "plugins": [
+    {
+      "name": "mcp-skills",
+      "source": "./integrations/claude-code/mcp-skills",
+      "description": "Searches an MCP Skills Manager endpoint with each prompt and adds the matching skills to the session's context",
+      "category": "productivity"
+    }
+  ]
+}
