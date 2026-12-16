@@ -84,7 +84,9 @@ as a second content block when it clearly outranks the next (`clearMatch`, `CLEA
 counted as a load. A loader endpoint sends MCP `instructions` (`serverInstructions` in `meta-tools.ts`) unless
 `settings.loaderInstructions` is off; they name nothing that changes, such as a count, so a client's cached system
 prompt survives an edit. `mcp-skills-hook` (`server/src/hook.ts`, logic in `hook/prompt-hook.ts`) is a Claude Code
-`UserPromptSubmit` hook over `search_skills`; it is its own bin because `cli.ts` loads the whole server first.
+`UserPromptSubmit` hook over `search_skills`; it is its own bin because `cli.ts` loads the whole server first. It
+finds the tool by listing (`findSkillTools`: bare, or `<server>__search_skills` behind an aggregate such as mcp-router),
+and sends `load_best` only in `load` mode and only when the tool's schema has it, as older servers refuse it.
 `integrations/opencode/mcp-skills` is the same for OpenCode: a dependency-free plugin on its `prompt` hook (V1
 `chat.message`) that runs that bin and appends its `additionalContext` to the prompt, so the hook stays the one place
 that searches and words the context.

@@ -14,6 +14,8 @@ Options:
   --mode hint|load   hint (default): the best matches as catalogue lines, for the agent to load;
                      load: the same, plus the best match in full when it clearly outranks the rest
   --key <key>        The API key to send
+  --tool <name>      The search tool, when the endpoint lists several (e.g. an mcp-router aggregate with two
+                     skills servers); found by itself otherwise, bare or as <server>__search_skills
   --limit <n>        Most matches to list (3)
   --timeout <ms>     How long to wait for the server (3000)
   -h, --help         Show this`;

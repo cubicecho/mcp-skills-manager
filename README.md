@@ -219,6 +219,11 @@ between the task and its skill. It fails open: a server that is down or slower t
 `--key` sends an API key, `--limit` sets how many matches to list (3). It runs as its own bin, not as a command of
 `mcp-skills`, so a prompt waits only for the search (about half a second on a LAN), not for the whole server to load.
 
+`--url` can also be an [mcp-router](https://github.com/cubicecho/mcp-router) endpoint that aggregates this server: the
+hook lists the endpoint's tools and takes `search_skills` bare or as `<server>__search_skills`, and points the agent at
+the load tool under the same prefix. When the endpoint aggregates more than one skills server, name the one to search
+with `--tool` (e.g. `--tool work__search_skills`). `--mode load` against a server older than `load_best` gives the hint.
+
 ### OpenCode prompt plugin
 
 [`integrations/opencode/mcp-skills`](integrations/opencode/mcp-skills) does the same in OpenCode: a plugin on its

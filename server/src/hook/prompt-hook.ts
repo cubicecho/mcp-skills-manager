@@ -4,7 +4,7 @@ import { parseArgs } from 'node:util';
 import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client';
 import { errorMessage } from '../core/errors.ts';
 import { SERVER_VERSION } from '../core/version.ts';
-import { SEARCH_TOOL_NAME } from '../gateway/meta-tools.ts';
+import { LOAD_TOOL_NAME, SEARCH_TOOL_NAME } from '../gateway/meta-tools.ts';
 
 /** What the hook puts in context. */
 export const HookMode = {
@@ -22,6 +22,11 @@ export interface HookOptions {
   url: string;
   /** An API key to send, when the endpoint asks for one. */
   key?: string;
+  /**
+   * The search tool's name, when the endpoint lists more than one: an aggregate such as mcp-router prefixes each
+   * server's tools (`<server>__search_skills`). Left out, the hook finds it.
+   */
+  tool?: string;
   mode: HookMode;
   /** Most matches to list. */
   limit: number;
@@ -39,6 +44,12 @@ export const HOOK_DEFAULTS = Object.freeze({
 /** What the search answers when nothing matched (`renderSearchHits`). */
 const NO_HITS = 'No skills.';
 
+/** What sits between a server's name and its tool's in an aggregate such as mcp-router. */
+const NAMESPACE_SEPARATOR = '__';
+
+/** The argument that has the search return the best match whole; older servers do not take it. */
+const LOAD_BEST_ARG = 'load_best';
+
 /** Claude Code's name for the hook event this answers. */
 const HOOK_EVENT = 'UserPromptSubmit';
 
@@ -55,6 +66,7 @@ export function parseHookArgs(args: string[]): HookOptions {
     options: {
       url: { type: 'string' },
       key: { type: 'string' },
+      tool: { type: 'string' },
       mode: { type: 'string', default: HOOK_DEFAULTS.mode },
       limit: { type: 'string', default: String(HOOK_DEFAULTS.limit) },
       timeout: { type: 'string', default: String(HOOK_DEFAULTS.timeoutMs) },
@@ -75,9 +87,64 @@ export function parseHookArgs(args: string[]): HookOptions {
   return {
     url: values.url,
     ...(values.key === undefined ? {} : { key: values.key }),
+    ...(values.tool === undefined ? {} : { tool: values.tool }),
     mode: values.mode as HookMode,
     limit,
     timeoutMs,
+  };
+}
+
+/** The tools the hook calls on an endpoint, by the names it lists them under. */
+export interface SkillTools {
+  /** The search tool. */
+  search: string;
+  /** The tool that loads a skill by name; an endpoint that serves each skill as its own tool has none. */
+  load?: string;
+  /** Whether the search takes `load_best`. */
+  loadsBest: boolean;
+}
+
+/** A tool as `tools/list` gives it, as far as the hook reads it. */
+interface ListedTool {
+  name: string;
+  inputSchema?: { properties?: Record<string, unknown> };
+}
+
+/**
+ * Finds the skill tools among an endpoint's tools.
+ *
+ * @param tools - What the endpoint lists.
+ * @param wanted - The search tool's name, when the command line gave one.
+ * @returns The tools to call.
+ * @throws Error when there is no search tool, or several and none was named.
+ *
+ * @remarks
+ * A skills endpoint lists `search_skills`; an aggregate such as mcp-router lists it as `<server>__search_skills`.
+ * The load tool is looked for under the same prefix.
+ */
+export function findSkillTools(tools: readonly ListedTool[], wanted?: string): SkillTools {
+  const candidates = tools.filter((tool) =>
+    wanted === undefined
+      ? tool.name === SEARCH_TOOL_NAME || tool.name.endsWith(`${NAMESPACE_SEPARATOR}${SEARCH_TOOL_NAME}`)
+      : tool.name === wanted,
+  );
+  const bare = candidates.find((tool) => tool.name === SEARCH_TOOL_NAME);
+  const search = bare ?? (candidates.length === 1 ? candidates[0] : undefined);
+  if (search === undefined) {
+    const names = candidates.map((tool) => tool.name).join(', ');
+    throw new Error(
+      candidates.length === 0
+        ? `the endpoint lists no ${wanted ?? SEARCH_TOOL_NAME} tool`
+        : `the endpoint lists several search tools (${names}); name one with --tool`,
+    );
+  }
+  const prefix = search.name.slice(0, search.name.length - SEARCH_TOOL_NAME.length);
+  const loadName = search.name.endsWith(SEARCH_TOOL_NAME) ? `${prefix}${LOAD_TOOL_NAME}` : undefined;
+  const load = tools.find((tool) => tool.name === loadName);
+  return {
+    search: search.name,
+    ...(load === undefined ? {} : { load: load.name }),
+    loadsBest: Object.hasOwn(search.inputSchema?.properties ?? {}, LOAD_BEST_ARG),
   };
 }
 
@@ -86,17 +153,19 @@ export function parseHookArgs(args: string[]): HookOptions {
  *
  * @param texts - The search result's text blocks: the hit list, then the best match's skill when it was loaded.
  * @param url - The endpoint searched, so the agent knows which server the skills are on.
+ * @param loadTool - The name the endpoint lists its load tool under, if it has one.
  * @returns The context to add, or undefined when nothing matched.
  */
-export function hookContext(texts: readonly string[], url: string): string | undefined {
+export function hookContext(texts: readonly string[], url: string, loadTool?: string): string | undefined {
   const [list, loaded] = texts;
   if (list === undefined || list.trim() === NO_HITS) {
     return undefined;
   }
   if (loaded === undefined) {
+    const how = loadTool === undefined ? 'with its own tool' : `with \`${loadTool}\` and its name`;
     return [
       `Skills that may cover this request, found by searching the skills server at ${url} with it. If one applies, ` +
-        'load it before you start (`load_skill` with its name, or its own tool) and follow it.',
+        `load it before you start (${how}) and follow it.`,
       '',
       list,
     ].join('\n');
@@ -116,20 +185,25 @@ export function hookContext(texts: readonly string[], url: string): string | und
  *
  * @param options - The hook's settings.
  * @param prompt - What the person asked.
- * @returns The search result's text blocks.
+ * @returns The search result's text blocks, and the tools it found.
  */
-async function searchSkills(options: HookOptions, prompt: string): Promise<string[]> {
+async function searchSkills(options: HookOptions, prompt: string): Promise<SkillTools & { texts: string[] }> {
   const headers: Record<string, string> = options.key === undefined ? {} : { Authorization: `Bearer ${options.key}` };
   const transport = new StreamableHTTPClientTransport(new URL(options.url), { requestInit: { headers } });
   const client = new Client({ name: 'mcp-skills-hook', version: SERVER_VERSION });
   try {
     await client.connect(transport);
+    const tools = findSkillTools((await client.listTools()).tools, options.tool);
+    // Sent only when wanted and taken: a server older than `load_best` refuses an argument it does not know.
+    const isLoadAsked = options.mode === HookMode.Load && tools.loadsBest;
     const result = await client.callTool({
-      name: SEARCH_TOOL_NAME,
-      arguments: { query: prompt, limit: options.limit, load_best: options.mode === HookMode.Load },
+      name: tools.search,
+      arguments: { query: prompt, limit: options.limit, ...(isLoadAsked ? { [LOAD_BEST_ARG]: true } : {}) },
     });
     const blocks = result.content as { type: string; text?: string }[];
-    return blocks.flatMap((block) => (block.type === 'text' && block.text !== undefined ? [block.text] : []));
+    const texts = blocks.flatMap((block) => (block.type === 'text' && block.text !== undefined ? [block.text] : []));
+    // In hint mode only the list is kept, even when the server's own setting loaded the best match.
+    return { texts: options.mode === HookMode.Load ? texts : texts.slice(0, 1), ...tools };
   } finally {
     await client.close();
   }
@@ -167,8 +241,8 @@ export async function runPromptHook(options: HookOptions, event: string): Promis
   }
   const clock = deadline(options.timeoutMs);
   try {
-    const texts = await Promise.race([searchSkills(options, prompt), clock.expired]);
-    const context = hookContext(texts, options.url);
+    const found = await Promise.race([searchSkills(options, prompt), clock.expired]);
+    const context = hookContext(found.texts, options.url, found.load);
     if (context === undefined) {
       return '';
     }

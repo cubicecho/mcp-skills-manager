@@ -6,13 +6,14 @@
 //
 //   "plugins": [{ "package": "./path/to/mcp-skills", "options": { "url": "https://skills.lan/mcp/w/backend", "mode": "load" } }]
 //
-// Options: `url` (required), `mode` (hint | load), `key`, `limit`, `timeout`, as the hook takes them, and `command`,
-// the hook to run when `mcp-skills-hook` is not on the PATH (a string, or an array such as ["node", ".../hook.js"]).
+// Options: `url` (required), `mode` (hint | load), `key`, `limit`, `timeout`, `tool`, as the hook takes them, and
+// `command`, the hook to run when `mcp-skills-hook` is not on the PATH (a string, or an array such as
+// ["node", ".../hook.js"]).
 import { spawn } from 'node:child_process';
 
 const DEFAULT_COMMAND = ['mcp-skills-hook'];
 /** The options handed to the hook as `--<name> <value>`. */
-const HOOK_FLAGS = ['url', 'mode', 'key', 'limit', 'timeout'];
+const HOOK_FLAGS = ['url', 'mode', 'key', 'limit', 'timeout', 'tool'];
 
 /**
  * Searches the endpoint with a prompt through the hook.
