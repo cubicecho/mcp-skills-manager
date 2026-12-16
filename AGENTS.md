@@ -127,8 +127,7 @@ announcement (`_mcp._tcp`) is opt-in: `settings.lanAdvertise`, default false.
 `change` event (a toggle in the UI writes the settings, so it arrives there too),
 and it closes first on shutdown so the goodbye goes out.
 
-Monorepo (npm workspaces): `shared/` (zod schemas + types — the contract),
-`server/` (Express 5 + graphql-yoga + `@cubicecho/mcp-host`), `app/` (React + Vite + shadcn/ui).
+A monorepo of npm workspaces; its packages and folders are in the [map](_agents/map.md).
 
 ## Project notes
 

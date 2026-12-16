@@ -34,8 +34,9 @@ so a trap can no longer happen, remove its entry.
   row; better-auth wraps errors with that as their cause (`f562dc5`, `609348e`).
 - **Avoid it by:** logging every caught error through `server/src/core/errors.ts::loggableError`,
   and better-auth through `server/src/auth/log.ts::logAuth`. Never log a request body.
-- **Where:** `server/src/core/errors.ts::loggableError`, `server/src/auth/log.ts` · The CI `boot`
-  job fails when a secret it made appears in the log (`.github/workflows/ci.yml`).
+- **Where:** `server/src/core/errors.ts::loggableError`, `server/src/auth/log.ts`,
+  `server/src/gateway/routes.ts::createSkillDoor` (still logs `errorMessage` raw) · The CI `boot`
+  job fails when a secret it made appears in the log (`.github/workflows/ci.yml`) · Tracked as: #74
 
 ## Two orders for names give two answers to which skill keeps a name
 
@@ -43,7 +44,8 @@ so a trap can no longer happen, remove its entry.
   prompt name in one place and the other elsewhere.
 - **Cause:** names were sorted in code-unit order in one place and with `localeCompare` in
   another (`86b0b65`).
-- **Avoid it by:** sorting skills, tool names, prompt names and file paths only with
-  `server/src/skills/skill-name.ts::byName` (or its `ORDER_LOCALE`), never with a bare `sort()`.
+- **Avoid it by:** ordering skills, tool names, prompt names and file paths on the server only with
+  `server/src/skills/skill-name.ts::byName` (or its `ORDER_LOCALE`). A bare `sort()` is safe only
+  where the order decides nothing, such as comparing two sets.
 - **Where:** `server/src/skills/skill-name.ts::byName`, `server/src/skills/skill-view.ts::skillToolNames`,
-  `server/src/gateway/skill-prompts.ts::listPromptRefs`
+  `server/src/gateway/skill-prompts.ts::listPromptRefs` · Tracked as: #75
