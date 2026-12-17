@@ -200,7 +200,7 @@ npm run db:up / db:down  # a local Postgres (docker-compose.dev.yml)
 
 | Choice | Why |
 | --- | --- |
-| **Biome** | Single formatter+linter on the org config: `useImportType`, `noUnusedImports`, `useBlockStatements`, `noMagicNumbers`, kebab-case filenames, and `no-negation.grit` (negate a logic check with `=== false`, not `!`). Vendored cubeui files are excluded |
+| **Biome** | Single formatter+linter on the org config: `useImportType`, `noUnusedImports`, `useBlockStatements`, `noMagicNumbers`, kebab-case filenames, `no-negation.grit` (negate a logic check with `=== false`, not `!`), and `raw-error-log.grit` (log an error only through `loggableError`). Vendored cubeui files are excluded |
 | **Express 5 + `@cubicecho/mcp-host` (MCP SDK 2)** | `/mcp` is one mcp-host door (`createSkillDoor` in `gateway/routes.ts`, closed on shutdown): 2026-07-28 requests per request, `server/discover` among them, and 2025-era ones without sessions. Only with `httpLiveUpdates` (or on the daemon) does a 2025-era request go, by `isLegacyRequest`, to `McpSessionManager`'s own `NodeStreamableHTTPServerTransport` sessions instead. Import SDK names from mcp-host; `@modelcontextprotocol/server` and `/node` are listed only for what it does not re-export (`Server`, `ProtocolError`, the session transport). The CLI entry (`server/src/cli.ts`) bridges stdio to a local daemon's `/mcp` through `@cubicecho/mcp-daemon`. One low-level `Server` per request or session exposing tools + resources. Tests run on both eras with `BOTH_ERAS` from `@cubicecho/mcp-host/testing`; `@modelcontextprotocol/client` is for the tests only |
 | **Drizzle `1.0.0-rc.5`** | Everything that is kept. Two entry points, never a fallback between them: `index.ts` (Docker) requires `DATABASE_URL` — a Postgres 18+ URL (`db/postgres.ts`), or `local` for the embedded PGlite under `DATA_DIR` (`db/pglite.ts`, imported only on that branch); `cli.ts` (the bin) opens PGlite in `DATA_DIR/pg` and ignores `DATABASE_URL`, since an agent may run in a project that sets its own. PGlite is pinned: its Postgres major must equal compose's, as it holds users' data. Boot refuses a database with migrations it does not know |
 | **graphql-yoga 6 + @vantreeseba/drizzle-graphql** | `/graphql`: reads generated from the tables, no generated write; every mutation is hand-written in `server/src/graphql/resolvers.ts` |
@@ -228,7 +228,8 @@ as the local admin (`signInLocally`) and leave `/mcp` open.
   found by looking.
 - **The tables of signing in are never generated into GraphQL** (`PRIVATE_TABLES`).
 - **No secret is logged.** better-auth logs through `auth/log.ts`, errors through `loggableError`: a failed query's
-  message holds its values.
+  message holds its values. `raw-error-log.grit` refuses a `console.*` call given `errorMessage(err)` or a caught error
+  that has not been through it; it cannot see a message first put in a variable.
 - In the app, `lib/session.ts` holds the session. One that ends is asked for over the page (`SignInGate`), which stays
   mounted with its unsaved edits.
 
