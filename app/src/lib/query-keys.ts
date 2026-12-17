@@ -1,5 +1,10 @@
-/** TanStack Query keys for everything cached. A skill's own are by id, which a rename leaves as it is, and put
- * the id third: `useDeleteSkill` keeps the deleted skill's keys out of its refetch by that position. */
+/**
+ * TanStack Query keys for everything cached.
+ *
+ * @remarks
+ * A skill's own keys are by id, which a rename leaves as it is, and put the id third: `useDeleteSkill` keeps the
+ * deleted skill's keys out of its refetch by that position.
+ */
 export const queryKeys = {
   status: ['status'] as const,
   settings: ['settings'] as const,
