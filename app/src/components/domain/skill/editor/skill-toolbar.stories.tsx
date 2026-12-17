@@ -23,6 +23,7 @@ const meta = {
       },
       SyncSkill: { syncSkill: { changed: false, skill: skillRow({ source: SOURCE_ROW }) } },
       [`GET /api/skills/${A_SKILL_ID}/export`]: new Blob(['zip']),
+      DeleteSkill: { deleteSkill: A_SKILL_ID },
     },
   },
 } satisfies Meta<typeof SkillToolbar>;
@@ -85,5 +86,25 @@ export const SyncsALinkedSkill: Story = {
     await expect(apiRequest).toHaveBeenCalledWith('SyncSkill', { id: A_SKILL_ID });
     await expect(body.queryByRole('button', { name: 'New file' })).toBeNull();
     await expect(body.queryByRole('button', { name: 'Link to Git source' })).toBeNull();
+  },
+};
+
+/** Deleting from the skill's own page asks first, then says it is done. */
+export const DeletesTheSkill: Story = {
+  play: async ({ canvasElement }) => {
+    const body = within(canvasElement.ownerDocument.body);
+    await userEvent.click(await body.findByRole('button', { name: 'Delete commit-messages' }));
+    await userEvent.click(await body.findByRole('button', { name: 'Delete' }));
+    await expect(apiRequest).toHaveBeenCalledWith('DeleteSkill', { id: A_SKILL_ID, baseVersion: 3 });
+    await expect(await body.findByText('Deleted commit-messages')).toBeVisible();
+  },
+};
+
+/** The git lock is on content: a linked skill can still be deleted. */
+export const DeletesALinkedSkill: Story = {
+  args: { skill: aSkill({ source: A_SOURCE }) },
+  play: async ({ canvasElement }) => {
+    const body = within(canvasElement.ownerDocument.body);
+    await expect(await body.findByRole('button', { name: 'Delete commit-messages' })).toBeEnabled();
   },
 };
