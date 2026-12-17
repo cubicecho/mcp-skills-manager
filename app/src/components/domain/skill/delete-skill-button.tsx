@@ -3,12 +3,7 @@ import type { SkillSummary } from '@/lib/api';
 import { useDeleteSkill } from '@/lib/queries';
 import { useToasts } from '@/lib/toast';
 
-/**
- * Deletes a skill, the version the reader sees, once they have confirmed it.
- *
- * @param props - The skill, and what to do once it is gone.
- * @returns The button, named "Delete <name>".
- */
+/** Deletes a skill at the version the reader sees, once they confirm it; the button is named "Delete <name>". */
 export function DeleteSkillButton({
   skill,
   onDeleted,

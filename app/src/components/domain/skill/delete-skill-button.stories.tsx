@@ -45,6 +45,7 @@ export const DeletesTheVersionShown: Story = {
   },
 };
 
+/** A refused delete says why, and the skill stays. */
 export const SaysWhyADeleteWasRefused: Story = {
   parameters: {
     api: { DeleteSkill: apiError(HttpStatus.Conflict, 'Skill "commits" has changed', ApiErrorCode.StaleEdit) },
