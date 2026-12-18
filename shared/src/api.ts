@@ -203,6 +203,8 @@ export const apiErrorSchema = z.object({
   detail: z.string().optional(),
   /** Names a failure a client handles; absent on the others. */
   code: z.enum(ApiErrorCode).optional(),
+  /** The id an unexpected failure is logged under, to find it by; only on a 500. */
+  requestId: z.string().optional(),
 });
 /** The body of a non-2xx response. */
 export type ApiError = z.infer<typeof apiErrorSchema>;

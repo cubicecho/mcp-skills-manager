@@ -1,8 +1,12 @@
+import { randomUUID } from 'node:crypto';
 import type { ApiError } from '@mcp-skills/shared';
 import { HttpStatus } from '@mcp-skills/shared';
 import type { NextFunction, Request, Response } from 'express';
 import { ZodError, z } from 'zod';
 import { HttpError, loggableError } from '../core/errors.ts';
+
+/** The header a 500 names its logged error's id in, as /graphql does. */
+const REQUEST_ID_HEADER = 'X-Request-Id';
 
 /** What body-parser failed at, by the type it gives its error. */
 const BODY_FAILURES: Readonly<Record<string, string>> = Object.freeze({
@@ -20,7 +24,7 @@ const bodyErrorSchema = z.object({ type: z.string(), status: z.literal(BODY_STAT
  * Renders every thrown error as the JSON envelope { error, detail?, code? }.
  *
  * @param err - What was thrown: a ZodError answers 400, an HttpError and a body that cannot be read their own status,
- * anything else 500.
+ * anything else 500 with the id it is logged under.
  * @param _req - Unused.
  * @param res - The response to end.
  * @param _next - Unused; Express tells an error middleware by its four parameters.
@@ -49,7 +53,10 @@ export function errorMiddleware(err: unknown, _req: Request, res: Response, _nex
     res.status(body.data.status).json({ error });
     return;
   }
-  console.error('Unhandled API error:', loggableError(err));
+  const requestId = randomUUID();
+  console.error('[api]', requestId, 'Unhandled API error:', loggableError(err));
   // The cause stays in the log: its message can name paths and internals the caller has no use for.
-  res.status(HttpStatus.InternalServerError).json({ error: 'Internal server error' });
+  res.setHeader(REQUEST_ID_HEADER, requestId);
+  const answer: ApiError = { error: 'Internal server error', requestId };
+  res.status(HttpStatus.InternalServerError).json(answer);
 }
