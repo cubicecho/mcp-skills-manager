@@ -35,7 +35,7 @@ export const STORE_DEFAULTS: Readonly<StoreSettings> = Object.freeze({ changeDeb
 export interface BackupSettings {
   /** Largest body the backup routes accept, as `express.raw` reads it: a whole server as one .zip. */
   bodyLimit: string;
-  /** Most bytes the entries of an uploaded backup may unpack to, all together: 2 GiB. */
+  /** Most bytes the entries of an uploaded backup may unpack to, all together. */
   maxUnpackedBytes: number;
   /** Most entries an uploaded backup may hold. */
   maxEntries: number;
@@ -61,7 +61,7 @@ export const GRAPHQL_DEFAULTS: Readonly<GraphQLSettings> = Object.freeze({ bodyL
 export interface GitSettings {
   /** How long one git command may run. */
   timeoutMs: number;
-  /** Most output one git command may write before it is cut off: 16 MiB. */
+  /** Most output one git command may write before it is cut off. */
   maxBufferBytes: number;
   /** How much of git's stderr is kept for an error's detail, in characters. */
   stderrTailLength: number;
@@ -134,7 +134,7 @@ export const SIGN_IN_DEFAULTS: Readonly<SignInSettings> = Object.freeze({
 
 /** Settings for the export and import commands' calls to a running server. */
 export interface TransferSettings {
-  /** How long one call may take, its body included, before the server counts as not answering: 10 minutes. */
+  /** How long one call may take, its body included, before the server counts as not answering. */
   requestTimeoutMs: number;
 }
 
