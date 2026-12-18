@@ -243,7 +243,7 @@ Like the hook, it adds nothing when the server is down or the hook is missing, a
 ### OpenCode prompt plugin
 
 [`integrations/opencode/mcp-skills`](integrations/opencode/mcp-skills) does the same in OpenCode: a plugin on its
-`prompt` hook (`chat.message` in OpenCode 1) that runs `mcp-skills-hook` with each prompt and adds what it finds to the
+`prompt` hook (`chat.message` in OpenCode 1) that searches the endpoint with each prompt and adds what it finds to the
 message, after the prompt in a `<skills>` block. It takes the hook's settings as options:
 
 ```json
@@ -257,9 +257,36 @@ message, after the prompt in a `<skills>` block. It takes the hook's settings as
 }
 ```
 
-`key`, `limit` and `timeout` pass through too, and `command` names the hook when `mcp-skills-hook` is not on the PATH
-(e.g. `["node", "/opt/mcp-skills-manager/server/dist/hook.js"]`). Unlike Claude Code's hook context, the block is part
-of the message, so it shows in the session.
+`key`, `limit`, `timeout` and `tool` work as they do for the hook, and an mcp-router endpoint works the same way. The
+plugin calls the endpoint itself over `fetch`, so a host needs nothing but OpenCode; set `command` (e.g.
+`["node", "/opt/mcp-skills-manager/server/dist/hook.js"]`) to run `mcp-skills-hook` instead. Unlike Claude Code's hook
+context, the block is part of the message, so it shows in the session.
+
+On a host with no Node, Claude Code can do without the hook too: an `mcp_tool` hook calls `search_skills` on an MCP
+server Claude Code already has, and adds its answer to the context:
+
+```json
+{
+  "hooks": {
+    "UserPromptSubmit": [
+      {
+        "hooks": [
+          {
+            "type": "mcp_tool",
+            "server": "skills",
+            "tool": "search_skills",
+            "input": { "query": "${prompt}", "limit": 3 },
+            "timeout": 15
+          }
+        ]
+      }
+    ]
+  }
+}
+```
+
+Behind mcp-router, `server` is the router's entry and `tool` is `<server>__search_skills`. It adds the bare list,
+without the hook's note on how to load a skill.
 
 ## Skills
 

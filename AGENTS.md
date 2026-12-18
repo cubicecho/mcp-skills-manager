@@ -89,9 +89,11 @@ finds the tool by listing (`findSkillTools`: bare, or `<server>__search_skills` 
 and sends `load_best` only in `load` mode and only when the tool's schema has it, as older servers refuse it.
 `integrations/claude-code/mcp-skills` packages it as a Claude Code plugin (marketplace: the root
 `.claude-plugin/marketplace.json`): its options reach `hooks/run.mjs` as `CLAUDE_PLUGIN_OPTION_*`, and only the ones set
-become the hook's flags. Check it with `claude plugin validate .`. `integrations/opencode/mcp-skills` is the same for OpenCode: a dependency-free plugin on its `prompt` hook (V1
-`chat.message`) that runs that bin and appends its `additionalContext` to the prompt, so the hook stays the one place
-that searches and words the context.
+become the hook's flags. Check it with `claude plugin validate .`. Its `plugin.json` version is the package's: the
+`version` script (`scripts/sync-plugin-version.mjs`) sets it whenever `npm version` runs, as it does on each release. `integrations/opencode/mcp-skills` is the same for OpenCode: a dependency-free plugin on its `prompt` hook (V1
+`chat.message`) that appends the context to the prompt. It searches over `fetch` with a minimal MCP client, as agent
+hosts may have no Node, and mirrors `findSkillTools` and `hookContext`: change them together. With a `command` option
+it runs the bin instead.
 A skill authored **via a workspace endpoint** is scoped to that workspace by default: written with a
 `global: false` frontmatter key (which hides it from the root `/mcp` aggregate —
 see `ConfigStore.getGlobalSkills`) and appended to the workspace's member list.
@@ -189,7 +191,7 @@ npm run db:up / db:down  # a local Postgres (docker-compose.dev.yml)
 
 | Choice | Why |
 | --- | --- |
-| **Biome** | Single formatter+linter on the org config: `useImportType`, `noUnusedImports`, `useBlockStatements`, `noMagicNumbers`, kebab-case filenames, and `no-negation.grit` (negate a logic check with `=== false`, not `!`). Vendored cubeui files are excluded |
+| **Biome** | Single formatter+linter on the org config: `useImportType`, `noUnusedImports`, `useBlockStatements`, `noMagicNumbers`, and kebab-case filenames. Vendored cubeui files are excluded |
 | **Express 5 + `@cubicecho/mcp-host` (MCP SDK 2)** | `/mcp` is one mcp-host door (`createSkillDoor` in `gateway/routes.ts`, closed on shutdown): 2026-07-28 requests per request, `server/discover` among them, and 2025-era ones without sessions. Only with `httpLiveUpdates` (or on the daemon) does a 2025-era request go, by `isLegacyRequest`, to `McpSessionManager`'s own `NodeStreamableHTTPServerTransport` sessions instead. Import SDK names from mcp-host; `@modelcontextprotocol/server` and `/node` are listed only for what it does not re-export (`Server`, `ProtocolError`, the session transport). The CLI entry (`server/src/cli.ts`) bridges stdio to a local daemon's `/mcp` through `@cubicecho/mcp-daemon`. One low-level `Server` per request or session exposing tools + resources. Tests run on both eras with `BOTH_ERAS` from `@cubicecho/mcp-host/testing`; `@modelcontextprotocol/client` is for the tests and the prompt hook only |
 | **Drizzle `1.0.0-rc.5`** | Everything that is kept. Two entry points, never a fallback between them: `index.ts` (Docker) requires `DATABASE_URL` — a Postgres 18+ URL (`db/postgres.ts`), or `local` for the embedded PGlite under `DATA_DIR` (`db/pglite.ts`, imported only on that branch); `cli.ts` (the bin) opens PGlite in `DATA_DIR/pg` and ignores `DATABASE_URL`, since an agent may run in a project that sets its own. PGlite is pinned: its Postgres major must equal compose's, as it holds users' data. Boot refuses a database with migrations it does not know |
 | **graphql-yoga 6 + @vantreeseba/drizzle-graphql** | `/graphql`: reads generated from the tables, no generated write; every mutation is hand-written in `server/src/graphql/resolvers.ts` |
