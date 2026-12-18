@@ -7,7 +7,7 @@ import { drizzle } from 'drizzle-orm/pglite';
 import { migrate } from 'drizzle-orm/pglite/migrator';
 import { TESTED_POSTGRES_MAJOR } from './consts.ts';
 import { lockDataDir } from './data-dir-lock.ts';
-import { type Database, MIGRATIONS_FOLDER, requireKnownMigrations } from './database.ts';
+import { type Database, MIGRATIONS_FOLDER, requireKnownMigrations, SOLE_LEADER } from './database.ts';
 import { relations } from './relations.ts';
 
 /** The mode of a folder only its owner opens. */
@@ -35,6 +35,8 @@ function wrap(client: PGlite, location: string): PgliteDatabase {
       await requireKnownMigrations(db);
       await migrate(db, { migrationsFolder: MIGRATIONS_FOLDER });
     },
+    // The data dir's lock, or memory, already keeps every other process out.
+    leaderLock: () => SOLE_LEADER,
     close: () => client.close(),
   };
 }

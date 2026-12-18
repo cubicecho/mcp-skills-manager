@@ -34,6 +34,14 @@ changes too (`workspaces.version`): an edit or delete with a `baseVersion` that 
 transfer routes (`/local/skills` with the bridge token for the bin, `/api/transfer` with a key it makes for itself for
 `skills.js`), which read a skill by id and load one by the name it has in the bundle. `config/skill-dir.ts` reads and writes skills as files for them, for git, and for the first-start import.
 
+**Automatic export** (`SKILLS_EXPORT_DIR`, deployed server only, read in `core/config.ts`): `transfer/auto-export.ts`
+runs `transfer/folder-mirror.ts` at the start, `AUTO_EXPORT_DEFAULTS.debounceMs` after the store's `change`, and every
+`pollMs`, retrying failures with backoff. It reads the **database**, not the store's copy (`readSkillStamps`,
+`readSkillBundle`), since other servers' writes never reach this one's memory, and writes only while it holds
+`Database.leaderLock(EXPORT_LOCK)` (a Postgres session advisory lock; PGlite always holds it). The folder's
+`.mcp-skills-export.json` lists each skill's stamp and the hashes of what it wrote: an unchanged stamp is not read
+again, and only listed files still holding those bytes are ever removed. Nothing reads the folder back.
+
 **Backup and restore** (`server/src/transfer/backup.ts`, routes in `backup-routes.ts`) is the same folder's whole-server
 shape: one `.zip` — skills as folders the way `skill-dir.ts` lays them out, `git-info.json` for a linked skill instead
 of its content, `workspaces.json` and `settings.json` by scope (`skills`, `with-workspaces`, `all`; the port never
@@ -89,9 +97,11 @@ finds the tool by listing (`findSkillTools`: bare, or `<server>__search_skills` 
 and sends `load_best` only in `load` mode and only when the tool's schema has it, as older servers refuse it.
 `integrations/claude-code/mcp-skills` packages it as a Claude Code plugin (marketplace: the root
 `.claude-plugin/marketplace.json`): its options reach `hooks/run.mjs` as `CLAUDE_PLUGIN_OPTION_*`, and only the ones set
-become the hook's flags. Check it with `claude plugin validate .`. `integrations/opencode/mcp-skills` is the same for OpenCode: a dependency-free plugin on its `prompt` hook (V1
-`chat.message`) that runs that bin and appends its `additionalContext` to the prompt, so the hook stays the one place
-that searches and words the context.
+become the hook's flags. Check it with `claude plugin validate .`. Its `plugin.json` version is the package's: the
+`version` script (`scripts/sync-plugin-version.mjs`) sets it whenever `npm version` runs, as it does on each release. `integrations/opencode/mcp-skills` is the same for OpenCode: a dependency-free plugin on its `prompt` hook (V1
+`chat.message`) that appends the context to the prompt. It searches over `fetch` with a minimal MCP client, as agent
+hosts may have no Node, and mirrors `findSkillTools` and `hookContext`: change them together. With a `command` option
+it runs the bin instead.
 A skill authored **via a workspace endpoint** is scoped to that workspace by default: written with a
 `global: false` frontmatter key (which hides it from the root `/mcp` aggregate —
 see `ConfigStore.getGlobalSkills`) and appended to the workspace's member list.
@@ -140,28 +150,17 @@ announcement (`_mcp._tcp`) is opt-in: `settings.lanAdvertise`, default false.
 `change` event (a toggle in the UI writes the settings, so it arrives there too),
 and it closes first on shutdown so the goodbye goes out.
 
-Monorepo (npm workspaces): `shared/` (zod schemas + types — the contract),
-`server/` (Express 5 + graphql-yoga + `@cubicecho/mcp-host`), `app/` (React + Vite + shadcn/ui).
+A monorepo of npm workspaces; its packages and folders are in the [map](_agents/map.md).
 
-`server/src/` holds only the entry points at its root: `index.ts` (the deployed server), `cli.ts` (the `mcp-skills` bin), `hook.ts` (the `mcp-skills-hook` bin) and
-`skills.ts` (the deployed server's export and import), each a path people run. Everything else is in a folder, with its
-tests beside it:
+## Project notes
 
-| Folder | Holds |
-| --- | --- |
-| `core/` | what every other folder reads: environment, defaults, consts, errors, version, the bin's data dir |
-| `http/` | the Express app (`createApp`), starting the server, `/healthz`, timeouts, graceful shutdown |
-| `auth/` | sign-in, sessions, API keys, the guards, the local daemon's bridge |
-| `db/` | tables, migrations, the two ways to open a database |
-| `config/` | `ConfigStore`, and skills as rows, as a tree and as files |
-| `api/` | the operator's actions, the routes for files, the error middleware |
-| `graphql/` | the schema, its permissions and resolvers |
-| `gateway/` | the MCP endpoints, their sessions, tools, prompts and resources |
-| `skills/` | pure functions on skills: names, Markdown, search, passage edits |
-| `hook/` | the Claude Code prompt hook (`mcp-skills-hook`) |
-| `sources/` | skills fetched from git |
-| `transfer/` | the export and import commands, and the whole-server backup `.zip` |
-| `discovery/` | the Server Cards and the AI Catalog |
+- [Vision](_agents/vision.md): what this is for, and what it won't do.
+- [Domain model](_agents/domain-model.md): concepts, actors, invariants, glossary.
+- [Map](_agents/map.md): packages, every source folder, entry points, generated files, and where it runs.
+- [Decisions](_agents/decisions/): why things are the way they are.
+- [Conventions](_agents/conventions.md): where this project differs from the shared coding standards. These override
+  them.
+- [Traps](_agents/traps.md): read before changing GraphQL subscriptions, logging, or how names are sorted.
 
 ## Commands
 
@@ -200,8 +199,8 @@ npm run db:up / db:down  # a local Postgres (docker-compose.dev.yml)
 
 | Choice | Why |
 | --- | --- |
-| **Biome** | Single formatter+linter on the org config: `useImportType`, `noUnusedImports`, `useBlockStatements`, `noMagicNumbers`, kebab-case filenames, `no-negation.grit` (negate a logic check with `=== false`, not `!`), and `raw-error-log.grit` (log an error only through `loggableError`). Vendored cubeui files are excluded |
-| **Express 5 + `@cubicecho/mcp-host` (MCP SDK 2)** | `/mcp` is one mcp-host door (`createSkillDoor` in `gateway/routes.ts`, closed on shutdown): 2026-07-28 requests per request, `server/discover` among them, and 2025-era ones without sessions. Only with `httpLiveUpdates` (or on the daemon) does a 2025-era request go, by `isLegacyRequest`, to `McpSessionManager`'s own `NodeStreamableHTTPServerTransport` sessions instead. Import SDK names from mcp-host; `@modelcontextprotocol/server` and `/node` are listed only for what it does not re-export (`Server`, `ProtocolError`, the session transport). The CLI entry (`server/src/cli.ts`) bridges stdio to a local daemon's `/mcp` through `@cubicecho/mcp-daemon`. One low-level `Server` per request or session exposing tools + resources. Tests run on both eras with `BOTH_ERAS` from `@cubicecho/mcp-host/testing`; `@modelcontextprotocol/client` is for the tests only |
+| **Biome** | Single formatter+linter on the org config: `useImportType`, `noUnusedImports`, `useBlockStatements`, `noMagicNumbers`, kebab-case filenames, and `raw-error-log.grit` (log an error only through `loggableError`). Vendored cubeui files are excluded |
+| **Express 5 + `@cubicecho/mcp-host` (MCP SDK 2)** | `/mcp` is one mcp-host door (`createSkillDoor` in `gateway/routes.ts`, closed on shutdown): 2026-07-28 requests per request, `server/discover` among them, and 2025-era ones without sessions. Only with `httpLiveUpdates` (or on the daemon) does a 2025-era request go, by `isLegacyRequest`, to `McpSessionManager`'s own `NodeStreamableHTTPServerTransport` sessions instead. Import SDK names from mcp-host; `@modelcontextprotocol/server` and `/node` are listed only for what it does not re-export (`Server`, `ProtocolError`, the session transport). The CLI entry (`server/src/cli.ts`) bridges stdio to a local daemon's `/mcp` through `@cubicecho/mcp-daemon`. One low-level `Server` per request or session exposing tools + resources. Tests run on both eras with `BOTH_ERAS` from `@cubicecho/mcp-host/testing`; `@modelcontextprotocol/client` is for the tests and the prompt hook only |
 | **Drizzle `1.0.0-rc.5`** | Everything that is kept. Two entry points, never a fallback between them: `index.ts` (Docker) requires `DATABASE_URL` — a Postgres 18+ URL (`db/postgres.ts`), or `local` for the embedded PGlite under `DATA_DIR` (`db/pglite.ts`, imported only on that branch); `cli.ts` (the bin) opens PGlite in `DATA_DIR/pg` and ignores `DATABASE_URL`, since an agent may run in a project that sets its own. PGlite is pinned: its Postgres major must equal compose's, as it holds users' data. Boot refuses a database with migrations it does not know |
 | **graphql-yoga 6 + @vantreeseba/drizzle-graphql** | `/graphql`: reads generated from the tables, no generated write; every mutation is hand-written in `server/src/graphql/resolvers.ts` |
 | **Node ≥26 type stripping** | Server dev runs `.ts` directly (`node --watch`), no build step; `tsc` with `rewriteRelativeImportExtensions` emits `dist/` for prod — so **use `.ts` extensions in all relative imports** in `server/` and `shared/` |
@@ -262,7 +261,8 @@ const input = createSkillRequestSchema.parse(request); // throws → BAD_USER_IN
 
 **Database writes go through `ConfigStore`,** in the order they were made (`enqueue`), and it keeps the copy everyone
 reads. `config/records.ts` and `config/skill-records.ts` map rows to the shared shapes. Nothing reads or watches skill
-files: a deployed server writes nothing to disk, and the bin's data dir holds only its database and session secret.
+files: a deployed server writes nothing to disk but the copy in `SKILLS_EXPORT_DIR`, when that is set, and the bin's data
+dir holds only its database and session secret.
 
 **Frontmatter parses leniently** (`.passthrough()`), so unknown keys survive round-trips.
 

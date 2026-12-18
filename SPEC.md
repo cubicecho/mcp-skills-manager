@@ -13,8 +13,9 @@ large. ⭐ marks the highest-leverage picks.
       disk, and `DATABASE_URL=local` runs the embedded PGlite in one container. GraphQL in place of the REST API, with plain HTTP
       left for files. People sign in through OpenID Connect and agents send API
       keys, in place of one bearer token. `export` and `import` move skills to
-      and from ordinary `SKILL.md` folders. Not done: an automatic one-way export
-      to a folder, and a search in the database (#42).
+      and from ordinary `SKILL.md` folders, and `SKILLS_EXPORT_DIR` keeps one
+      such folder a one-way copy on its own (#59). Not done: a search in the
+      database (#42).
 - [x] **B3 · Version history + diff + revert** — every save keeps the version
       before it (100 per skill); the web UI compares one with the present and
       restores it as a new version. An edit based on a version since changed is
