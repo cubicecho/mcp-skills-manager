@@ -16,7 +16,7 @@ import request from 'supertest';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { apikeys } from '../db/tables/apikeys.ts';
 import { sessions } from '../db/tables/sessions.ts';
-import { McpSessionManager } from '../gateway/session-manager.ts';
+import { SkillDoors } from '../gateway/skill-doors.ts';
 import { createApp } from '../http/app.ts';
 import { bearer, makeKey, signInDeps, signInPerson, TEST_APP_URL, type TestPerson } from '../test/sign-in.ts';
 import { useTempStore } from '../test/temp-store.ts';
@@ -60,7 +60,7 @@ describe('the doors', () => {
   let auth: Auth;
   let app: ReturnType<typeof createApp>;
   let watch: CredentialWatch;
-  let sessionManager: McpSessionManager;
+  let doors: SkillDoors;
   let person: TestPerson;
   let key: { key: string; id: string };
   let server: Server | undefined;
@@ -70,14 +70,14 @@ describe('the doors', () => {
     const deps = signInDeps(temp.db, access);
     auth = deps.auth;
     watch = new CredentialWatch(temp.db, { intervalMs: WATCH_INTERVAL_MS });
-    sessionManager = new McpSessionManager();
+    doors = new SkillDoors(temp.store, watch);
     app = createApp({
       db: temp.db,
       store: temp.store,
       port: 4321,
       appDistDir: path.join(temp.dir, 'none'),
       bridgeToken: BRIDGE,
-      sessions: sessionManager,
+      mcp: doors,
       watch,
       ...deps,
     });
@@ -115,7 +115,7 @@ describe('the doors', () => {
 
   afterEach(async () => {
     watch.close();
-    await sessionManager.closeAll();
+    await doors.close();
     server?.closeAllConnections();
     server?.close();
     server = undefined;
@@ -322,7 +322,7 @@ describe('the doors', () => {
     };
     const { client, transport } = await connect(key.key);
     expect((await client.listTools()).tools.length).toBeGreaterThan(0);
-    expect(sessionManager.size).toBe(1);
+    expect(doors.sessionIds()).toHaveLength(1);
 
     // Another key has no use for its session's id.
     const other = await makeKey(temp.db, auth);
@@ -339,7 +339,7 @@ describe('the doors', () => {
     expect(stolen.status).toBe(404);
 
     await send(`mutation { revokeApiKey(id: "${key.id}") }`, bearer(person.token));
-    await vi.waitFor(() => expect(sessionManager.size).toBe(0));
+    await vi.waitFor(() => expect(doors.sessionIds()).toEqual([]));
     await expect(client.listTools()).rejects.toThrow(/API key/);
     await client.close().catch(() => {});
   });

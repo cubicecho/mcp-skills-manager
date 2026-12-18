@@ -38,6 +38,19 @@ export const GIT_MAX_BUFFER_BYTES = 16_777_216;
 /** How much of git's stderr is kept for an error's detail, in characters. */
 export const GIT_STDERR_TAIL_LENGTH = 600;
 
+/** Settings for the 2025-era MCP sessions /mcp keeps while `httpLiveUpdates` is on, and always on the local daemon. */
+export interface LiveSessionSettings {
+  /** How long a resource update waits for a session's GET stream to open before it is dropped, in ms. */
+  streamWaitMs: number;
+  /** How long a session with no request in flight and no GET stream stays open, in ms. */
+  idleTimeoutMs: number;
+}
+
+export const LIVE_SESSION_DEFAULTS: Readonly<LiveSessionSettings> = Object.freeze({
+  streamWaitMs: 5000,
+  idleTimeoutMs: 1_800_000,
+});
+
 /** Settings for reaching Postgres. */
 export interface DatabaseSettings {
   /** How long boot waits for Postgres before giving up. `DB_CONNECT_TIMEOUT_MS` overrides it. */
