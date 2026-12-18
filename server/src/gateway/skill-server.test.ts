@@ -806,89 +806,33 @@ describe('skill-server prompts', () => {
     expect(resources.map((r) => r.uri)).toContain('skill://standards/prompts/refactor.md');
   });
 
-  it('announces a changed prompt list on a live endpoint', async () => {
-    let fire = (): void => {};
-    const client = await connect(() => PROMPT_SKILLS, {
-      ...reader,
-      onSkillsChanged: (listener) => {
-        fire = listener;
-        return () => {};
-      },
-    });
+  it('advertises prompts with listChanged on an endpoint that announces changes', async () => {
+    const client = await connect(() => PROMPT_SKILLS, { ...reader, announcesChanges: true });
     expect(client.getServerCapabilities()?.prompts).toEqual({ listChanged: true });
-    let listChanged = 0;
-    client.setNotificationHandler('notifications/prompts/list_changed', async () => {
-      listChanged += 1;
-    });
-    fire();
-    await new Promise((resolve) => setTimeout(resolve, 10));
-    expect(listChanged).toBe(1);
   });
 });
 
-describe('skill-server live updates (stdio)', () => {
-  const wireReader = {
-    readSupportingFile: async () => ({ path: '', content: '', encoding: 'utf8' as const, size: 0, binary: false }),
-  };
-
-  it('omits listChanged/subscribe when onSkillsChanged is not wired (stateless HTTP)', async () => {
+describe('skill-server live-update capabilities', () => {
+  it('advertises neither listChanged nor subscribe on an endpoint that pushes nothing', async () => {
     const client = await connect(() => SKILLS);
     expect(client.getServerCapabilities()?.resources).toEqual({});
   });
 
-  it('advertises listChanged + subscribe and pushes notifications on change', async () => {
-    let fire = (): void => {};
-    const client = await connect(() => SKILLS, {
-      ...wireReader,
-      onSkillsChanged: (listener) => {
-        fire = listener;
-        return () => {};
-      },
-    });
-    expect(client.getServerCapabilities()?.resources).toMatchObject({ listChanged: true, subscribe: true });
-
-    let listChanged = 0;
-    const updated: string[] = [];
-    client.setNotificationHandler('notifications/resources/list_changed', async () => {
-      listChanged += 1;
-    });
-    client.setNotificationHandler('notifications/resources/updated', async (n) => {
-      updated.push(n.params.uri);
-    });
-
-    await client.subscribeResource({ uri: 'skill://commit.messages' });
-    fire();
-    await new Promise((resolve) => setTimeout(resolve, 10));
-
-    expect(listChanged).toBe(1);
-    expect(updated).toEqual(['skill://commit.messages']);
+  it('advertises listChanged alone on an endpoint that announces changes but takes no subscriptions', async () => {
+    const client = await connect(() => SKILLS, { announcesChanges: true });
+    expect(client.getServerCapabilities()?.resources).toEqual({ listChanged: true });
   });
 
-  it('stops pushing resources/updated after unsubscribe (but still lists changed)', async () => {
-    let fire = (): void => {};
-    const client = await connect(() => SKILLS, {
-      ...wireReader,
-      onSkillsChanged: (listener) => {
-        fire = listener;
-        return () => {};
-      },
-    });
-    let listChanged = 0;
-    const updated: string[] = [];
-    client.setNotificationHandler('notifications/resources/list_changed', async () => {
-      listChanged += 1;
-    });
-    client.setNotificationHandler('notifications/resources/updated', async (n) => {
-      updated.push(n.params.uri);
-    });
+  it('advertises subscribe and records each subscription where the endpoint keeps them', async () => {
+    const subscriptions = new Set<string>();
+    const client = await connect(() => SKILLS, { announcesChanges: true, subscriptions });
+    expect(client.getServerCapabilities()?.resources).toEqual({ listChanged: true, subscribe: true });
 
     await client.subscribeResource({ uri: 'skill://commit.messages' });
+    await client.subscribeResource({ uri: 'skill://other' });
+    expect([...subscriptions]).toEqual(['skill://commit.messages', 'skill://other']);
     await client.unsubscribeResource({ uri: 'skill://commit.messages' });
-    fire();
-    await new Promise((resolve) => setTimeout(resolve, 10));
-
-    expect(listChanged).toBe(1);
-    expect(updated).toEqual([]);
+    expect([...subscriptions]).toEqual(['skill://other']);
   });
 });
 

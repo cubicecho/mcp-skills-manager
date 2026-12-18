@@ -1,7 +1,6 @@
 import { existsSync } from 'node:fs';
 import path from 'node:path';
 import { discoveryMiddleware } from '@cubicecho/mcp-discovery';
-import type { McpHostHandler } from '@cubicecho/mcp-host';
 import { createRateLimiter, type RateLimiter } from '@cubicecho/server-kit/auth';
 import { mountAuthRedirects } from '@cubicecho/server-kit/http';
 import { HttpStatus } from '@mcp-skills/shared';
@@ -23,7 +22,7 @@ import { errorMessage, loggableError, sendError, withoutValues } from '../core/e
 import type { DB } from '../db/database.ts';
 import { discoveryEndpoints } from '../discovery/endpoints.ts';
 import { createMcpRouter } from '../gateway/routes.ts';
-import type { McpSessionManager } from '../gateway/session-manager.ts';
+import type { SkillDoors } from '../gateway/skill-doors.ts';
 import { createGraphQLRouter, GRAPHQL_PATH } from '../graphql/handler.ts';
 import { BACKUP_API_PATH, BACKUP_LOCAL_PATH, createBackupRouter } from '../transfer/backup-routes.ts';
 import { API_TRANSFER_PATH, createTransferRouter, LOCAL_TRANSFER_PATH } from '../transfer/router.ts';
@@ -59,10 +58,8 @@ export interface AppDeps {
   store: ConfigStore;
   /** The port the server will listen on, which GraphQL's `serverStatus` reports. */
   port: number;
-  /** Serves /mcp where no live session does, so the caller can close it on shutdown. */
-  mcp?: McpHostHandler;
-  /** Holds the stateful MCP sessions, so the caller can close them on shutdown. */
-  sessions?: McpSessionManager;
+  /** Serves /mcp and holds its sessions, so the caller can close them on shutdown. */
+  mcp?: SkillDoors;
   /** The auth instance. */
   auth: Auth;
   /** Who gets in without a credential. */
@@ -225,7 +222,7 @@ export function createApp(deps: AppDeps): express.Express {
   app.use(
     '/mcp',
     letDiscoverThrough(acceptBridge(deps.bridgeToken, requireAgent)),
-    createMcpRouter({ store, watch, door: deps.mcp, sessions: deps.sessions, alwaysLive: deps.alwaysLive }),
+    createMcpRouter({ store, watch, doors: deps.mcp, alwaysLive: deps.alwaysLive }),
   );
 
   app.use((req, res, next) => {

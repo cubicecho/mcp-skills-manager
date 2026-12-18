@@ -1,6 +1,6 @@
 import type { SkillUsage } from '@mcp-skills/shared';
 import { STORE_DEFAULTS } from '../core/defaults.ts';
-import { errorMessage } from '../core/errors.ts';
+import { errorMessage, loggableError } from '../core/errors.ts';
 import type { DB } from '../db/database.ts';
 import { readUsage, writeUsage } from './records.ts';
 
@@ -122,7 +122,7 @@ export class UsageTracker {
       this.writing = this.writing
         .then(() => this.flush())
         .catch((err: unknown) => {
-          console.error(`Persisting skill usage failed: ${errorMessage(err)}`);
+          console.error(`Persisting skill usage failed: ${errorMessage(loggableError(err))}`);
         });
     }, STORE_DEFAULTS.usageFlushMs);
   }

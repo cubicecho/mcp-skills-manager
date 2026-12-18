@@ -504,8 +504,12 @@ export function useDeleteSkill() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: (skill: api.SkillBase) => api.deleteSkill(skill),
-    onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: queryKeys.skills });
+    onSuccess: (_id, skill) => {
+      // What was read of the skill itself is not asked for again: a page still showing it would find it missing.
+      void queryClient.invalidateQueries({
+        queryKey: queryKeys.skills,
+        predicate: ({ queryKey }) => queryKey[2] !== skill.id,
+      });
       void queryClient.invalidateQueries({ queryKey: queryKeys.workspaces });
       void queryClient.invalidateQueries({ queryKey: queryKeys.status });
     },

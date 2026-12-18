@@ -1,4 +1,5 @@
 import { SkillChange } from '@mcp-skills/shared';
+import { DrizzleQueryError } from 'drizzle-orm/errors';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { STORE_DEFAULTS } from '../core/defaults.ts';
 import { useTestDb } from '../test/test-db.ts';
@@ -69,6 +70,22 @@ describe('UsageTracker', () => {
     await tracker.close();
     expect(await storedCount('first')).toBe(1);
     expect(await storedCount('second')).toBe(1);
+  });
+
+  it('logs a failed write without the values of its query', async () => {
+    const secret = 'THE-SKILL-NAME';
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    const tracker = new UsageTracker(database.db);
+    vi.spyOn(database.db, 'transaction').mockRejectedValueOnce(
+      new DrizzleQueryError('update skill_usage set count = $1 where name = $2', [1, secret], new Error('disk full')),
+    );
+    tracker.record('demo');
+    await vi.advanceTimersByTimeAsync(STORE_DEFAULTS.usageFlushMs);
+    await tracker.close();
+    const lines = logged.mock.calls.map((args) => args.map(String).join(' ')).join('\n');
+    expect(lines).not.toContain(secret);
+    expect(lines).toContain('Persisting skill usage failed: A database query failed');
   });
 
   it('skips a skill that was deleted meanwhile', async () => {

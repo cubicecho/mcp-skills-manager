@@ -1,13 +1,14 @@
-import path from 'node:path';
 import { isPrivateHost } from '@cubicecho/server-kit/db';
 import { Access } from './auth/access.ts';
 import {
   appUrl,
   authSecret,
   authSecretOrEphemeral,
+  dataDir,
   isPublicLocalNetMeant,
   isSecureLocalNet,
   oidcProvider,
+  skillsExportDir,
   trustProxy,
 } from './core/config.ts';
 import { DATABASE_DEFAULTS, EnvVar } from './core/defaults.ts';
@@ -28,20 +29,23 @@ const PRODUCTION = 'production';
  *
  * @remarks
  * `DATABASE_URL` is required: a `postgres://` URL, or `local` for the embedded PGlite database under `DATA_DIR` —
- * one container and one volume, for a server on a local network. The server writes nothing else to disk:
- * everything it keeps is a database row. A port already in use ends the process with exit code 1.
+ * one container and one volume, for a server on a local network. Everything the server keeps is a database row; it
+ * writes nothing else to disk but the copy of the skills in `SKILLS_EXPORT_DIR`, when that is set. A port already in
+ * use ends the process with exit code 1.
  */
 async function main(): Promise<void> {
   // First, so a server with no database fails with a sentence before anything opens.
   const target = databaseTarget();
   const signIn = signInOptions();
   const trustedProxies = trustProxy();
+  const exportDir = skillsExportDir();
   const database = await openDatabase(target);
   await database.ensureSchema();
   const server = await startServer({
     database,
     signIn,
     trustProxy: trustedProxies,
+    exportDir,
     log: console.log,
   });
   closeOnSignal([{ label: 'server', close: () => server.close() }], {
@@ -62,7 +66,7 @@ async function openDatabase(target: DatabaseTarget): Promise<Database> {
   if (target.kind === 'pglite') {
     // Loaded here, not with the module: a Postgres run needs no PGlite, and a local one needs no client.
     const { openLocalDatabase } = await import('./db/pglite.ts');
-    return openLocalDatabase(path.resolve(process.env[EnvVar.DataDir] ?? './data'));
+    return openLocalDatabase(dataDir());
   }
   const database = openPostgres(target.url, { isProduction: process.env.NODE_ENV === PRODUCTION });
   try {
@@ -116,7 +120,8 @@ main().catch((thrown: unknown) => {
   // Without the values of a query that failed: the provider's secret is one.
   const err = loggableError(thrown);
   const reason = causeOf(err);
-  const isCauseNew = errorMessage(err).includes(reason) === false;
-  console.error(`Fatal startup error: ${errorMessage(err)}${isCauseNew ? `: ${reason}` : ''}`);
+  const message = errorMessage(err);
+  const isCauseNew = message.includes(reason) === false;
+  console.error(`Fatal startup error: ${message}${isCauseNew ? `: ${reason}` : ''}`);
   process.exit(1);
 });

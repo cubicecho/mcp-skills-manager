@@ -1,5 +1,5 @@
 import { Link } from '@tanstack/react-router';
-import { DeleteButton } from '@/components/domain/delete-button';
+import { DeleteSkillButton } from '@/components/domain/skill/delete-skill-button';
 import { useSkillFlags } from '@/components/domain/skill/use-skill-flags';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -8,23 +8,7 @@ import { Switch } from '@/components/ui/switch';
 import { Table, TableBody, TableCaption, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import type { SkillSummary } from '@/lib/api';
 import { formatCount, formatDate, joinStats } from '@/lib/format';
-import { useDeleteSkill } from '@/lib/queries';
 import { SKILL_STATUS, skillStatuses } from '@/lib/skill-status';
-import { useToasts } from '@/lib/toast';
-
-/** Deletes the row's skill, once the reader has confirmed it. */
-function DeleteSkillButton({ skill }: { skill: SkillSummary }) {
-  const toast = useToasts();
-  const remove = useDeleteSkill();
-  return (
-    <DeleteButton
-      name={skill.name}
-      title={`Delete skill "${skill.name}"?`}
-      description={`This permanently removes the skill file${skill.format === 'dir' ? ' and its directory' : ''}. It will also be dropped from any workspace that references it.`}
-      onConfirm={() => remove.mutate(skill, { onError: toast.apiError })}
-    />
-  );
-}
 
 /** The switch for whether a skill is served on the root /mcp endpoint (global) or only on its workspaces (scoped). */
 function GlobalToggle({ skill }: { skill: SkillSummary }) {

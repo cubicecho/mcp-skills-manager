@@ -1,4 +1,4 @@
-import { ProtocolError, ProtocolErrorCode, ResourceNotFoundError } from '@modelcontextprotocol/server';
+import { ProtocolError, ProtocolErrorCode } from '@cubicecho/mcp-host';
 
 /** URI scheme under which skills are exposed as MCP resources. */
 export const RESOURCE_SCHEME = 'skill';
@@ -21,10 +21,10 @@ export const SKILL_FILE_URI_TEMPLATE = `${RESOURCE_SCHEME}://{name}/{+path}`;
  * @returns The error to throw.
  *
  * @remarks
- * The SDK answers it with `-32602` and `{ uri }` as data on every protocol revision, as the modern revision of the spec requires.
+ * It is answered with `-32602` and `{ uri }` as data on every protocol revision, as the modern revision of the spec requires.
  */
-export function resourceNotFound(uri: string): ResourceNotFoundError {
-  return new ResourceNotFoundError(uri, `Unknown skill resource "${uri}"`);
+export function resourceNotFound(uri: string): ProtocolError {
+  return new ProtocolError(ProtocolErrorCode.InvalidParams, `Unknown skill resource "${uri}"`, { uri });
 }
 
 /**

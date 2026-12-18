@@ -13,8 +13,9 @@ large. ⭐ marks the highest-leverage picks.
       disk, and `DATABASE_URL=local` runs the embedded PGlite in one container. GraphQL in place of the REST API, with plain HTTP
       left for files. People sign in through OpenID Connect and agents send API
       keys, in place of one bearer token. `export` and `import` move skills to
-      and from ordinary `SKILL.md` folders. Not done: an automatic one-way export
-      to a folder, and a search in the database (#42).
+      and from ordinary `SKILL.md` folders, and `SKILLS_EXPORT_DIR` keeps one
+      such folder a one-way copy on its own (#59). Not done: a search in the
+      database (#42).
 - [x] **B3 · Version history + diff + revert** — every save keeps the version
       before it (100 per skill); the web UI compares one with the present and
       restores it as a new version. An edit based on a version since changed is
@@ -90,15 +91,18 @@ Gaps between our `skill://` resource surface and the [MCP 2025-06-18 Resources
 spec](https://modelcontextprotocol.io/specification/2025-06-18/server/resources).
 Tier 1 (metadata) and Tier 2 (stdio live updates) shipped above; the rest:
 
-- [x] **C3 · Live resource updates over HTTP** — an opt-in **stateful** mode for
-      2025-era clients of the HTTP `/mcp` endpoints (`settings.httpLiveUpdates`,
-      default off; 2026-07-28 clients are always served per request): an
-      `McpSessionManager` keeps a persistent `Server` + transport per
-      `Mcp-Session-Id` (minted on initialize), wires `onSkillsChanged` the way
-      stdio does, and pushes `notifications/resources/list_changed` +
-      `resources/updated` over the client's SSE stream. Stateless (a fresh server
-      per request) stays the default; the mode is read fresh per request so the
-      toggle needs no restart. Sessions are torn down on client disconnect/DELETE.
+- [x] **C3 · Live resource updates over HTTP** — opt-in (`settings.httpLiveUpdates`,
+      default off; always on for the daemon). `/mcp` is served through two
+      mcp-host doors built from one factory (`SkillDoors` in
+      `gateway/skill-doors.ts`): a stateless one, and a live one with
+      `legacy: 'sessions'` that keeps a session per 2025-era client
+      (`Mcp-Session-Id`). The setting is read per request to pick the door, so the
+      toggle needs no restart. A store change is pushed through the live door:
+      list changes by mcp-host's `notify` to 2025 sessions and to modern clients'
+      `subscriptions/listen` streams, and `resources/updated` to each session that
+      subscribed to the URI. A session is usable only by the credential that
+      opened it, and closes on DELETE, on that credential's revocation, on
+      shutdown or after its idle timeout.
 - [x] **C4 · Resource templates + argument completion** — `resources/templates/list`
       advertises two RFC 6570 templates (`skill://{name}` and, when file reads are
       wired, `skill://{name}/{+path}` — reserved expansion so nested paths keep their

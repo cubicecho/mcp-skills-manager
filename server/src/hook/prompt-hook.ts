@@ -3,7 +3,7 @@
 import { parseArgs } from 'node:util';
 import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client';
 import { z } from 'zod';
-import { errorMessage } from '../core/errors.ts';
+import { errorMessage, loggableError } from '../core/errors.ts';
 import { SERVER_VERSION } from '../core/version.ts';
 import { LOAD_TOOL_NAME, SEARCH_TOOL_NAME } from '../gateway/meta-tools.ts';
 
@@ -256,7 +256,7 @@ export async function runPromptHook(options: HookOptions, event: string): Promis
     }
     return JSON.stringify({ hookSpecificOutput: { hookEventName: HOOK_EVENT, additionalContext: context } });
   } catch (error) {
-    console.error(`mcp-skills hook: ${errorMessage(error)}; nothing added`);
+    console.error(`mcp-skills hook: ${errorMessage(loggableError(error))}; nothing added`);
     return '';
   } finally {
     clock.stop();
