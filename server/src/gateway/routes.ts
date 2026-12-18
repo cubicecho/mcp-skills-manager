@@ -7,7 +7,7 @@ import type { CredentialWatch } from '../auth/credential-watch.ts';
 import { isKeyless } from '../auth/discover.ts';
 import { identityOf } from '../auth/middleware.ts';
 import type { ConfigStore } from '../config/store.ts';
-import { errorMessage, sendError } from '../core/errors.ts';
+import { errorMessage, loggableError, sendError } from '../core/errors.ts';
 import { endpointDeps } from './endpoint.ts';
 import { McpSessionManager } from './session-manager.ts';
 import type { SkillServerDeps } from './skill-server.ts';
@@ -54,7 +54,7 @@ export function createSkillDoor(): McpHostHandler {
       return createSkillServer(deps);
     },
     {},
-    (err) => console.warn(`MCP request failed: ${errorMessage(err)}`),
+    (err) => console.warn(`MCP request failed: ${errorMessage(loggableError(err))}`),
   );
 }
 

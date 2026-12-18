@@ -1,6 +1,7 @@
 import type { Skill, SkillFileRead } from '@mcp-skills/shared';
 import type { SearchResult } from 'minisearch';
 import MiniSearch from 'minisearch';
+import { loggableError } from '../core/errors.ts';
 import { parseMarkdown } from './markdown.ts';
 import type { Section } from './sections.ts';
 import { splitSections } from './sections.ts';
@@ -397,7 +398,7 @@ export class SkillSearchIndex {
     this.refreshing = this.refreshing
       .then(() => this.sync())
       .catch((err: unknown) => {
-        console.error('Skill search index refresh failed:', err);
+        console.error('Skill search index refresh failed:', loggableError(err));
       });
     return this.refreshing;
   }

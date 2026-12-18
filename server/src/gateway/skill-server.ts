@@ -2,7 +2,7 @@ import type { Skill, SkillFileRead, SkillToolMode } from '@mcp-skills/shared';
 import type { Resource } from '@modelcontextprotocol/server';
 import { ProtocolError, ProtocolErrorCode, Server } from '@modelcontextprotocol/server';
 import { z } from 'zod';
-import { errorMessage } from '../core/errors.ts';
+import { errorMessage, loggableError } from '../core/errors.ts';
 import { SERVER_VERSION } from '../core/version.ts';
 import { clearMatch, SkillSearchIndex } from '../skills/search-index.ts';
 import { bundledFiles, skillToolNames } from '../skills/skill-view.ts';
@@ -599,7 +599,7 @@ function registerCompletionHandler(server: Server, deps: SkillServerDeps): void 
  */
 function notifyQuietly(method: string, sent: Promise<void>): void {
   sent.catch((err: unknown) => {
-    console.warn(`${method} notify failed: ${errorMessage(err)}`);
+    console.warn(`${method} notify failed: ${errorMessage(loggableError(err))}`);
   });
 }
 

@@ -2,7 +2,7 @@
 // The `mcp-skills-hook` bin: a Claude Code UserPromptSubmit hook that searches a skills endpoint with the prompt and
 // adds what it finds to the session's context. Its own entry, not a command of `mcp-skills`, because a hook runs on
 // every prompt and that bin loads the whole server before it reads its arguments.
-import { errorMessage } from './core/errors.ts';
+import { errorMessage, loggableError } from './core/errors.ts';
 import { hookCommand } from './hook/prompt-hook.ts';
 
 const USAGE = `Usage: mcp-skills-hook --url <mcp endpoint> [options]
@@ -29,6 +29,6 @@ hookCommand(args)
   .then((code) => process.exit(code))
   .catch((err: unknown) => {
     // A bad command line is the one failure worth stopping on; Claude Code shows it, and the prompt still goes.
-    console.error(`mcp-skills-hook: ${errorMessage(err)}\n\n${USAGE}`);
+    console.error(`mcp-skills-hook: ${errorMessage(loggableError(err))}\n\n${USAGE}`);
     process.exit(1);
   });

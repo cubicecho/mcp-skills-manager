@@ -5,6 +5,7 @@
     "clientKind": "git",
     "useIgnoreFile": true
   },
+  "plugins": ["./raw-error-log.grit"],
   "formatter": {
     "enabled": true,
     "indentStyle": "space",

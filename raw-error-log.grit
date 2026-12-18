@@ -1,0 +1,47 @@
+language js(typescript)
+
+or {
+    `console.$_($args)` where {
+        $args <: contains `errorMessage($value)` where { $value <: not `loggableError($_)` },
+        register_diagnostic(
+            span = $args,
+            message = "Log an error through loggableError: errorMessage(loggableError(err)). A failed query's message holds its values.",
+            severity = "error"
+        )
+    },
+    JsCatchClause(declaration = $p, body = $body) where {
+        $p <: contains JsIdentifierBinding() as $caught,
+        $body <: contains `console.$_($args)` where {
+            $args <: contains $caught until `loggableError($_)`,
+            register_diagnostic(
+                span = $args,
+                message = "Log a caught error through loggableError. A failed query's message holds its values.",
+                severity = "error"
+            )
+        }
+    },
+    `$_.catch($h)` where {
+        $h <: JsArrowFunctionExpression(parameters = $p, body = $body),
+        $p <: contains JsIdentifierBinding() as $caught,
+        $body <: contains `console.$_($args)` where {
+            $args <: contains $caught until `loggableError($_)`,
+            register_diagnostic(
+                span = $args,
+                message = "Log a caught error through loggableError. A failed query's message holds its values.",
+                severity = "error"
+            )
+        }
+    },
+    `$_.catch($h)` where {
+        $h <: JsFunctionExpression(parameters = $p, body = $body),
+        $p <: contains JsIdentifierBinding() as $caught,
+        $body <: contains `console.$_($args)` where {
+            $args <: contains $caught until `loggableError($_)`,
+            register_diagnostic(
+                span = $args,
+                message = "Log a caught error through loggableError. A failed query's message holds its values.",
+                severity = "error"
+            )
+        }
+    }
+}

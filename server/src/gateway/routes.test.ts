@@ -4,8 +4,9 @@ import { MODERN_PROTOCOL_VERSION } from '@cubicecho/mcp-host';
 import { BOTH_ERAS } from '@cubicecho/mcp-host/testing';
 import type { VersionNegotiationMode } from '@modelcontextprotocol/client';
 import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client';
+import { DrizzleQueryError } from 'drizzle-orm/errors';
 import express from 'express';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { CredentialWatch } from '../auth/credential-watch.ts';
 import type { ConfigStore } from '../config/store.ts';
 import type { DB } from '../db/database.ts';
@@ -78,6 +79,7 @@ describe('MCP HTTP router', () => {
   // Registered after the store's own hook, so it runs first: the server closes before its store.
   afterEach(async () => {
     await server?.close();
+    vi.restoreAllMocks();
   });
 
   describe.each(BOTH_ERAS)('%s era', (_era, connectEra) => {
@@ -114,6 +116,33 @@ describe('MCP HTTP router', () => {
       const silent = await connectEra({ fetch: (request) => fetch(request) }, { url: server.url.href });
       expect(silent.getInstructions()).toBeUndefined();
       await silent.close();
+    });
+  });
+
+  describe('a failed request', () => {
+    it('is logged without the values of the query that failed', async () => {
+      const secret = 'THE-SKILL-BODY';
+      vi.spyOn(temp.store, 'isLoaderInstructionsOn').mockImplementation(() => {
+        throw new DrizzleQueryError('insert into skills (body) values ($1)', [secret], new Error('disk full'));
+      });
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+      server = await boot(temp.db, temp.store);
+
+      const res = await fetch(server.url, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream' },
+        body: JSON.stringify({
+          jsonrpc: '2.0',
+          id: 1,
+          method: 'initialize',
+          params: { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 't', version: '0' } },
+        }),
+      });
+      await res.text();
+
+      const logged = warn.mock.calls.map((args) => args.map(String).join(' '));
+      expect(logged.join('\n')).not.toContain(secret);
+      expect(logged.some((line) => line.startsWith('MCP request failed: A database query failed'))).toBe(true);
     });
   });
 

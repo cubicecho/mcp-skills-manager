@@ -121,7 +121,8 @@ main().catch((thrown: unknown) => {
   // Without the values of a query that failed: the provider's secret is one.
   const err = loggableError(thrown);
   const reason = causeOf(err);
-  const isCauseNew = errorMessage(err).includes(reason) === false;
-  console.error(`Fatal startup error: ${errorMessage(err)}${isCauseNew ? `: ${reason}` : ''}`);
+  const message = errorMessage(err);
+  const isCauseNew = message.includes(reason) === false;
+  console.error(`Fatal startup error: ${message}${isCauseNew ? `: ${reason}` : ''}`);
   process.exit(1);
 });
