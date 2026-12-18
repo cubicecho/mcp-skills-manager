@@ -142,28 +142,17 @@ announcement (`_mcp._tcp`) is opt-in: `settings.lanAdvertise`, default false.
 `change` event (a toggle in the UI writes the settings, so it arrives there too),
 and it closes first on shutdown so the goodbye goes out.
 
-Monorepo (npm workspaces): `shared/` (zod schemas + types — the contract),
-`server/` (Express 5 + graphql-yoga + `@cubicecho/mcp-host`), `app/` (React + Vite + shadcn/ui).
+A monorepo of npm workspaces; its packages and folders are in the [map](_agents/map.md).
 
-`server/src/` holds only the entry points at its root: `index.ts` (the deployed server), `cli.ts` (the `mcp-skills` bin), `hook.ts` (the `mcp-skills-hook` bin) and
-`skills.ts` (the deployed server's export and import), each a path people run. Everything else is in a folder, with its
-tests beside it:
+## Project notes
 
-| Folder | Holds |
-| --- | --- |
-| `core/` | what every other folder reads: environment, defaults, consts, errors, version, the bin's data dir |
-| `http/` | the Express app (`createApp`), starting the server, `/healthz`, timeouts, graceful shutdown |
-| `auth/` | sign-in, sessions, API keys, the guards, the local daemon's bridge |
-| `db/` | tables, migrations, the two ways to open a database |
-| `config/` | `ConfigStore`, and skills as rows, as a tree and as files |
-| `api/` | the operator's actions, the routes for files, the error middleware |
-| `graphql/` | the schema, its permissions and resolvers |
-| `gateway/` | the MCP endpoints, their sessions, tools, prompts and resources |
-| `skills/` | pure functions on skills: names, Markdown, search, passage edits |
-| `hook/` | the Claude Code prompt hook (`mcp-skills-hook`) |
-| `sources/` | skills fetched from git |
-| `transfer/` | the export and import commands, and the whole-server backup `.zip` |
-| `discovery/` | the Server Cards and the AI Catalog |
+- [Vision](_agents/vision.md): what this is for, and what it won't do.
+- [Domain model](_agents/domain-model.md): concepts, actors, invariants, glossary.
+- [Map](_agents/map.md): packages, every source folder, entry points, generated files, and where it runs.
+- [Decisions](_agents/decisions/): why things are the way they are.
+- [Conventions](_agents/conventions.md): where this project differs from the shared coding standards. These override
+  them.
+- [Traps](_agents/traps.md): read before changing GraphQL subscriptions, logging, or how names are sorted.
 
 ## Commands
 
@@ -203,7 +192,7 @@ npm run db:up / db:down  # a local Postgres (docker-compose.dev.yml)
 | Choice | Why |
 | --- | --- |
 | **Biome** | Single formatter+linter on the org config: `useImportType`, `noUnusedImports`, `useBlockStatements`, `noMagicNumbers`, and kebab-case filenames. Vendored cubeui files are excluded |
-| **Express 5 + `@cubicecho/mcp-host` (MCP SDK 2)** | `/mcp` is one mcp-host door (`createSkillDoor` in `gateway/routes.ts`, closed on shutdown): 2026-07-28 requests per request, `server/discover` among them, and 2025-era ones without sessions. Only with `httpLiveUpdates` (or on the daemon) does a 2025-era request go, by `isLegacyRequest`, to `McpSessionManager`'s own `NodeStreamableHTTPServerTransport` sessions instead. Import SDK names from mcp-host; `@modelcontextprotocol/server` and `/node` are listed only for what it does not re-export (`Server`, `ProtocolError`, the session transport). The CLI entry (`server/src/cli.ts`) bridges stdio to a local daemon's `/mcp` through `@cubicecho/mcp-daemon`. One low-level `Server` per request or session exposing tools + resources. Tests run on both eras with `BOTH_ERAS` from `@cubicecho/mcp-host/testing`; `@modelcontextprotocol/client` is for the tests only |
+| **Express 5 + `@cubicecho/mcp-host` (MCP SDK 2)** | `/mcp` is one mcp-host door (`createSkillDoor` in `gateway/routes.ts`, closed on shutdown): 2026-07-28 requests per request, `server/discover` among them, and 2025-era ones without sessions. Only with `httpLiveUpdates` (or on the daemon) does a 2025-era request go, by `isLegacyRequest`, to `McpSessionManager`'s own `NodeStreamableHTTPServerTransport` sessions instead. Import SDK names from mcp-host; `@modelcontextprotocol/server` and `/node` are listed only for what it does not re-export (`Server`, `ProtocolError`, the session transport). The CLI entry (`server/src/cli.ts`) bridges stdio to a local daemon's `/mcp` through `@cubicecho/mcp-daemon`. One low-level `Server` per request or session exposing tools + resources. Tests run on both eras with `BOTH_ERAS` from `@cubicecho/mcp-host/testing`; `@modelcontextprotocol/client` is for the tests and the prompt hook only |
 | **Drizzle `1.0.0-rc.5`** | Everything that is kept. Two entry points, never a fallback between them: `index.ts` (Docker) requires `DATABASE_URL` — a Postgres 18+ URL (`db/postgres.ts`), or `local` for the embedded PGlite under `DATA_DIR` (`db/pglite.ts`, imported only on that branch); `cli.ts` (the bin) opens PGlite in `DATA_DIR/pg` and ignores `DATABASE_URL`, since an agent may run in a project that sets its own. PGlite is pinned: its Postgres major must equal compose's, as it holds users' data. Boot refuses a database with migrations it does not know |
 | **graphql-yoga 6 + @vantreeseba/drizzle-graphql** | `/graphql`: reads generated from the tables, no generated write; every mutation is hand-written in `server/src/graphql/resolvers.ts` |
 | **Node ≥26 type stripping** | Server dev runs `.ts` directly (`node --watch`), no build step; `tsc` with `rewriteRelativeImportExtensions` emits `dist/` for prod — so **use `.ts` extensions in all relative imports** in `server/` and `shared/` |
