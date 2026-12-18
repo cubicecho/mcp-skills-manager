@@ -104,7 +104,7 @@ in a folder, with its tests beside it.
 | `integrations/claude-code/mcp-skills/hooks/run.mjs`, `integrations/opencode/mcp-skills/index.js` | The plugins: Claude Code's runs `mcp-skills-hook`; OpenCode's searches itself over `fetch` |
 | `app/src/main.tsx` | The web app |
 | `site/eleventy.config.js` | The docs site build |
-| `/mcp`, `/mcp/w/<slug>` | MCP endpoints (`server/src/gateway/routes.ts::createSkillDoor`) |
+| `/mcp`, `/mcp/w/<slug>` | MCP endpoints (`server/src/gateway/skill-doors.ts::SkillDoors`, routed by `server/src/gateway/routes.ts::createMcpRouter`) |
 | `/graphql` | Everything the web app and scripts do but files (`server/src/graphql/handler.ts`) |
 | `/api/skills` | Uploads, file reads and the `.zip` export, by skill id (`server/src/api/file-routes.ts`) |
 | `/api/transfer`, `/local/skills` | The transfer commands' routes (`server/src/transfer/router.ts`) |

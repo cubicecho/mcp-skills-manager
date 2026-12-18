@@ -14,8 +14,9 @@ Every skill is exposed two ways at once:
   templates** with argument **completion** (skill names and file paths), and
   `resources/list` is **paginated**. Clients that subscribe get **live updates**
   (`resources/list_changed` + `resources/updated`) when skills change —
-  always over stdio, and over HTTP to 2025-era clients when `httpLiveUpdates` is enabled
-  (2026-07-28 clients are served per request).
+  always over stdio, and over HTTP when `httpLiveUpdates` is enabled: a 2025-era
+  client in a session, and a 2026-07-28 client on a `subscriptions/listen` stream,
+  which is told the lists changed.
 
 Every endpoint also serves two meta-tools for **discovery**: `list_skills`
 returns a text catalogue of the available skills, one line each — name, tags,
@@ -80,7 +81,7 @@ clients.
   `<name>/SKILL.md` directory (Claude Code convention) with supporting files
 - 🔌 **HTTP and stdio** transports
 - 📡 **Live resource updates** — subscribers are notified when skills change
-  (always over stdio; over HTTP to 2025-era clients with `httpLiveUpdates`)
+  (always over stdio; over HTTP with `httpLiveUpdates`)
 - 🗃️ **Postgres or nothing to install** — the server keeps everything in Postgres; the
   `mcp-skills` command keeps it in a local database of its own
 - 🔐 **Sign-in and API keys** — people sign in through OpenID Connect, agents send a key
@@ -191,8 +192,8 @@ The same bin runs the other modes:
 
 It is not published to npm. Install it from a checkout: `npm install && npm run build && npm install -g .`
 
-The daemon keeps its lock, state file and log in `$XDG_STATE_HOME/mcp-skills-manager/<hash of the data dir>/`
-(`~/.local/state/...` by default), never in the data dir. Its state file is owner-only and carries the
+The daemon keeps its lock, state file and log in `~/.local/state/mcp-skills-manager/<hash of the data dir>/`
+(`XDG_STATE_HOME` is not read), never in the data dir. Its state file is owner-only and carries the
 credential the bridges send, made anew at each start. A new session replaces a daemon of another version, and the sessions
 open on it carry on with the new one; a `serve` in the foreground is used as it is. So keep one version installed: an older
 5.x takes over from a newer one too, unless the newer has migrated the database, which it then refuses. This comes from
@@ -778,10 +779,11 @@ Monorepo with npm workspaces:
   Postgres (the server) or PGlite (the `mcp-skills` command). A `ConfigStore` owns the
   state, in the database and in memory; `/graphql` is generated from the tables, with
   every mutation hand-written; the gateway builds an MCP
-  `Server` exposing skills as tools and resources over HTTP
+  server exposing skills as tools and resources over HTTP
   (through mcp-host: 2026-07-28 clients per request, `server/discover` included, and
-  2025-era clients without sessions; or, for 2025-era clients when `httpLiveUpdates`
-  is on, in stateful sessions with SSE push) or stdio.
+  2025-era clients without sessions; or, when `httpLiveUpdates` is on, 2025-era
+  clients in sessions with SSE push and 2026-07-28 clients told of list changes on
+  `subscriptions/listen`) or stdio.
 - **`app/`** — React 19 + Vite + shadcn/ui + TanStack Router/Query, over GraphQL
   operations typed by codegen. The markdown editor uses `react-markdown` + `remark-gfm`.
 

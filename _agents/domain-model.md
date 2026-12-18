@@ -258,9 +258,10 @@ which a setting can turn off together or one by one. Owner:
 
 #### Live updates
 
-Notices sent to a connected client when skills change. Always over stdio; over HTTP to older
-(2025-era) clients only when the setting is on. Owner: `httpLiveUpdates` in
-`shared/src/settings.ts::settingsFileSchema`; `server/src/gateway/session-manager.ts::McpSessionManager`.
+Notices sent to a connected client when skills change. Always over stdio; over HTTP only when
+the setting is on, to older (2025-era) clients in a session and to newer ones that listen for
+them. Owner: `httpLiveUpdates` in `shared/src/settings.ts::settingsFileSchema`;
+`server/src/gateway/skill-doors.ts::SkillDoors`.
 
 #### Server Card and AI Catalog
 
@@ -330,8 +331,9 @@ over its transfer routes. Owner: `server/src/transfer/vault.ts::SkillVault`.
 
 #### Door
 
-The one mcp-host handler that answers `/mcp` and workspace endpoints. Owner:
-`server/src/gateway/routes.ts::createSkillDoor`.
+One of the two mcp-host handlers that answer `/mcp` and workspace endpoints: the stateless door,
+and the live door, which keeps a session for each older client while live updates are on. Owner:
+`server/src/gateway/skill-doors.ts::SkillDoors`.
 
 #### Daemon and bridge
 

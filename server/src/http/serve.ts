@@ -8,8 +8,7 @@ import { forgetLocalAdmin } from '../auth/local-admin.ts';
 import { ConfigStore } from '../config/store.ts';
 import { EnvVar } from '../core/defaults.ts';
 import type { Database } from '../db/database.ts';
-import { createSkillDoor } from '../gateway/routes.ts';
-import { McpSessionManager } from '../gateway/session-manager.ts';
+import { SkillDoors } from '../gateway/skill-doors.ts';
 import { AutoExport, EXPORT_LOCK } from '../transfer/auto-export.ts';
 import { createApp } from './app.ts';
 import { resolvePort, tuneKeepAlive } from './http-tuning.ts';
@@ -53,8 +52,8 @@ export interface StartedServer {
   /** The port it took. */
   port: number;
   /**
-   * Stops it: the LAN announcement, the HTTP server, the MCP sessions and door, the automatic export, the store and the
-   * database, in that order.
+   * Stops it: the LAN announcement, the HTTP server, the MCP doors and their sessions, the automatic export, the store
+   * and the database, in that order.
    */
   close(): Promise<void>;
 }
@@ -95,9 +94,8 @@ export async function startServer(options: StartServerOptions): Promise<StartedS
   store.startAnnouncing();
   autoExport?.start();
 
-  const sessions = new McpSessionManager();
-  const mcp = createSkillDoor();
   const watch = new CredentialWatch(database.db);
+  const mcp = new SkillDoors(store, watch);
   const appUrl = options.signIn.appUrl(port);
   const isPairable = access !== Access.Loopback;
   if (access === Access.Guarded) {
@@ -111,7 +109,6 @@ export async function startServer(options: StartServerOptions): Promise<StartedS
     store,
     port,
     mcp,
-    sessions,
     auth,
     access,
     appUrl,
@@ -157,7 +154,6 @@ export async function startServer(options: StartServerOptions): Promise<StartedS
       // Not awaited: it only settles once every connection has ended, and the sessions hold theirs open.
       httpServer.close();
       watch.close();
-      await sessions.closeAll();
       await mcp.close();
       await autoExport?.close();
       await store.close();

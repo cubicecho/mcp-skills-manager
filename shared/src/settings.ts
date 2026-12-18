@@ -55,11 +55,10 @@ export const settingsFileSchema = z
     /** Default for how skills are advertised as MCP tools; a workspace may override it. See skillToolModeSchema. */
     skillToolMode: skillToolModeSchema.default('per-skill'),
     /**
-     * Serves 2025-era clients of the HTTP `/mcp` endpoints in stateful mode, so the server can push resource updates
-     * (`notifications/resources/list_changed`, `resources/updated`) to them over SSE. Stateful mode keeps a session
-     * and its `Mcp-Session-Id` alive per client, so it pays off only when a client subscribes instead of re-polling.
-     * When false, `/mcp` is stateless: a fresh server per request and no push. Modern clients are served per request
-     * either way.
+     * Pushes changes to clients of the HTTP `/mcp` endpoints. While on, each 2025-era client gets a session
+     * (`Mcp-Session-Id`) that is sent `list_changed` and `resources/updated` over SSE, and modern clients are told of
+     * list changes on `subscriptions/listen`. A session pays off only when a client listens instead of re-polling.
+     * When false, `/mcp` is stateless: a fresh server per request and no push.
      */
     httpLiveUpdates: z.boolean().default(false),
     /**

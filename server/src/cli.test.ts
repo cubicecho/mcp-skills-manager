@@ -1,10 +1,10 @@
 import { execFile, spawn } from 'node:child_process';
 import { mkdir, mkdtemp, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
-import { networkInterfaces, tmpdir } from 'node:os';
+import { homedir, networkInterfaces, tmpdir } from 'node:os';
 import path from 'node:path';
 import { promisify } from 'node:util';
-import { defaultStateDir, readState, statePaths } from '@cubicecho/mcp-daemon';
+import { defaultStateDir, readState, type StatePaths, statePaths } from '@cubicecho/mcp-daemon';
 import { Client } from '@modelcontextprotocol/client';
 import { StdioClientTransport } from '@modelcontextprotocol/client/stdio';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -41,6 +41,16 @@ async function stdioClient(args: string[] = []): Promise<Client> {
 }
 
 /**
+ * Names the daemon's state files for this test's data dir, under the home the bin is run with.
+ *
+ * @returns The state dir's files.
+ */
+function daemonPaths(): StatePaths {
+  const dir = path.relative(homedir(), defaultStateDir('mcp-skills-manager', dataDir));
+  return statePaths(path.join(stateHome, dir));
+}
+
+/**
  * Lists the skills a client is served.
  *
  * @param client - A connected client.
@@ -55,7 +65,7 @@ beforeEach(async () => {
   stateHome = await mkdtemp(path.join(tmpdir(), 'mcp-skills-state-'));
   env = {
     ...(process.env as Record<string, string>),
-    XDG_STATE_HOME: stateHome,
+    HOME: stateHome,
     SECURE_LOCAL_NET: '',
     MCP_SKILLS_TOKEN: '',
   };
@@ -73,7 +83,7 @@ describe('the mcp-skills bin', { timeout: PROCESS_TEST_TIMEOUT_MS }, () => {
     expect(await skillUris(first)).toContain('skill://getting-started');
     expect(await skillUris(second)).toContain('skill://getting-started');
 
-    const state = await readState(statePaths(defaultStateDir('mcp-skills-manager', dataDir, env)));
+    const state = await readState(daemonPaths());
     expect(state?.mode).toBe('daemon');
     // The daemon serves live sessions whatever httpLiveUpdates says, as the in-process stdio server did.
     expect(first.getServerCapabilities()?.resources).toEqual({ listChanged: true, subscribe: true });
@@ -111,13 +121,13 @@ describe('the mcp-skills bin', { timeout: PROCESS_TEST_TIMEOUT_MS }, () => {
       ]) {
         expect(stderr).toContain(said);
       }
-      expect(await readState(statePaths(defaultStateDir('mcp-skills-manager', dataDir, env)))).toBeNull();
+      expect(await readState(daemonPaths())).toBeNull();
     },
   );
 
   it('keeps a session going when the daemon crashes', async () => {
     const client = await stdioClient();
-    const paths = statePaths(defaultStateDir('mcp-skills-manager', dataDir, env));
+    const paths = daemonPaths();
     const crashed = await readState(paths);
     expect(crashed).not.toBeNull();
     const { pid } = crashed ?? { pid: Number.NaN };
@@ -138,7 +148,7 @@ describe('the mcp-skills bin', { timeout: PROCESS_TEST_TIMEOUT_MS }, () => {
       TRUST_PROXY: '1',
     });
     const client = await stdioClient();
-    const paths = statePaths(defaultStateDir('mcp-skills-manager', dataDir, env));
+    const paths = daemonPaths();
     const { url } = (await readState(paths)) ?? { url: '' };
     const ask = (query: string, headers: Record<string, string> = {}) =>
       fetch(`${url}/graphql`, {
@@ -178,7 +188,7 @@ describe('the mcp-skills bin', { timeout: PROCESS_TEST_TIMEOUT_MS }, () => {
         log += String(chunk);
       });
       await vi.waitFor(() => expect(log).toContain('serve running'), { timeout: PROCESS_TEST_TIMEOUT_MS });
-      const paths = statePaths(defaultStateDir('mcp-skills-manager', dataDir, env));
+      const paths = daemonPaths();
       const { url } = (await readState(paths)) ?? { url: '' };
       const stop = async () => {
         const exited = new Promise((resolve) => child.once('exit', resolve));
@@ -217,7 +227,7 @@ describe('the mcp-skills bin', { timeout: PROCESS_TEST_TIMEOUT_MS }, () => {
     try {
       const address = older.address();
       const port = typeof address === 'object' ? address?.port : undefined;
-      const paths = statePaths(defaultStateDir('mcp-skills-manager', dataDir, env));
+      const paths = daemonPaths();
       await mkdir(paths.dir, { recursive: true });
       const state = { pid: sleeper.pid, url: `http://127.0.0.1:${port}`, token: 't', startedAt: '' };
       await writeFile(paths.state, JSON.stringify({ ...state, version: '4.0.0', mode: 'daemon' }));

@@ -1,6 +1,6 @@
 import type { Server as HttpServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { MODERN_PROTOCOL_VERSION } from '@cubicecho/mcp-host';
+import { MODERN_PROTOCOL_VERSION, ProtocolEra } from '@cubicecho/mcp-host';
 import { BOTH_ERAS } from '@cubicecho/mcp-host/testing';
 import type { VersionNegotiationMode } from '@modelcontextprotocol/client';
 import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client';
@@ -9,10 +9,11 @@ import express from 'express';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { CredentialWatch } from '../auth/credential-watch.ts';
 import type { ConfigStore } from '../config/store.ts';
+import type { LiveSessionSettings } from '../core/defaults.ts';
 import type { DB } from '../db/database.ts';
 import { useTempStore } from '../test/temp-store.ts';
 import { createMcpRouter } from './routes.ts';
-import { McpSessionManager } from './session-manager.ts';
+import { SkillDoors } from './skill-doors.ts';
 
 /**
  * Boots the MCP router on a real (ephemeral-port) HTTP server so we can drive it
@@ -22,23 +23,28 @@ import { McpSessionManager } from './session-manager.ts';
 async function boot(
   db: DB,
   store: ConfigStore,
-  sessions?: McpSessionManager,
-): Promise<{ url: URL; close: () => Promise<void> }> {
+  overrides: Partial<LiveSessionSettings> = {},
+): Promise<{ url: URL; doors: SkillDoors; close: () => Promise<void> }> {
   const app = express();
   app.use(express.json());
-  app.use('/mcp', createMcpRouter({ store, sessions, watch: new CredentialWatch(db) }));
+  const watch = new CredentialWatch(db);
+  const doors = new SkillDoors(store, watch, overrides);
+  app.use('/mcp', createMcpRouter({ store, doors, watch }));
   const httpServer: HttpServer = await new Promise((resolve) => {
     const s = app.listen(0, () => resolve(s));
   });
   const { port } = httpServer.address() as AddressInfo;
   return {
     url: new URL(`http://127.0.0.1:${port}/mcp`),
-    close: () =>
-      new Promise<void>((resolve) => {
+    doors,
+    close: async () => {
+      await doors.close();
+      await new Promise<void>((resolve) => {
         // Force-destroy any lingering SSE sockets so close() can't hang on them.
         httpServer.closeAllConnections();
         httpServer.close(() => resolve());
-      }),
+      });
+    },
   };
 }
 
@@ -74,7 +80,7 @@ async function connect(
 describe('MCP HTTP router', () => {
   // The store seeds a getting-started skill.
   const temp = useTempStore();
-  let server: { url: URL; close: () => Promise<void> };
+  let server: Awaited<ReturnType<typeof boot>>;
 
   // Registered after the store's own hook, so it runs first: the server closes before its store.
   afterEach(async () => {
@@ -155,6 +161,7 @@ describe('MCP HTTP router', () => {
       expect(client.getServerCapabilities()?.resources).toEqual({});
       // Skills are still fully served — this is only about push, not content.
       expect((await client.listResources()).resources.length).toBeGreaterThan(0);
+      expect(temp.store.listenerCount('change')).toBe(0);
       await client.close();
     });
   });
@@ -162,15 +169,14 @@ describe('MCP HTTP router', () => {
   describe('modern clients', () => {
     it('discovers the server and serves it per request, whatever the live setting says', async () => {
       await temp.store.updateSettings({ httpLiveUpdates: true });
-      const sessions = new McpSessionManager();
-      server = await boot(temp.db, temp.store, sessions);
+      server = await boot(temp.db, temp.store);
       const { client } = await connect(server.url, 'auto');
       expect(client.getNegotiatedProtocolVersion()).toBe(MODERN_PROTOCOL_VERSION);
       expect(client.getServerVersion()?.name).toBe('mcp-skills/all');
       expect((await client.listTools()).tools.map((tool) => tool.name)).toContain('list_skills');
       const read = await client.readResource({ uri: 'skill://getting-started' });
       expect(read.contents).toHaveLength(1);
-      expect(sessions.size).toBe(0);
+      expect(server.doors.sessionIds()).toEqual([]);
       await client.close();
     });
   });
@@ -218,84 +224,104 @@ describe('MCP HTTP router', () => {
       server = await boot(temp.db, temp.store);
       const { client, transport } = await connect(server.url);
       expect(transport.sessionId).toBeDefined();
-      expect(client.getServerCapabilities()?.resources).toMatchObject({ listChanged: true, subscribe: true });
+      expect(client.getServerCapabilities()?.resources).toEqual({ listChanged: true, subscribe: true });
+      expect(client.getServerCapabilities()?.prompts).toEqual({ listChanged: true });
       await client.close();
     });
 
-    it('pushes list_changed + resources/updated over SSE when the temp.store changes', async () => {
+    it('pushes resources/updated over SSE for each URI the session subscribed to', async () => {
       server = await boot(temp.db, temp.store);
       const { client } = await connect(server.url);
 
-      let listChanged = 0;
       const updated: string[] = [];
-      client.setNotificationHandler('notifications/resources/list_changed', async () => {
-        listChanged += 1;
-      });
       client.setNotificationHandler('notifications/resources/updated', async (n) => {
         updated.push(n.params.uri);
       });
 
-      const first = (await client.listResources()).resources[0];
-      if (!first) {
-        throw new Error('expected at least one resource');
-      }
-      await client.subscribeResource({ uri: first.uri });
-
-      // Simulate the watcher firing after an on-disk edit.
+      await client.subscribeResource({ uri: 'skill://getting-started' });
+      await client.subscribeResource({ uri: 'skill://dropped' });
+      await client.unsubscribeResource({ uri: 'skill://dropped' });
       temp.store.emit('change', temp.store.snapshot());
-      await new Promise((resolve) => setTimeout(resolve, 100));
 
-      expect(listChanged).toBe(1);
-      expect(updated).toEqual([first.uri]);
+      await waitFor(() => updated.length > 0);
+      expect(updated).toEqual(['skill://getting-started']);
       await client.close();
     });
 
-    it('reclaims the session (and its temp.store listener) when the client disconnects', async () => {
+    describe.each(BOTH_ERAS)('%s era', (era, connectEra) => {
+      it('tells the client the resource and prompt lists changed when the store does', async () => {
+        server = await boot(temp.db, temp.store);
+        const client = await connectEra({ fetch: (request) => fetch(request) }, { url: server.url.href });
+        expect(client.getServerCapabilities()?.resources?.listChanged).toBe(true);
+        expect(client.getServerCapabilities()?.prompts).toEqual({ listChanged: true });
+
+        const changed = new Set<string>();
+        client.setNotificationHandler('notifications/resources/list_changed', async () => {
+          changed.add('resources');
+        });
+        client.setNotificationHandler('notifications/prompts/list_changed', async () => {
+          changed.add('prompts');
+        });
+        // A modern client asks for them; a 2025-era one is sent them on its session's GET stream.
+        const listening =
+          era === ProtocolEra.Modern
+            ? await client.listen({ resourcesListChanged: true, promptsListChanged: true })
+            : undefined;
+
+        // A notification sent before the 2025 GET stream opens is not seen, so the change is announced until it is.
+        await waitFor(() => {
+          temp.store.emit('change', temp.store.snapshot());
+          return changed.size === 2;
+        });
+        await listening?.close();
+        await client.close();
+      });
+    });
+
+    it('holds one store listener for every session, and lets go of it when the doors close', async () => {
       server = await boot(temp.db, temp.store);
       expect(temp.store.listenerCount('change')).toBe(0);
-
-      const { client } = await connect(server.url);
-      // A live session holds exactly one `change` listener (for its SSE push).
+      await connect(server.url);
+      await connect(server.url);
       expect(temp.store.listenerCount('change')).toBe(1);
 
-      // Prove the standalone SSE stream is actually up before we drop it: a pushed
-      // notification can only arrive over that stream. The SDK opens it fire-and-
-      // forget after `initialized`, so it is NOT guaranteed live the instant
-      // connect() resolves — waiting on a real push makes the teardown deterministic.
-      let pushed = false;
-      client.setNotificationHandler('notifications/resources/list_changed', async () => {
-        pushed = true;
-      });
-      // Nudge repeatedly until a push actually lands: an emit before the SSE stream
-      // is live is simply dropped, so retrying makes the "stream is up" wait robust.
-      await waitFor(() => {
-        temp.store.emit('change', temp.store.snapshot());
-        return pushed;
-      });
-
-      // client.close() aborts that SSE stream WITHOUT sending a DELETE. The server
-      // sees the stream close and reclaims the session — no leaked temp.store listener.
-      await client.close();
-      await waitFor(() => temp.store.listenerCount('change') === 0);
+      await server.doors.close();
+      expect(temp.store.listenerCount('change')).toBe(0);
     });
 
-    it('closes every live session, and its temp.store listener, when the manager it was given is closed', async () => {
-      const sessions = new McpSessionManager();
-      server = await boot(temp.db, temp.store, sessions);
-      await connect(server.url);
-      await connect(server.url);
-      expect(sessions.size).toBe(2);
+    it('closes a session when its client ends it', async () => {
+      server = await boot(temp.db, temp.store);
+      const { client, transport } = await connect(server.url);
+      expect(server.doors.sessionIds()).toEqual([transport.sessionId]);
 
-      await sessions.closeAll();
-      expect(sessions.size).toBe(0);
-      await waitFor(() => temp.store.listenerCount('change') === 0);
+      await transport.terminateSession();
+      await waitFor(() => server.doors.sessionIds().length === 0);
+      await client.close();
+    });
+
+    it('closes a session its client left without ending it, once it has been idle long enough', async () => {
+      server = await boot(temp.db, temp.store, { idleTimeoutMs: 50 });
+      const { client } = await connect(server.url);
+      expect(server.doors.sessionIds()).toHaveLength(1);
+
+      // Aborts the GET stream without a DELETE.
+      await client.close();
+      await waitFor(() => server.doors.sessionIds().length === 0);
+    });
+
+    it('closes every live session when the doors are closed', async () => {
+      server = await boot(temp.db, temp.store);
+      await connect(server.url);
+      await connect(server.url);
+      expect(server.doors.sessionIds()).toHaveLength(2);
+
+      await server.doors.close();
+      expect(server.doors.sessionIds()).toEqual([]);
     });
 
     it('keeps a session whose client is refused a second stream', async () => {
-      const sessions = new McpSessionManager();
-      server = await boot(temp.db, temp.store, sessions);
+      server = await boot(temp.db, temp.store);
       const { client, transport } = await connect(server.url);
-      await waitFor(() => temp.store.listenerCount('change') === 1);
 
       // Not an event stream, so the transport refuses it and the response closes at once.
       const refused = await fetch(server.url, {
@@ -305,7 +331,7 @@ describe('MCP HTTP router', () => {
       expect(refused.status).toBe(406);
 
       expect((await client.listTools()).tools.length).toBeGreaterThan(0);
-      expect(sessions.size).toBe(1);
+      expect(server.doors.sessionIds()).toHaveLength(1);
       await client.close();
     });
 
