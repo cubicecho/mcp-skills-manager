@@ -41,9 +41,10 @@ import { isBinary } from '../config/skill-files.ts';
 import { SKILL_FILE } from '../config/skill-layout.ts';
 import type { ConfigStore, WorkspacePatch } from '../config/store.ts';
 import { ZIP_EXECUTABLE_MODE, ZIP_FILE_MODE, ZIP_MODE_SHIFT, ZIP_OS_UNIX } from '../config/store.ts';
-import { BACKUP_DEFAULTS, type BackupSettings } from '../core/defaults.ts';
+import { BACKUP_DEFAULTS, type BackupSettings, type TransferSettings } from '../core/defaults.ts';
 import { errorMessage, HttpError } from '../core/errors.ts';
 import { byName } from '../skills/skill-name.ts';
+import { callWithinLimit, ServerUnreachableError } from './vault.ts';
 
 /** How a backup is restored. */
 export interface RestoreOptions {
@@ -730,20 +731,33 @@ async function refusal(response: Response): Promise<string> {
  * @param baseUrl - Where its backup route is.
  * @param token - Its bearer token; null when it wants none.
  * @param scope - What to ask for.
+ * @param [overrides] - The time limit, where a test needs a short one.
  * @returns The archive.
+ * @throws {@link ServerUnreachableError} When nothing answers in time.
  */
-export async function downloadBackupZip(baseUrl: string, token: string | null, scope: BackupScope): Promise<Buffer> {
-  let response: Response;
-  try {
-    const headers: Record<string, string> = token === null ? {} : { Authorization: `Bearer ${token}` };
-    response = await fetch(`${baseUrl}?scope=${scope}`, { headers });
-  } catch (cause) {
-    throw new Error(`No server answers at ${baseUrl}`, { cause });
-  }
-  if (response.ok === false) {
-    throw new Error(`The server at ${baseUrl} answered: ${await refusal(response)}`);
-  }
-  return Buffer.from(await response.arrayBuffer());
+export function downloadBackupZip(
+  baseUrl: string,
+  token: string | null,
+  scope: BackupScope,
+  overrides: Partial<TransferSettings> = {},
+): Promise<Buffer> {
+  return callWithinLimit(
+    baseUrl,
+    async (signal) => {
+      let response: Response;
+      try {
+        const headers: Record<string, string> = token === null ? {} : { Authorization: `Bearer ${token}` };
+        response = await fetch(`${baseUrl}?scope=${scope}`, { headers, signal });
+      } catch (cause) {
+        throw new ServerUnreachableError(`No server answers at ${baseUrl}`, { cause });
+      }
+      if (response.ok === false) {
+        throw new Error(`The server at ${baseUrl} answered: ${await refusal(response)}`);
+      }
+      return Buffer.from(await response.arrayBuffer());
+    },
+    overrides,
+  );
 }
 
 /**
@@ -753,29 +767,39 @@ export async function downloadBackupZip(baseUrl: string, token: string | null, s
  * @param token - Its bearer token; null when it wants none.
  * @param zip - The archive.
  * @param isReplacing - Whether skills that differ are replaced.
+ * @param [overrides] - The time limit, where a test needs a short one.
  * @returns The report.
+ * @throws {@link ServerUnreachableError} When nothing answers in time.
  */
-export async function uploadBackupZip(
+export function uploadBackupZip(
   baseUrl: string,
   token: string | null,
   zip: Buffer,
   isReplacing: boolean,
+  overrides: Partial<TransferSettings> = {},
 ): Promise<BackupReport> {
-  let response: Response;
-  try {
-    const headers: Record<string, string> = token === null ? {} : { Authorization: `Bearer ${token}` };
-    response = await fetch(`${baseUrl}?replace=${isReplacing}`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/zip', ...headers },
-      body: new Uint8Array(zip),
-    });
-  } catch (cause) {
-    throw new Error(`No server answers at ${baseUrl}`, { cause });
-  }
-  if (response.ok === false) {
-    throw new Error(`The server at ${baseUrl} answered: ${await refusal(response)}`);
-  }
-  return backupReportSchema.parse(await response.json());
+  return callWithinLimit(
+    baseUrl,
+    async (signal) => {
+      let response: Response;
+      try {
+        const headers: Record<string, string> = token === null ? {} : { Authorization: `Bearer ${token}` };
+        response = await fetch(`${baseUrl}?replace=${isReplacing}`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/zip', ...headers },
+          body: new Uint8Array(zip),
+          signal,
+        });
+      } catch (cause) {
+        throw new ServerUnreachableError(`No server answers at ${baseUrl}`, { cause });
+      }
+      if (response.ok === false) {
+        throw new Error(`The server at ${baseUrl} answered: ${await refusal(response)}`);
+      }
+      return backupReportSchema.parse(await response.json());
+    },
+    overrides,
+  );
 }
 
 /**

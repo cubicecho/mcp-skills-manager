@@ -107,6 +107,15 @@ export const SIGN_IN_DEFAULTS: Readonly<SignInSettings> = Object.freeze({
   localSecretBytes: 32,
 });
 
+/** Settings for the export and import commands' calls to a running server. */
+export interface TransferSettings {
+  /** How long one call may take, its body included, before the server counts as not answering: 10 minutes. */
+  requestTimeoutMs: number;
+}
+
+/** The commands' limits. */
+export const TRANSFER_DEFAULTS: Readonly<TransferSettings> = Object.freeze({ requestTimeoutMs: 600_000 });
+
 /** Settings for the redirects of a sign-in. */
 export interface RedirectSettings {
   /** Redirects allowed per address inside one window. Each writes a row, and may ask the provider something. */

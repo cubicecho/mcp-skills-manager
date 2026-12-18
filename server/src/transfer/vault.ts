@@ -3,6 +3,7 @@ import { HttpStatus, skillFormatSchema, slugSchema } from '@mcp-skills/shared';
 import { z } from 'zod';
 import type { SkillBundle } from '../config/skill-dir.ts';
 import type { ConfigStore, LoadResult } from '../config/store.ts';
+import { TRANSFER_DEFAULTS, type TransferSettings } from '../core/defaults.ts';
 
 /** A bundle as JSON, its files base64. */
 export const bundleSchema = z.object({
@@ -66,29 +67,63 @@ export function storeVault(store: ConfigStore): SkillVault {
 export class ServerUnreachableError extends Error {}
 
 /**
+ * Makes one call to a running server within the commands' time limit, reading its body included.
+ *
+ * @typeParam T - What the call comes to.
+ * @param url - Where the server is, for the error.
+ * @param run - The call, which hands the signal to `fetch`.
+ * @param [overrides] - The time limit, where a test needs a short one.
+ * @returns What the call came to.
+ * @throws {@link ServerUnreachableError} When nothing answers, or the call runs past the limit.
+ */
+export async function callWithinLimit<T>(
+  url: string,
+  run: (signal: AbortSignal) => Promise<T>,
+  overrides: Partial<TransferSettings> = {},
+): Promise<T> {
+  const { requestTimeoutMs } = { ...TRANSFER_DEFAULTS, ...overrides };
+  const signal = AbortSignal.timeout(requestTimeoutMs);
+  try {
+    return await run(signal);
+  } catch (cause) {
+    if (signal.aborted) {
+      throw new ServerUnreachableError(`No server answered at ${url} within ${requestTimeoutMs} ms`, { cause });
+    }
+    throw cause;
+  }
+}
+
+/**
  * Uses a running server.
  *
  * @param url - Where its transfer routes are.
  * @param token - Its bearer token; null when it wants none.
- * @returns The vault. Its calls throw {@link ServerUnreachableError} when nothing answers.
+ * @param [overrides] - The time limit on each call, where a test needs a short one.
+ * @returns The vault. Its calls throw {@link ServerUnreachableError} when nothing answers in time.
  */
-export function httpVault(url: string, token: string | null): SkillVault {
+export function httpVault(url: string, token: string | null, overrides: Partial<TransferSettings> = {}): SkillVault {
   /** Makes one call and parses what it answers. */
-  const call = async <T>(path: string, schema: z.ZodType<T>, init: RequestInit = {}): Promise<T> => {
-    let response: Response;
-    try {
-      const auth: Record<string, string> = token === null ? {} : { Authorization: `Bearer ${token}` };
-      response = await fetch(`${url}${path}`, { ...init, headers: { 'Content-Type': 'application/json', ...auth } });
-    } catch (cause) {
-      throw new ServerUnreachableError(`No server answers at ${url}`, { cause });
-    }
-    const body: unknown = await response.json().catch(() => null);
-    if (response.status !== HttpStatus.Ok) {
-      const reason = errorSchema.safeParse(body).data?.error ?? `status ${response.status}`;
-      throw new Error(`The server at ${url} answered: ${reason}`);
-    }
-    return schema.parse(body);
-  };
+  const call = <T>(path: string, schema: z.ZodType<T>, init: RequestInit = {}): Promise<T> =>
+    callWithinLimit(
+      url,
+      async (signal) => {
+        let response: Response;
+        try {
+          const auth: Record<string, string> = token === null ? {} : { Authorization: `Bearer ${token}` };
+          const headers = { 'Content-Type': 'application/json', ...auth };
+          response = await fetch(`${url}${path}`, { ...init, headers, signal });
+        } catch (cause) {
+          throw new ServerUnreachableError(`No server answers at ${url}`, { cause });
+        }
+        const body: unknown = await response.json().catch(() => null);
+        if (response.status !== HttpStatus.Ok) {
+          const reason = errorSchema.safeParse(body).data?.error ?? `status ${response.status}`;
+          throw new Error(`The server at ${url} answered: ${reason}`);
+        }
+        return schema.parse(body);
+      },
+      overrides,
+    );
   return {
     list: () => call('/', listSchema),
     read: async (id) => unpackBundle(await call(`/${id}`, bundleSchema)),
