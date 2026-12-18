@@ -377,6 +377,15 @@ describe('the doors', () => {
       }
     });
 
+    it('tells a modern client without a key that the lists announce their changes while live updates are on', async () => {
+      await temp.store.updateSettings({ httpLiveUpdates: true });
+      const answer = await request(app).post('/mcp').set(headers).send(discover);
+      expect(answer.status).toBe(200);
+      expect(answer.body.result.capabilities.resources).toEqual({ listChanged: true });
+      expect(answer.body.result.capabilities.prompts).toEqual({ listChanged: true });
+      expect(doors.sessionIds()).toEqual([]);
+    });
+
     it('refuses anything else without a key: another method, a batch, a GET, a 2025-era discover', async () => {
       const listTools = { ...discover, method: 'tools/list' };
       const refused = [

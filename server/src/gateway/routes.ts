@@ -2,7 +2,6 @@ import { HttpStatus } from '@mcp-skills/shared';
 import type { Request, Response } from 'express';
 import { Router } from 'express';
 import type { CredentialWatch } from '../auth/credential-watch.ts';
-import { isKeyless } from '../auth/discover.ts';
 import { identityOf } from '../auth/middleware.ts';
 import type { ConfigStore } from '../config/store.ts';
 import { sendError } from '../core/errors.ts';
@@ -32,8 +31,8 @@ export interface McpRouterDeps {
  * @remarks
  * Every request goes through {@link SkillDoors}: the live door while `settings.httpLiveUpdates` is on, whose 2025-era
  * sessions can push notifications over SSE, and the stateless one otherwise. The setting is read on every request, so
- * a change needs no restart. A request let in without a credential (a modern `server/discover`) only ever reaches the
- * stateless door.
+ * a change needs no restart. A request let in without a credential (a modern `server/discover`) opens no session on
+ * either: it learns only the server's name, versions and capabilities.
  */
 export function createMcpRouter(deps: McpRouterDeps): Router {
   const { store, watch } = deps;
@@ -41,8 +40,8 @@ export function createMcpRouter(deps: McpRouterDeps): Router {
   const doors = deps.doors ?? new SkillDoors(store, watch);
 
   const handle = async (req: Request, res: Response, workspaceSlug: string | undefined): Promise<void> => {
-    const isLiveOn = deps.alwaysLive === true || store.isHttpLiveUpdates();
-    await doors.serve(req, res, { workspaceSlug, isLive: isLiveOn && isKeyless(req) === false });
+    const isLive = deps.alwaysLive === true || store.isHttpLiveUpdates();
+    await doors.serve(req, res, { workspaceSlug, isLive });
   };
 
   // Root aggregate: every globally-visible skill.
