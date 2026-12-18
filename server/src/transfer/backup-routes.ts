@@ -5,7 +5,7 @@ import type { BackupScope } from '@mcp-skills/shared';
 import { BACKUP_FILES, backupScopeSchema, HttpStatus } from '@mcp-skills/shared';
 import express, { Router } from 'express';
 import type { ConfigStore } from '../config/store.ts';
-import { BACKUP_BODY_LIMIT } from '../core/defaults.ts';
+import { BACKUP_DEFAULTS } from '../core/defaults.ts';
 import { HttpError } from '../core/errors.ts';
 import { SERVER_VERSION } from '../core/version.ts';
 import { buildBackupZip, restoreBackupZip } from './backup.ts';
@@ -43,7 +43,7 @@ function requireScope(req: express.Request): BackupScope {
  */
 export function createBackupRouter(store: ConfigStore, mayChangeSettings: (req: express.Request) => boolean): Router {
   const router = Router();
-  router.use(express.raw({ type: () => true, limit: BACKUP_BODY_LIMIT }));
+  router.use(express.raw({ type: () => true, limit: BACKUP_DEFAULTS.bodyLimit }));
 
   // The whole archive, for the scope asked.
   router.get('/', async (req, res) => {

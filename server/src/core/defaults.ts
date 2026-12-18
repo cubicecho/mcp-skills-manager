@@ -15,8 +15,22 @@ export const USAGE_FLUSH_MS = 500;
 /** Largest JSON body the bin's own routes accept, as `express.json` reads it: one skill, its files base64. */
 export const LOCAL_BODY_LIMIT = '512mb';
 
-/** Largest body the backup routes accept: a whole server's skills, workspaces and settings as one .zip. */
-export const BACKUP_BODY_LIMIT = '512mb';
+/** Settings for a whole-server backup. */
+export interface BackupSettings {
+  /** Largest body the backup routes accept, as `express.raw` reads it: a whole server as one .zip. */
+  bodyLimit: string;
+  /** Most bytes the entries of an uploaded backup may unpack to, all together: 2 GiB. */
+  maxUnpackedBytes: number;
+  /** Most entries an uploaded backup may hold. */
+  maxEntries: number;
+}
+
+/** The backup's limits. */
+export const BACKUP_DEFAULTS: Readonly<BackupSettings> = Object.freeze({
+  bodyLimit: '512mb',
+  maxUnpackedBytes: 2_147_483_648,
+  maxEntries: 100_000,
+});
 
 /** How long the database may take to answer before /healthz says it does not, in ms. Docker gives up after 5 s. */
 export const HEALTH_TIMEOUT_MS = 3000;

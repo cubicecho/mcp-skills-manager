@@ -21,6 +21,7 @@ import {
   buildBackupZip,
   downloadBackupZip,
   restoreBackupZip,
+  unpackBounded,
   uploadBackupZip,
 } from './backup.ts';
 import { parseTransfer } from './commands.ts';
@@ -328,6 +329,16 @@ describe('an archive that is no backup', () => {
       restoreBackupZip(temp.store, zipOf({ [BACKUP_FILES.manifest]: manifestOf({ version: 99 }) }), KEEPING),
     );
     expect(olderVersion.message).toContain('not one of this version');
+  });
+
+  it('refuses an archive that unpacks past its limits', () => {
+    const zip = zipOf({ [BACKUP_FILES.manifest]: manifestOf(), 'big.md': 'x'.repeat(1000) });
+    expect(Object.keys(unpackBounded(zip, { maxUnpackedBytes: 2000, maxEntries: 2 }))).toHaveLength(2);
+    expect(() => unpackBounded(zip, { maxUnpackedBytes: 500, maxEntries: 2 })).toThrow(
+      'unpacks to more than 500 bytes',
+    );
+    expect(() => unpackBounded(zip, { maxUnpackedBytes: 2000, maxEntries: 1 })).toThrow('more than 1 entries');
+    expect(() => unpackBounded(Buffer.from('hello'))).toThrow('not a .zip');
   });
 
   it('refuses malformed workspaces.json and settings.json before restoring anything', async () => {

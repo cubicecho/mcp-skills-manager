@@ -32,7 +32,7 @@ import {
   settingsFileSchema,
   slugSchema,
 } from '@mcp-skills/shared';
-import { unzipSync, type Zippable, zipSync } from 'fflate';
+import { type UnzipFileInfo, unzipSync, type Zippable, zipSync } from 'fflate';
 import { PEOPLE_ONLY } from '../auth/middleware.ts';
 import { parseDocument, requireStorable } from '../config/skill-content.ts';
 import type { BundleFile, SkillBundle } from '../config/skill-dir.ts';
@@ -41,6 +41,7 @@ import { isBinary } from '../config/skill-files.ts';
 import { SKILL_FILE } from '../config/skill-layout.ts';
 import type { ConfigStore, WorkspacePatch } from '../config/store.ts';
 import { ZIP_EXECUTABLE_MODE, ZIP_FILE_MODE, ZIP_MODE_SHIFT, ZIP_OS_UNIX } from '../config/store.ts';
+import { BACKUP_DEFAULTS, type BackupSettings } from '../core/defaults.ts';
 import { errorMessage, HttpError } from '../core/errors.ts';
 import { byName } from '../skills/skill-name.ts';
 
@@ -593,6 +594,42 @@ async function restoreSettings(store: ConfigStore, raw: unknown): Promise<Backup
 }
 
 /**
+ * Unpacks an uploaded archive, refusing one whose entries would unpack past the backup's limits.
+ *
+ * @param zip - The archive.
+ * @param [limits] - How much it may unpack to.
+ * @returns Its entries, by path.
+ * @throws HttpError 400 when it is no .zip, holds more than `maxEntries` entries, or unpacks past `maxUnpackedBytes`.
+ */
+export function unpackBounded(
+  zip: Buffer,
+  limits: Pick<BackupSettings, 'maxUnpackedBytes' | 'maxEntries'> = BACKUP_DEFAULTS,
+): Record<string, Uint8Array> {
+  const { maxUnpackedBytes, maxEntries } = limits;
+  let entries = 0;
+  let unpackedBytes = 0;
+  const countEntry = ({ originalSize }: UnzipFileInfo): boolean => {
+    entries += 1;
+    unpackedBytes += originalSize;
+    if (entries > maxEntries) {
+      throw new HttpError(HttpStatus.BadRequest, `The archive holds more than ${maxEntries} entries`);
+    }
+    if (unpackedBytes > maxUnpackedBytes) {
+      throw new HttpError(HttpStatus.BadRequest, `The archive unpacks to more than ${maxUnpackedBytes} bytes`);
+    }
+    return true;
+  };
+  try {
+    return unzipSync(new Uint8Array(zip), { filter: countEntry });
+  } catch (error) {
+    if (error instanceof HttpError) {
+      throw error;
+    }
+    throw new HttpError(HttpStatus.BadRequest, 'That is not a .zip archive');
+  }
+}
+
+/**
  * Restores a backup zip into the store.
  *
  * @param store - Where to restore it.
@@ -609,12 +646,7 @@ export async function restoreBackupZip(
   zip: Buffer,
   { isReplacing, mayChangeSettings }: RestoreOptions,
 ): Promise<BackupReport> {
-  let files: Record<string, Uint8Array>;
-  try {
-    files = unzipSync(new Uint8Array(zip));
-  } catch {
-    throw new HttpError(HttpStatus.BadRequest, 'That is not a .zip archive');
-  }
+  const files = unpackBounded(zip);
   const manifest = readManifest(files);
 
   let workspaceConfigs: WorkspaceConfig[] | undefined;
