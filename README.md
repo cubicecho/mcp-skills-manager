@@ -192,8 +192,8 @@ The same bin runs the other modes:
 
 It is not published to npm. Install it from a checkout: `npm install && npm run build && npm install -g .`
 
-The daemon keeps its lock, state file and log in `$XDG_STATE_HOME/mcp-skills-manager/<hash of the data dir>/`
-(`~/.local/state/...` by default), never in the data dir. Its state file is owner-only and carries the
+The daemon keeps its lock, state file and log in `~/.local/state/mcp-skills-manager/<hash of the data dir>/`
+(`XDG_STATE_HOME` is not read), never in the data dir. Its state file is owner-only and carries the
 credential the bridges send, made anew at each start. A new session replaces a daemon of another version, and the sessions
 open on it carry on with the new one; a `serve` in the foreground is used as it is. So keep one version installed: an older
 5.x takes over from a newer one too, unless the newer has migrated the database, which it then refuses. This comes from
