@@ -73,8 +73,6 @@ import {
 import { ApiRequestError, authorizedFetch, execute, toRequestError } from './graphql-client';
 import { acceptSession } from './session';
 
-export { ApiRequestError } from './graphql-client';
-
 /** One page's place in a list. */
 interface PageArgs {
   limit: number;

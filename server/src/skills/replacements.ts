@@ -17,7 +17,7 @@ export interface Replacement {
  * @param text - The text to change.
  * @param replacements - The passages to swap, in the order they are made.
  * @returns The new text, and `replaced`: how many passages were swapped.
- * @throws HttpError 400 for a no-op replacement, 404 for a passage not in the text, 409 for an ambiguous one.
+ * @throws {@link HttpError} For a no-op replacement (400), a passage not in the text (404), or an ambiguous one (409).
  *
  * @remarks
  * CRLF line endings are compared as `\n`, and the result has `\n`. A passage is ambiguous when the text has it

@@ -30,6 +30,17 @@ export class HttpError extends Error {
 }
 
 /**
+ * Tells whether a thrown value is a system call's error with the given code.
+ *
+ * @param error - The thrown value.
+ * @param code - The code it may carry, such as `ENOENT`.
+ * @returns True for an Error whose `code` is that one.
+ */
+export function isErrnoError(error: unknown, code: string): error is NodeJS.ErrnoException {
+  return error instanceof Error && 'code' in error && error.code === code;
+}
+
+/**
  * Extracts a human-readable message from an unknown thrown value.
  *
  * @param err - The thrown value.

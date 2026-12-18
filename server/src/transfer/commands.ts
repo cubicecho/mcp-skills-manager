@@ -56,7 +56,7 @@ function usage(command: TransferCommand): string {
  * @param command - The command.
  * @param args - The arguments after it.
  * @returns The request.
- * @throws Error saying how it is used, when neither a folder nor `--zip` is named, or both are.
+ * @throws When neither a folder nor `--zip` is named, or both are, saying how it is used.
  */
 export function parseTransfer(command: TransferCommand, args: string[]): TransferRequest {
   const { values, positionals } = parseArgs({

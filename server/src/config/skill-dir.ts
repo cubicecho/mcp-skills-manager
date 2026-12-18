@@ -5,7 +5,7 @@ import { mkdir, readdir, readFile, stat } from 'node:fs/promises';
 import path from 'node:path';
 import type { SkillFormat } from '@mcp-skills/shared';
 import { slugSchema } from '@mcp-skills/shared';
-import { errorMessage } from '../core/errors.ts';
+import { errorMessage, isErrnoError } from '../core/errors.ts';
 import { byName } from '../skills/skill-name.ts';
 import { writeBufferAtomic } from './atomic-file.ts';
 import { parseDocument, requireStorable } from './skill-content.ts';
@@ -79,7 +79,7 @@ function locate(dir: string, entry: Dirent): { relPath: string; format: SkillFor
  *
  * @param file - Absolute path.
  * @returns Its text.
- * @throws Error when it holds bytes that are no text, which the database would not keep.
+ * @throws When it holds bytes that are no text, which the database would not keep.
  */
 async function readDocument(file: string): Promise<string> {
   const content = await readFile(file);
@@ -185,7 +185,7 @@ async function entriesOf(dir: string): Promise<Dirent[]> {
   try {
     return await readdir(dir, { withFileTypes: true });
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
+    if (isErrnoError(error, 'ENOENT')) {
       return [];
     }
     throw error;

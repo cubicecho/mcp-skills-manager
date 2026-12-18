@@ -2,7 +2,9 @@ import { randomUUID } from 'node:crypto';
 import { link, readFile, rm, writeFile } from 'node:fs/promises';
 import { hostname } from 'node:os';
 import { setTimeout as sleep } from 'node:timers/promises';
+import { z } from 'zod';
 import { DATABASE_DEFAULTS } from '../core/defaults.ts';
+import { isErrnoError } from '../core/errors.ts';
 
 /** Owner read and write only. */
 const PRIVATE_FILE_MODE = 0o600;
@@ -13,13 +15,15 @@ export interface DataDirLock {
   release: () => Promise<void>;
 }
 
-/** Who holds a lock. */
-interface Holder {
-  pid: number;
-  host: string;
+/** Who holds a lock, as its file says. */
+const holderSchema = z.object({
+  pid: z.number(),
+  host: z.string(),
   /** Tells this run of the process from an earlier one with the same pid. */
-  run: string;
-}
+  run: z.string().default(''),
+});
+/** Who holds a lock. */
+type Holder = z.infer<typeof holderSchema>;
 
 /** This run of the process. */
 const RUN = randomUUID();
@@ -35,7 +39,7 @@ function isAlive(pid: number): boolean {
     process.kill(pid, 0);
     return true;
   } catch (error) {
-    return (error as NodeJS.ErrnoException).code === 'EPERM';
+    return isErrnoError(error, 'EPERM');
   }
 }
 
@@ -47,8 +51,7 @@ function isAlive(pid: number): boolean {
  */
 async function readHolder(file: string): Promise<Holder | null> {
   try {
-    const { pid, host, run = '' } = JSON.parse(await readFile(file, 'utf8')) as Partial<Holder>;
-    return typeof pid === 'number' && typeof host === 'string' ? { pid, host, run } : null;
+    return holderSchema.safeParse(JSON.parse(await readFile(file, 'utf8'))).data ?? null;
   } catch {
     return null;
   }
@@ -110,7 +113,7 @@ async function claim(file: string): Promise<boolean> {
     await link(temporary, file);
     return true;
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === 'EEXIST') {
+    if (isErrnoError(error, 'EEXIST')) {
       return false;
     }
     throw new Error(`[db] Could not lock ${file}`, { cause: error });

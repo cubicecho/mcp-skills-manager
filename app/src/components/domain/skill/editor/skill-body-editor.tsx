@@ -1,4 +1,5 @@
 import { ApiErrorCode, normalizeTags } from '@mcp-skills/shared';
+import { useStore } from '@tanstack/react-form';
 import { type Ref, useEffect, useImperativeHandle, useMemo, useState } from 'react';
 import { ComboboxField, InputField, useAppForm } from '@/components/app-form';
 import { ConflictDialog, type ConflictField } from '@/components/domain/skill/editor/conflict-dialog';
@@ -9,7 +10,6 @@ import { Code } from '@/components/ui/code';
 import { useHotkey } from '@/components/ui/hotkey';
 import type { SkillDetail } from '@/lib/api';
 import { failedWith } from '@/lib/api';
-import { useFormStore } from '@/lib/form-store';
 import { useFetchSkill, useSkills, useUpdateSkill } from '@/lib/queries';
 import { skillMarkdownPath } from '@/lib/skill';
 import { useToasts } from '@/lib/toast';
@@ -106,7 +106,7 @@ export function SkillBodyEditor({
     defaultValues: editedFields(base),
     onSubmit: ({ value }) => save(value, base),
   });
-  const values = useFormStore(form.store, (state) => state.values);
+  const values = useStore(form.store, (state) => state.values);
   const { tags } = values;
 
   const startFrom = (next: SkillDetail) => {
@@ -155,7 +155,7 @@ export function SkillBodyEditor({
     }
   }, [skill, base, form]);
 
-  // Every tag already in use, so an existing one is picked rather than retyped with a new spelling.
+  // Every tag already in use, offered as the tag field's choices.
   const tagOptions = useMemo(
     () =>
       normalizeTags([...(allSkills ?? []).flatMap((s) => s.tags), ...skill.tags])

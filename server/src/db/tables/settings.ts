@@ -1,4 +1,4 @@
-import { DEFAULT_PORT, type SkillToolMode } from '@mcp-skills/shared';
+import { LISTEN_DEFAULTS, type SkillToolMode } from '@mcp-skills/shared';
 import { sql } from 'drizzle-orm';
 import { boolean, check, integer, jsonb, pgTable, text, timestamp, uniqueIndex, uuid } from 'drizzle-orm/pg-core';
 
@@ -10,7 +10,7 @@ export const settings = pgTable(
     /** Always true, and unique, so there is one row at most. */
     singleton: boolean('singleton').notNull().default(true),
     /** HTTP port. Env PORT wins. */
-    port: integer('port').notNull().default(DEFAULT_PORT),
+    port: integer('port').notNull().default(LISTEN_DEFAULTS.port),
     /** Whether agents may author skills over MCP. */
     authoringEnabled: boolean('authoring_enabled').notNull().default(true),
     /** Authoring tools left out of every MCP endpoint. */

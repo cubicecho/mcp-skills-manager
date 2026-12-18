@@ -805,7 +805,7 @@ describe('ConfigStore versions', () => {
       await db.transaction(async (tx) => {
         const locked = await lockSkill(tx, id);
         if (locked !== null) {
-          await saveContent(tx, locked, { ...locked.content, body }, SkillChange.Edited, 2);
+          await saveContent(tx, locked, { ...locked.content, body }, SkillChange.Edited, new Date(), 2);
         }
       });
     }

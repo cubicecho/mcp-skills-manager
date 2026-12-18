@@ -90,7 +90,7 @@ export function createSchema(db: DB): GraphQLSchema {
     limits: { defaultLimit: defaultPageSize, maxLimit: maxPageSize },
     // Publishes each field's cost for useOperationLimits. On by default, and stated so nobody turns it off.
     complexity: true,
-    onError: (error) => asGraphQLError(error) as Error,
+    onError: asGraphQLError,
   });
   // With every generated write off there is no Mutation root to extend.
   const mutation = new GraphQLObjectType({ name: 'Mutation', fields: {} });

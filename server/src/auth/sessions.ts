@@ -16,14 +16,15 @@ export interface SessionSummary {
  *
  * @param db - The database.
  * @param userId - The person.
+ * @param [now] - The time a live session ends after.
  * @returns The sessions, newest first.
  */
-export function listSessions(db: DB, userId: string): Promise<SessionSummary[]> {
+export function listSessions(db: DB, userId: string, now: Date = new Date()): Promise<SessionSummary[]> {
   const { id, createdAt, expiresAt, userAgent } = sessions;
   return db
     .select({ id, createdAt, expiresAt, userAgent })
     .from(sessions)
-    .where(and(eq(sessions.userId, userId), gt(sessions.expiresAt, new Date())))
+    .where(and(eq(sessions.userId, userId), gt(sessions.expiresAt, now)))
     .orderBy(desc(sessions.createdAt));
 }
 

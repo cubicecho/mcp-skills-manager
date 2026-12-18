@@ -44,17 +44,19 @@ function hasHungUp(error: unknown): boolean {
  * @param db - Anything that can run a query.
  * @param [overrides] - Settings that replace the defaults. Boot passes the connect timeout from the environment.
  * @param [log] - Where each retry is reported.
+ * @param [nowMs] - Reads the clock, in ms since the epoch.
  * @returns Resolves once connected.
- * @throws A failure waiting will not cure (a wrong password, a missing database) at once, or the last error once the
- * time is up.
+ * @throws At once for a failure waiting will not cure (a wrong password, a missing database), or with the last error
+ * once the time is up.
  */
 export async function waitForDatabase(
   db: Queryable,
   overrides: Partial<DatabaseSettings> = {},
   log: (message: string) => void = console.warn,
+  nowMs: () => number = Date.now,
 ): Promise<void> {
   const settings = { ...DATABASE_DEFAULTS, ...overrides };
-  const deadline = Date.now() + settings.connectTimeoutMs;
+  const deadline = nowMs() + settings.connectTimeoutMs;
   let delayMs = settings.firstRetryDelayMs;
   for (;;) {
     try {
@@ -63,7 +65,7 @@ export async function waitForDatabase(
     } catch (error) {
       const code = errorCode(error) ?? (hasHungUp(error) ? HUNG_UP : undefined);
       const isWorthWaiting = code !== undefined && (code === HUNG_UP || RETRYABLE_CODES.includes(code));
-      const isOutOfTime = Date.now() + delayMs > deadline;
+      const isOutOfTime = nowMs() + delayMs > deadline;
       if (isWorthWaiting === false || isOutOfTime) {
         throw error;
       }

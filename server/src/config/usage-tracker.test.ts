@@ -1,7 +1,7 @@
 import { SkillChange } from '@mcp-skills/shared';
 import { DrizzleQueryError } from 'drizzle-orm/errors';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { USAGE_FLUSH_MS } from '../core/defaults.ts';
+import { STORE_DEFAULTS } from '../core/defaults.ts';
 import { useTestDb } from '../test/test-db.ts';
 import { readUsage } from './records.ts';
 import { insertSkill } from './skill-records.ts';
@@ -12,19 +12,23 @@ describe('UsageTracker', () => {
 
   beforeEach(async () => {
     for (const name of ['demo', 'first', 'second']) {
-      await insertSkill(database.db, {
-        name,
-        format: 'file',
-        description: '',
-        body: '',
-        tags: [],
-        frontmatter: {},
-        entries: [],
-        global: true,
-        readOnly: false,
-        source: undefined,
-        change: SkillChange.Created,
-      });
+      await insertSkill(
+        database.db,
+        {
+          name,
+          format: 'file',
+          description: '',
+          body: '',
+          tags: [],
+          frontmatter: {},
+          entries: [],
+          global: true,
+          readOnly: false,
+          source: undefined,
+          change: SkillChange.Created,
+        },
+        new Date(),
+      );
     }
   });
 
@@ -37,8 +41,10 @@ describe('UsageTracker', () => {
 
   it('writes a change still waiting on its timer when closed', async () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
-    const tracker = new UsageTracker(database.db);
+    const usedAt = new Date('2026-12-18T10:00:00.000Z');
+    const tracker = new UsageTracker(database.db, undefined, () => usedAt);
     tracker.record('demo');
+    expect(tracker.get('demo').lastUsedAt).toBe(usedAt.toISOString());
     await tracker.close();
     expect(await storedCount('demo')).toBe(1);
   });
@@ -48,7 +54,7 @@ describe('UsageTracker', () => {
     const tracker = new UsageTracker(database.db);
     tracker.record('demo');
     // The timer fires and starts the write; nothing has awaited it yet.
-    vi.advanceTimersByTime(USAGE_FLUSH_MS);
+    vi.advanceTimersByTime(STORE_DEFAULTS.usageFlushMs);
     await tracker.close();
     expect(await storedCount('demo')).toBe(1);
   });
@@ -59,7 +65,7 @@ describe('UsageTracker', () => {
     const tracker = new UsageTracker(database.db);
     vi.spyOn(database.db, 'transaction').mockRejectedValueOnce(new Error('refused'));
     tracker.record('first');
-    await vi.advanceTimersByTimeAsync(USAGE_FLUSH_MS);
+    await vi.advanceTimersByTimeAsync(STORE_DEFAULTS.usageFlushMs);
     tracker.record('second');
     await tracker.close();
     expect(await storedCount('first')).toBe(1);
@@ -75,7 +81,7 @@ describe('UsageTracker', () => {
       new DrizzleQueryError('update skill_usage set count = $1 where name = $2', [1, secret], new Error('disk full')),
     );
     tracker.record('demo');
-    await vi.advanceTimersByTimeAsync(USAGE_FLUSH_MS);
+    await vi.advanceTimersByTimeAsync(STORE_DEFAULTS.usageFlushMs);
     await tracker.close();
     const lines = logged.mock.calls.map((args) => args.map(String).join(' ')).join('\n');
     expect(lines).not.toContain(secret);

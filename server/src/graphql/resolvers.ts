@@ -36,9 +36,9 @@ interface Call<Args> {
  * @returns The resolver.
  */
 export function field<Args = Record<string, never>>(answer: (call: Call<Args>) => unknown): Resolver {
-  return async (parent, args, ctx, info) => {
+  return async (parent, args: Args, ctx, info) => {
     try {
-      return await answer({ parent: parent ?? {}, args: args as Args, ctx, info });
+      return await answer({ parent: parent ?? {}, args, ctx, info });
     } catch (error) {
       throw asGraphQLError(error);
     }
@@ -151,12 +151,13 @@ function toEntries(files: readonly SkillFile[]) {
  * @param ctx.store - The store, for the counts.
  * @param ctx.port - The port it listens on.
  * @param ctx.startedAt - When it started, in ms since the epoch.
+ * @param [nowMs] - The time to measure the uptime to, in ms since the epoch.
  * @returns The status.
  */
-function statusOf({ store, port, startedAt }: Context) {
+function statusOf({ store, port, startedAt }: Context, nowMs: number = Date.now()) {
   return {
     version: SERVER_VERSION,
-    uptimeSeconds: Math.floor((Date.now() - startedAt) / MS_PER_SECOND),
+    uptimeSeconds: Math.floor((nowMs - startedAt) / MS_PER_SECOND),
     skillCount: store.getSkills().length,
     workspaceCount: store.getWorkspaces().length,
     port,
@@ -238,7 +239,7 @@ export const mutations: Readonly<Record<string, Resolver>> = {
   }),
   syncSkill: field<{ id: string }>(async ({ args, ctx }) => {
     const { skill, changed } = await ctx.actions.syncSkill(skillRef(args));
-    return { changed, skillName: skill.name };
+    return { changed, id: skill.id };
   }),
   writeSkillFile: field<{ id: string; input: Input }>(async (call) => {
     const skill = await call.ctx.actions.writeFile(skillRef(call.args), withoutNulls(call.args.input));
@@ -290,8 +291,10 @@ export const mutations: Readonly<Record<string, Resolver>> = {
 
 /** Reads the skill a sync answered with. */
 export const syncedSkill: Resolver = field(({ parent, ctx, info }) => {
-  const { skillName } = parent as { skillName: string };
-  return selectedRow({ ctx, info }, 'skills', ctx.store.requireSkill(skillName).id);
+  if (parent.id === undefined) {
+    throw new Error('A sync answered with no skill');
+  }
+  return selectedRow({ ctx, info }, 'skills', parent.id);
 });
 
 /**

@@ -7,11 +7,13 @@ import type { GitSource } from '@mcp-skills/shared';
 import { BACKUP_FILES, BACKUP_FORMAT, BACKUP_VERSION, backupManifestSchema, HttpStatus } from '@mcp-skills/shared';
 import { unzipSync, zipSync } from 'fflate';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { withCommandKey } from '../auth/keys.ts';
+import { PEOPLE_ONLY } from '../auth/middleware.ts';
 import { HttpError } from '../core/errors.ts';
 import { SERVER_VERSION } from '../core/version.ts';
 import { createApp } from '../http/app.ts';
 import type { SkillSourceFetcher } from '../sources/git-fetch.ts';
-import { makeKey, signInDeps } from '../test/sign-in.ts';
+import { makeKey, type SignInDeps, signInDeps, signInPerson } from '../test/sign-in.ts';
 import { useTempStore } from '../test/temp-store.ts';
 import {
   backupImportFailed,
@@ -19,6 +21,7 @@ import {
   buildBackupZip,
   downloadBackupZip,
   restoreBackupZip,
+  unpackBounded,
   uploadBackupZip,
 } from './backup.ts';
 import { parseTransfer } from './commands.ts';
@@ -26,6 +29,10 @@ import { parseTransfer } from './commands.ts';
 const BRIDGE_TOKEN = 'bridge-token';
 const BINARY = Buffer.from([0, 1, 255]);
 const REPO = 'https://example.com/skills.git';
+/** A restore by the operator that keeps a skill which differs. */
+const KEEPING = { isReplacing: false, mayChangeSettings: true };
+/** A restore by the operator that replaces a skill which differs. */
+const REPLACING = { isReplacing: true, mayChangeSettings: true };
 
 /** The archive's entries, decoded. */
 function entriesOf(zip: Buffer): Record<string, Uint8Array> {
@@ -126,7 +133,7 @@ describe('the backup zip', () => {
 
   it('round-trips every skill, executable bits and all', async () => {
     const zip = await buildBackupZip(temp.store, 'all', SERVER_VERSION);
-    const report = await restoreBackupZip(temp.store, zip, false);
+    const report = await restoreBackupZip(temp.store, zip, KEEPING);
 
     expect(report.skills.map(({ name, result }) => [name, result])).toEqual([
       ['getting-started', 'unchanged'],
@@ -138,7 +145,7 @@ describe('the backup zip', () => {
     expect(guide.files.find((file) => file.path === 'bin/logo.png')?.content).toEqual(BINARY);
 
     await temp.store.deleteSkill('guide');
-    const restored = await restoreBackupZip(temp.store, zip, false);
+    const restored = await restoreBackupZip(temp.store, zip, KEEPING);
     expect(restored.skills.find((skill) => skill.name === 'guide')?.result).toBe('added');
     const again = await temp.store.readBundle({ id: temp.store.requireSkill('guide').id });
     expect(again.files.find((file) => file.path === 'bin/run.sh')?.executable).toBe(true);
@@ -149,11 +156,11 @@ describe('the backup zip', () => {
     const zip = await buildBackupZip(temp.store, 'all', SERVER_VERSION);
     await temp.store.updateSkill({ id: temp.store.requireSkill('guide').id }, { body: '\nby hand\n' });
 
-    const kept = await restoreBackupZip(temp.store, zip, false);
+    const kept = await restoreBackupZip(temp.store, zip, KEEPING);
     expect(kept.skills.find((skill) => skill.name === 'guide')).toMatchObject({ result: 'differs' });
     expect(temp.store.requireSkill('guide').body).toBe('\nby hand\n');
 
-    const replaced = await restoreBackupZip(temp.store, zip, true);
+    const replaced = await restoreBackupZip(temp.store, zip, REPLACING);
     expect(replaced.skills.find((skill) => skill.name === 'guide')?.result).toBe('replaced');
     expect(temp.store.requireSkill('guide').body).toBe('\nbody\n');
     expect(temp.store.requireSkill('guide').version).toBe(3);
@@ -168,7 +175,7 @@ describe('the backup zip', () => {
     await temp.store.updateWorkspace({ id: temp.store.requireWorkspace('team').id }, { name: 'Renamed' });
     await temp.store.updateSettings({ lanAdvertise: false });
 
-    const report = await restoreBackupZip(temp.store, zip, false);
+    const report = await restoreBackupZip(temp.store, zip, KEEPING);
     expect(report.workspaces).toContainEqual({ slug: 'examples', result: 'unchanged' });
     expect(report.workspaces).toContainEqual({ slug: 'team', result: 'updated' });
     expect(report.settings).toEqual({ result: 'applied' });
@@ -183,7 +190,7 @@ describe('the backup zip', () => {
     const zip = await buildBackupZip(temp.store, 'with-workspaces', SERVER_VERSION);
     await temp.store.deleteWorkspace({ id: temp.store.requireWorkspace('team').id });
 
-    const report = await restoreBackupZip(temp.store, zip, false);
+    const report = await restoreBackupZip(temp.store, zip, KEEPING);
     expect(report.workspaces).toContainEqual({ slug: 'team', result: 'created' });
     expect(temp.store.getWorkspace('team')?.skills).toEqual(['guide']);
   });
@@ -196,7 +203,7 @@ describe('the backup zip', () => {
     );
     expect(settings.port).toBe(temp.store.getSettings().port);
     await temp.store.updateSettings({ port: 4321 });
-    const report = await restoreBackupZip(temp.store, await buildBackupZip(temp.store, 'all', SERVER_VERSION), false);
+    const report = await restoreBackupZip(temp.store, await buildBackupZip(temp.store, 'all', SERVER_VERSION), KEEPING);
     expect(temp.store.getSettings().port).toBe(4321);
     expect(report.settings?.result).toBe('applied');
   });
@@ -233,7 +240,7 @@ describe('a backup’s git links', () => {
     expect(info.source).toMatchObject({ repo: REPO, commit: 'c1' });
 
     await temp.store.deleteSkill('upstream');
-    const added = await restoreBackupZip(temp.store, zip, false);
+    const added = await restoreBackupZip(temp.store, zip, KEEPING);
     expect(added.skills).toEqual([
       { name: 'getting-started', result: 'unchanged' },
       { name: 'upstream', result: 'added' },
@@ -241,14 +248,14 @@ describe('a backup’s git links', () => {
     expect(temp.store.requireSkill('upstream').body).toBe('\nat c1\n');
     expect(temp.store.requireSkill('upstream').source?.commit).toBe('c1');
 
-    const synced = await restoreBackupZip(temp.store, zip, false);
+    const synced = await restoreBackupZip(temp.store, zip, KEEPING);
     expect(synced.skills).toContainEqual({ name: 'upstream', result: 'synced' });
   });
 
   it('syncs from a newer upstream when it syncs again', async () => {
     const zip = await buildBackupZip(temp.store, 'all', SERVER_VERSION);
     upstream = 'at c2';
-    const report = await restoreBackupZip(temp.store, zip, false);
+    const report = await restoreBackupZip(temp.store, zip, KEEPING);
     expect(report.skills).toContainEqual({ name: 'upstream', result: 'synced' });
     expect(temp.store.requireSkill('upstream').body).toBe('\nat c2\n');
   });
@@ -258,12 +265,12 @@ describe('a backup’s git links', () => {
     await temp.store.unlinkSkillSource({ id: temp.store.requireSkill('upstream').id });
     await temp.store.updateSkill({ id: temp.store.requireSkill('upstream').id }, { body: '\nby hand\n' });
 
-    const kept = await restoreBackupZip(temp.store, zip, false);
+    const kept = await restoreBackupZip(temp.store, zip, KEEPING);
     expect(kept.skills.find((skill) => skill.name === 'upstream')).toMatchObject({ result: 'differs' });
     expect(temp.store.requireSkill('upstream').body).toBe('\nby hand\n');
     expect(temp.store.requireSkill('upstream').source).toBeUndefined();
 
-    const linked = await restoreBackupZip(temp.store, zip, true);
+    const linked = await restoreBackupZip(temp.store, zip, REPLACING);
     expect(linked.skills.find((skill) => skill.name === 'upstream')?.result).toBe('linked');
     expect(temp.store.requireSkill('upstream').body).toBe('\nat c1\n');
     expect(temp.store.requireSkill('upstream').source?.repo).toBe(REPO);
@@ -273,7 +280,7 @@ describe('a backup’s git links', () => {
     const zip = await buildBackupZip(temp.store, 'all', SERVER_VERSION);
     await temp.store.deleteSkill('upstream');
     isFetching = false;
-    const report = await restoreBackupZip(temp.store, zip, false);
+    const report = await restoreBackupZip(temp.store, zip, KEEPING);
     expect(report.skills).toContainEqual({ name: 'upstream', result: 'failed', detail: 'the repo is unreachable' });
     expect(backupImportFailed(report)).toBe(true);
     expect(temp.store.getSkill('upstream')).toBeUndefined();
@@ -303,21 +310,35 @@ describe('an archive that is no backup', () => {
     });
 
   it('refuses what is no zip, no manifest, or another format', async () => {
-    const notAZip = await refusalOf(restoreBackupZip(temp.store, Buffer.from('hello'), false));
+    const notAZip = await refusalOf(restoreBackupZip(temp.store, Buffer.from('hello'), KEEPING));
     expect(notAZip.status).toBe(HttpStatus.BadRequest);
 
-    const noManifest = await refusalOf(restoreBackupZip(temp.store, zipOf({ 'guide/SKILL.md': 'x' }), false));
+    const noManifest = await refusalOf(restoreBackupZip(temp.store, zipOf({ 'guide/SKILL.md': 'x' }), KEEPING));
     expect(noManifest.message).toContain('no manifest.json');
 
     const otherFormat = await refusalOf(
-      restoreBackupZip(temp.store, zipOf({ [BACKUP_FILES.manifest]: manifestOf({ format: 'something-else' }) }), false),
+      restoreBackupZip(
+        temp.store,
+        zipOf({ [BACKUP_FILES.manifest]: manifestOf({ format: 'something-else' }) }),
+        KEEPING,
+      ),
     );
     expect(otherFormat.status).toBe(HttpStatus.BadRequest);
 
     const olderVersion = await refusalOf(
-      restoreBackupZip(temp.store, zipOf({ [BACKUP_FILES.manifest]: manifestOf({ version: 99 }) }), false),
+      restoreBackupZip(temp.store, zipOf({ [BACKUP_FILES.manifest]: manifestOf({ version: 99 }) }), KEEPING),
     );
     expect(olderVersion.message).toContain('not one of this version');
+  });
+
+  it('refuses an archive that unpacks past its limits', () => {
+    const zip = zipOf({ [BACKUP_FILES.manifest]: manifestOf(), 'big.md': 'x'.repeat(1000) });
+    expect(Object.keys(unpackBounded(zip, { maxUnpackedBytes: 2000, maxEntries: 2 }))).toHaveLength(2);
+    expect(() => unpackBounded(zip, { maxUnpackedBytes: 500, maxEntries: 2 })).toThrow(
+      'unpacks to more than 500 bytes',
+    );
+    expect(() => unpackBounded(zip, { maxUnpackedBytes: 2000, maxEntries: 1 })).toThrow('more than 1 entries');
+    expect(() => unpackBounded(Buffer.from('hello'))).toThrow('not a .zip');
   });
 
   it('refuses malformed workspaces.json and settings.json before restoring anything', async () => {
@@ -325,7 +346,7 @@ describe('an archive that is no backup', () => {
       restoreBackupZip(
         temp.store,
         zipOf({ [BACKUP_FILES.manifest]: manifestOf(), [BACKUP_FILES.workspaces]: '{"not": "an array"}' }),
-        false,
+        KEEPING,
       ),
     );
     expect(badWorkspaces.message).toContain('workspaces.json');
@@ -335,7 +356,7 @@ describe('an archive that is no backup', () => {
       restoreBackupZip(
         temp.store,
         zipOf({ [BACKUP_FILES.manifest]: manifestOf(), [BACKUP_FILES.settings]: '{"port": "eighty"}' }),
-        false,
+        KEEPING,
       ),
     );
     expect(badSettings.message).toContain('settings.json');
@@ -354,7 +375,7 @@ describe('an archive that is no backup', () => {
       'both/git-info.json': '{}',
       'both/SKILL.md': '---\nname: both\n---\n\n',
     });
-    const report = await restoreBackupZip(temp.store, zip, false);
+    const report = await restoreBackupZip(temp.store, zip, KEEPING);
     const byName = new Map(report.skills.map((skill) => [skill.name, skill]));
     expect(byName.get('../evil.md')).toMatchObject({ result: 'skipped' });
     expect(byName.get('no-document')).toMatchObject({ result: 'skipped', detail: 'it has no SKILL.md' });
@@ -370,7 +391,7 @@ describe('an archive that is no backup', () => {
       [BACKUP_FILES.manifest]: manifestOf(),
       'solo.md': '---\nname: solo\ndescription: d\n---\n\nalone\n',
     });
-    const report = await restoreBackupZip(temp.store, zip, false);
+    const report = await restoreBackupZip(temp.store, zip, KEEPING);
     expect(report.skills).toEqual([{ name: 'solo', result: 'added' }]);
     expect(temp.store.requireSkill('solo').format).toBe('file');
   });
@@ -382,6 +403,7 @@ describe('the backup routes', () => {
   let server: Server;
   let base: string;
   let apiKey: string;
+  let signIn: SignInDeps;
 
   beforeEach(async () => {
     dir = await mkdtemp(path.join(tmpdir(), 'mcp-skills-backup-'));
@@ -390,7 +412,7 @@ describe('the backup routes', () => {
       format: 'dir',
       files: [{ path: 'SKILL.md', content: Buffer.from('---\ndescription: d\n---\n\nbody\n') }],
     });
-    const signIn = signInDeps(temp.db);
+    signIn = signInDeps(temp.db);
     apiKey = (await makeKey(temp.db, signIn.auth)).key;
     const { db, store } = temp;
     const app = createApp({ db, store, port: 1, bridgeToken: BRIDGE_TOKEN, appDistDir: dir, ...signIn });
@@ -451,6 +473,30 @@ describe('the backup routes', () => {
       body: new Uint8Array(0),
     });
     expect(empty.status).toBe(HttpStatus.BadRequest);
+  });
+
+  it('restores the settings for a person and the skills command, but not for another key', async () => {
+    await temp.store.updateSettings({ authoringEnabled: false });
+    const zip = new Uint8Array(await buildBackupZip(temp.store, 'all', SERVER_VERSION));
+    const restoreAs = async (token: string) => {
+      await temp.store.updateSettings({ authoringEnabled: true });
+      const response = await fetch(`${base}/api/backup`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/zip' },
+        body: zip,
+      });
+      expect(response.status).toBe(HttpStatus.Ok);
+      return (await response.json()).settings;
+    };
+
+    expect(await restoreAs(apiKey)).toEqual({ result: 'skipped', detail: PEOPLE_ONLY });
+    expect(temp.store.getSettings().authoringEnabled).toBe(true);
+
+    expect(await restoreAs((await signInPerson(signIn.auth)).token)).toEqual({ result: 'applied' });
+    expect(temp.store.getSettings().authoringEnabled).toBe(false);
+
+    expect(await withCommandKey(temp.db, restoreAs)).toEqual({ result: 'applied' });
+    expect(temp.store.getSettings().authoringEnabled).toBe(false);
   });
 
   it('refuses a caller with no credential, and the wrong one on each door', async () => {

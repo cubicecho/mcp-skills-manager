@@ -149,6 +149,7 @@ describe('runPromptHook', () => {
     const quiet = vi.spyOn(console, 'error').mockImplementation(() => undefined);
     expect(await runPromptHook({ ...HOOK_DEFAULTS, url }, event('  '))).toBe('');
     expect(await runPromptHook({ ...HOOK_DEFAULTS, url }, event('zzzqqq'))).toBe('');
+    expect(await runPromptHook({ ...HOOK_DEFAULTS, url }, JSON.stringify({ prompt: 42 }))).toBe('');
     const gone = 'http://127.0.0.1:9/mcp';
     expect(await runPromptHook({ ...HOOK_DEFAULTS, url: gone, timeoutMs: 1000 }, event('feature flag'))).toBe('');
     expect(quiet).toHaveBeenCalledWith(expect.stringMatching(/^mcp-skills hook: .*; nothing added$/));

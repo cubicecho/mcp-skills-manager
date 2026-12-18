@@ -81,7 +81,7 @@ export function listEntries(entries: readonly TreeEntry[]): SkillFile[] {
  *
  * @param entries - The skill's entries.
  * @param path - The path about to be taken.
- * @throws HttpError 409 naming the file.
+ * @throws {@link HttpError} When a path clashes, naming the file (409).
  */
 function requireFoldersAbove(entries: readonly TreeEntry[], path: string): void {
   const folders = ancestors(path);

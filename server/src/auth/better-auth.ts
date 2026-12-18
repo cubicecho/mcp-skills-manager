@@ -1,7 +1,7 @@
 import { apiKey } from '@better-auth/api-key';
 import type { PinnedProvider } from '@cubicecho/better-auth-oidc-pairing';
 import { authPreset, signInPlugins } from '@cubicecho/server-kit/auth';
-import { API_KEY_LIMITS } from '@mcp-skills/shared';
+import { API_KEY_REQUEST_DEFAULTS } from '@mcp-skills/shared';
 import { betterAuth } from 'better-auth';
 import { API_KEY_DEFAULTS } from '../core/defaults.ts';
 import type { DB } from '../db/database.ts';
@@ -99,10 +99,10 @@ export function createAuth(db: DB, { secret, appUrl, pinned, isPairable = true, 
         requireName: true,
         defaultPrefix: KEY_PREFIX,
         defaultKeyLength: API_KEY_DEFAULTS.length,
-        maximumNameLength: API_KEY_LIMITS.nameLength,
+        maximumNameLength: API_KEY_REQUEST_DEFAULTS.nameLength,
         // The plugin's limit, 10 requests a day by default, would starve an MCP client.
         rateLimit: { enabled: false },
-        keyExpiration: { maxExpiresIn: API_KEY_LIMITS.maxExpiresInDays },
+        keyExpiration: { maxExpiresIn: API_KEY_REQUEST_DEFAULTS.maxExpiresInDays },
       }),
     ],
   });

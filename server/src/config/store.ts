@@ -20,7 +20,7 @@ import {
   workspaceConfigSchema,
 } from '@mcp-skills/shared';
 import { type Zippable, zipSync } from 'fflate';
-import { CHANGE_DEBOUNCE_MS } from '../core/defaults.ts';
+import { STORE_DEFAULTS } from '../core/defaults.ts';
 import { HttpError } from '../core/errors.ts';
 import type { DB, Transaction } from '../db/database.ts';
 import { byName } from '../skills/skill-name.ts';
@@ -107,13 +107,19 @@ export interface ConfigStoreOptions {
    * @defaultValue `fetchGitFolder`
    */
   fetchSource?: SkillSourceFetcher;
+  /**
+   * Reads the clock, for the times the store writes.
+   *
+   * @defaultValue the system clock
+   */
+  now?: () => Date;
 }
 
 /**
  * Refuses a path that names the skill's own document, which is not a supporting file.
  *
  * @param rel - Safe path relative to the skill's folder.
- * @throws HttpError 400 when the path is SKILL.md.
+ * @throws {@link HttpError} When the path is SKILL.md (400).
  */
 function requireNotSkillFile(rel: string): void {
   if (rel === SKILL_FILE) {
@@ -263,15 +269,16 @@ function unknownVersion(name: string, version: number): HttpError {
  *
  * @param source - Where the skill was fetched from.
  * @param commit - The commit it was at.
+ * @param now - When it was fetched.
  * @returns The link, without the keys that have no value.
  */
-function syncedSource(source: GitSource, commit: string): SkillSource {
+function syncedSource(source: GitSource, commit: string, now: Date): SkillSource {
   return {
     repo: source.repo,
     ...(source.ref ? { ref: source.ref } : {}),
     ...(source.path ? { path: source.path } : {}),
     commit,
-    syncedAt: new Date().toISOString(),
+    syncedAt: now.toISOString(),
   };
 }
 
@@ -365,6 +372,8 @@ function isSameFiles(a: SkillBundle, b: SkillBundle): boolean {
 export class ConfigStore extends EventEmitter<{ change: [ConfigState]; usage: [] }> {
   /** The database. */
   private readonly db: DB;
+  /** Reads the clock. */
+  private readonly now: () => Date;
 
   /** Settings in force; the schema defaults until the first load. */
   private settings: SettingsFile = settingsFileSchema.parse({});
@@ -394,11 +403,13 @@ export class ConfigStore extends EventEmitter<{ change: [ConfigState]; usage: []
     // tracks concurrent clients and is no leak signal: turn the 10-listener warning off.
     this.setMaxListeners(0);
     this.db = options.db;
-    this.usage = new UsageTracker(options.db, () => {
+    this.now = options.now ?? (() => new Date());
+    const onUsageWritten = () => {
       if (this.isAnnouncing) {
         this.emit('usage');
       }
-    });
+    };
+    this.usage = new UsageTracker(options.db, onUsageWritten, this.now);
     this.sync = new SkillSync(options.fetchSource ?? fetchGitFolder);
   }
 
@@ -413,8 +424,7 @@ export class ConfigStore extends EventEmitter<{ change: [ConfigState]; usage: []
     // Settings are updated by an UPDATE of their row, so the row must exist. One server makes it, and the
     // others find it: the insert stands down when there is one.
     await records.insertSettings(this.db, this.settings);
-    // Usage stays authoritative in memory, so it is loaded once here rather than in loadAll() (which reruns on every
-    // reload).
+    // Usage is held in memory from here on; a reload does not read it again.
     await this.usage.load();
     if (isSeeding) {
       await this.seedDefaults();
@@ -471,7 +481,7 @@ export class ConfigStore extends EventEmitter<{ change: [ConfigState]; usage: []
     this.isAnnouncing = true;
   }
 
-  /** Emits `change` once things have been quiet for `CHANGE_DEBOUNCE_MS`; does nothing unless announcing. */
+  /** Emits `change` once things have been quiet for `STORE_DEFAULTS.changeDebounceMs`, while announcing. */
   private scheduleChange(): void {
     if (this.isAnnouncing === false) {
       return;
@@ -482,7 +492,7 @@ export class ConfigStore extends EventEmitter<{ change: [ConfigState]; usage: []
     this.changeDebounce = setTimeout(() => {
       this.changeDebounce = null;
       this.emit('change', this.snapshot());
-    }, CHANGE_DEBOUNCE_MS);
+    }, STORE_DEFAULTS.changeDebounceMs);
   }
 
   /**
@@ -742,7 +752,7 @@ export class ConfigStore extends EventEmitter<{ change: [ConfigState]; usage: []
       this.requireFreeName(skill.name);
       const id = await this.db.transaction(async (tx) => {
         const entries = await storeFiles(tx, files);
-        const stored = await skillRecords.insertSkill(tx, { ...skill, entries });
+        const stored = await skillRecords.insertSkill(tx, { ...skill, entries }, this.now());
         if (stored === null) {
           throw takenName(skill.name);
         }
@@ -778,7 +788,7 @@ export class ConfigStore extends EventEmitter<{ change: [ConfigState]; usage: []
         const next = await edit(locked, tx);
         requireStorable(next);
         if (isSameContent(locked.content, next) === false) {
-          await skillRecords.saveContent(tx, locked, next, change);
+          await skillRecords.saveContent(tx, locked, next, change, this.now());
         }
       });
       onCommitted(previous);
@@ -793,7 +803,7 @@ export class ConfigStore extends EventEmitter<{ change: [ConfigState]; usage: []
    * @param locked - The skill as it is.
    * @param baseVersion - The version the edit was based on; undefined skips the check.
    * @param isSamePart - Compares the part the edit changes, as that version had it, with the present one.
-   * @throws HttpError 409 when it differs, or that version is no longer kept.
+   * @throws {@link HttpError} When it differs, or that version is no longer kept (409).
    */
   private async requireFresh(
     tx: Transaction,
@@ -842,11 +852,16 @@ export class ConfigStore extends EventEmitter<{ change: [ConfigState]; usage: []
       }
       const hasFlags = global !== undefined || readOnly !== undefined;
       if (hasFlags) {
-        await skillRecords.saveFlags(tx, row.id, {
-          global: global ?? row.global,
-          readOnly: readOnly ?? row.readOnly,
-          source: this.requireSkill({ id: row.id }).source,
-        });
+        await skillRecords.saveFlags(
+          tx,
+          row.id,
+          {
+            global: global ?? row.global,
+            readOnly: readOnly ?? row.readOnly,
+            source: this.requireSkill({ id: row.id }).source,
+          },
+          this.now(),
+        );
       }
       return {
         ...content,
@@ -1061,7 +1076,7 @@ export class ConfigStore extends EventEmitter<{ change: [ConfigState]; usage: []
       const skill = this.requireSkill(ref);
       const { id } = skill;
       const next = typeof flags === 'function' ? flags(skill) : flags;
-      await this.db.transaction((tx) => skillRecords.saveFlags(tx, id, next));
+      await this.db.transaction((tx) => skillRecords.saveFlags(tx, id, next, this.now()));
       return this.reloadSkill(id);
     });
   }
@@ -1071,7 +1086,7 @@ export class ConfigStore extends EventEmitter<{ change: [ConfigState]; usage: []
    *
    * @param input - The source, plus an optional local name and root visibility.
    * @returns The new, linked skill.
-   * @throws HttpError 409 when the name is taken, 400 when the folder has no SKILL.md or yields no name.
+   * @throws {@link HttpError} When the name is taken (409), or the folder has no SKILL.md or yields no name (400).
    *
    * @remarks
    * A skill given no name takes the upstream frontmatter `name`, else the source folder's (or repo's) name.
@@ -1091,7 +1106,7 @@ export class ConfigStore extends EventEmitter<{ change: [ConfigState]; usage: []
           frontmatter,
           global: input.global !== false,
           readOnly: false,
-          source: syncedSource(input.source, fetched.commit),
+          source: syncedSource(input.source, fetched.commit, this.now()),
           change: SkillChange.Imported,
         },
         fetched,
@@ -1120,7 +1135,7 @@ export class ConfigStore extends EventEmitter<{ change: [ConfigState]; usage: []
    *
    * @param ref - The skill.
    * @returns The synced skill, and whether the source had moved since the last sync.
-   * @throws HttpError 400 when the skill is not linked, 409 when it is already syncing.
+   * @throws {@link HttpError} When the skill is not linked (400), or is already syncing (409).
    */
   async syncSkill(ref: SkillRef): Promise<{ skill: Skill; changed: boolean }> {
     const { id, name, source: linked } = this.requireSkill(ref);
@@ -1158,7 +1173,13 @@ export class ConfigStore extends EventEmitter<{ change: [ConfigState]; usage: []
       const { row } = locked;
       await this.requireFresh(tx, locked, baseVersion, isSameContent);
       const { global, readOnly } = row;
-      await skillRecords.saveFlags(tx, row.id, { global, readOnly, source: syncedSource(source, fetched.commit) });
+      const now = this.now();
+      await skillRecords.saveFlags(
+        tx,
+        row.id,
+        { global, readOnly, source: syncedSource(source, fetched.commit, now) },
+        now,
+      );
       return { description, body, tags, frontmatter, format: 'dir', entries: await storeFiles(tx, fetched) };
     });
   }
@@ -1170,7 +1191,7 @@ export class ConfigStore extends EventEmitter<{ change: [ConfigState]; usage: []
    * @param version - The version.
    * @param [baseVersion] - The version it was last seen at. Throws 409 when the content has changed since.
    * @returns The skill as it now is, its name, visibility, read-only flag and link untouched.
-   * @throws HttpError 404 when the version is not kept.
+   * @throws {@link HttpError} When the version is not kept (404).
    */
   async restoreVersion(ref: SkillRef, version: number, baseVersion?: number): Promise<Skill> {
     return this.changeContent(ref, SkillChange.Restored, async (locked, tx) => {
@@ -1425,7 +1446,7 @@ export class ConfigStore extends EventEmitter<{ change: [ConfigState]; usage: []
    *
    * @param ref - Its name or id.
    * @returns The skill.
-   * @throws HttpError 404 when no skill has that name or id.
+   * @throws {@link HttpError} When no skill has that name or id (404).
    */
   requireSkill(ref: SkillRef): Skill {
     if (typeof ref === 'string') {
@@ -1461,7 +1482,7 @@ export class ConfigStore extends EventEmitter<{ change: [ConfigState]; usage: []
    * Refuses a name that is taken.
    *
    * @param name - The slug about to be claimed.
-   * @throws HttpError 409 when a skill has it.
+   * @throws {@link HttpError} When a skill has it (409).
    */
   private requireFreeName(name: string): void {
     if (this.skills.has(name)) {
@@ -1493,7 +1514,7 @@ export class ConfigStore extends EventEmitter<{ change: [ConfigState]; usage: []
    *
    * @param slug - Workspace slug.
    * @returns The workspace.
-   * @throws HttpError 404 when no workspace has that slug.
+   * @throws {@link HttpError} When no workspace has that slug (404).
    */
   requireWorkspace(slug: string): Workspace {
     const workspace = this.workspaces.get(slug);
@@ -1520,7 +1541,7 @@ export class ConfigStore extends EventEmitter<{ change: [ConfigState]; usage: []
    * @param config - What it holds.
    * @param [members] - Its skills, instead of the names in `config`.
    * @returns The workspace as stored, with members that no longer exist dropped.
-   * @throws HttpError 409 when the slug is taken.
+   * @throws {@link HttpError} When the slug is taken (409).
    */
   async createWorkspace(config: WorkspaceConfig, members: readonly SkillRef[] = config.skills): Promise<Workspace> {
     const { skills: _names, ...content } = records.storedWorkspace(workspaceConfigSchema.parse(config));
@@ -1542,7 +1563,7 @@ export class ConfigStore extends EventEmitter<{ change: [ConfigState]; usage: []
    * @param patch - The fields to change; one left out is kept.
    * @param [baseVersion] - The version the change was based on. Throws 409 when the workspace has changed since.
    * @returns The workspace as stored, with members that no longer exist dropped.
-   * @throws HttpError 404 when it is not there, 409 when the new slug is taken.
+   * @throws {@link HttpError} When it is not there (404), or the new slug is taken (409).
    */
   async updateWorkspace(ref: WorkspaceRef, patch: WorkspacePatch, baseVersion?: number): Promise<Workspace> {
     const { skills, ...fields } = patch;
@@ -1564,7 +1585,7 @@ export class ConfigStore extends EventEmitter<{ change: [ConfigState]; usage: []
    *
    * @param ref - The workspace.
    * @param [baseVersion] - The version it was last seen at. Throws 409 when it has changed since.
-   * @throws HttpError 404 when it is not there.
+   * @throws {@link HttpError} When it is not there (404).
    */
   async deleteWorkspace(ref: WorkspaceRef, baseVersion?: number): Promise<void> {
     const { id } = this.workspaceFor(ref);
@@ -1602,7 +1623,7 @@ export class ConfigStore extends EventEmitter<{ change: [ConfigState]; usage: []
    *
    * @param ref - Its slug, or its id.
    * @returns The workspace.
-   * @throws HttpError 404 when it is not there.
+   * @throws {@link HttpError} When it is not there (404).
    */
   workspaceFor(ref: WorkspaceRef): Workspace {
     if (typeof ref === 'string') {
@@ -1642,7 +1663,7 @@ export class ConfigStore extends EventEmitter<{ change: [ConfigState]; usage: []
    * @param id - The workspace's id.
    * @param baseVersion - The version the change was based on; undefined skips the check.
    * @returns The workspace as it is.
-   * @throws HttpError 404 when it is gone, 409 when it has changed.
+   * @throws {@link HttpError} When it is gone (404), or has changed (409).
    */
   private async lockFresh(
     tx: Transaction,
@@ -1667,7 +1688,7 @@ export class ConfigStore extends EventEmitter<{ change: [ConfigState]; usage: []
    * @param tx - The transaction.
    * @param slug - The slug.
    * @param id - The workspace that is to have it.
-   * @throws HttpError 409 when it is taken.
+   * @throws {@link HttpError} When it is taken (409).
    */
   private async requireFreeSlug(tx: Transaction, slug: string, id: string): Promise<void> {
     const holder = await records.workspaceWithSlug(tx, slug);

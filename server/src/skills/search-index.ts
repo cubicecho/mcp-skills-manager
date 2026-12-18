@@ -129,7 +129,8 @@ const JOINED_NAME_RE = /(?:--?)?[\p{L}\p{N}]+(?:[_./:-][\p{L}\p{N}]+)+|--[\p{L}\
 /** How the heading of a section is joined to the headings it sits under, in the indexed `heading` field. */
 const TRAIL_SEPARATOR = ' › ';
 
-const defaultTokenize = MiniSearch.getDefault('tokenize') as (text: string) => string[];
+/** MiniSearch's own tokenizer, which splits text into words. */
+const defaultTokenize: (text: string) => string[] = MiniSearch.getDefault('tokenize');
 
 /**
  * Splits text into tokens: MiniSearch's words, then every joined name whole.
@@ -177,8 +178,7 @@ function queryTerm(token: string): string | null {
  * @returns The terms, stop words dropped.
  */
 function queryTerms(query: string): string[] {
-  const tokenize = MiniSearch.getDefault('tokenize') as (text: string) => string[];
-  const terms = tokenize(query)
+  const terms = defaultTokenize(query)
     .map(queryTerm)
     .filter((term): term is string => typeof term === 'string' && term.length > 0);
   return [...new Set(terms)];
@@ -524,9 +524,8 @@ export class SkillSearchIndex {
  * How many times the second hit's score the best must reach to count as clearly the match.
  *
  * @remarks
- * Scores grow with the query's length and the skills' size, so no fixed score tells a match from noise; how far the
- * best stands above the rest does. On the disk-vs-MCP benchmark's tasks the right skill stood 1.5–7.8 times above
- * the next, and on unrelated prompts mostly under 2.
+ * Scores grow with the query's length and the skills' size, so a match is told by how far the best stands above the
+ * next, not by a fixed score.
  */
 export const CLEAR_MATCH_RATIO = 2;
 

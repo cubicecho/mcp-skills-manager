@@ -220,7 +220,8 @@ async function transferZip(
       log(`wrote ${zipPath} (${scope})`);
       return 0;
     }
-    return reportZip(await restoreBackupZip(store, await readBackupZip(zipPath), request.isReplacing), log);
+    const options = { isReplacing: request.isReplacing, mayChangeSettings: true };
+    return reportZip(await restoreBackupZip(store, await readBackupZip(zipPath), options), log);
   } finally {
     await database.close();
   }

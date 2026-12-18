@@ -3,7 +3,7 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/rea
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { SkillDetail } from '@/lib/api';
-import { ApiRequestError } from '@/lib/api';
+import { ApiRequestError } from '@/lib/graphql-client';
 import { A_SKILL_ID, A_SOURCE, aSkill } from '@/test/fixtures';
 import { toasts } from '@/test/toasts';
 import { FilesPanel } from './files-panel';

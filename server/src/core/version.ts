@@ -1,4 +1,8 @@
 import { readFileSync } from 'node:fs';
+import { z } from 'zod';
+
+/** The part of package.json read here. */
+const packageSchema = z.object({ version: z.string() });
 
 /**
  * Reads the server's version from the root package.json.
@@ -13,8 +17,8 @@ import { readFileSync } from 'node:fs';
 function readVersion(): string {
   try {
     const pkgUrl = new URL('../../../package.json', import.meta.url);
-    const pkg = JSON.parse(readFileSync(pkgUrl, 'utf8')) as { version?: unknown };
-    return typeof pkg.version === 'string' ? pkg.version : '0.0.0';
+    const pkg = packageSchema.safeParse(JSON.parse(readFileSync(pkgUrl, 'utf8')));
+    return pkg.data?.version ?? '0.0.0';
   } catch {
     return '0.0.0';
   }

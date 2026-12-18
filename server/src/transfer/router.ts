@@ -1,7 +1,7 @@
 import express, { Router } from 'express';
 import { z } from 'zod';
 import type { ConfigStore } from '../config/store.ts';
-import { LOCAL_BODY_LIMIT } from '../core/defaults.ts';
+import { HTTP_DEFAULTS } from '../core/defaults.ts';
 import { packBundle, storeVault, unpackBundle } from './vault.ts';
 
 /** Where the export and import commands reach a server the bin started, with the bridge token. */
@@ -18,7 +18,7 @@ export const API_TRANSFER_PATH = '/api/transfer';
 export function createTransferRouter(store: ConfigStore): Router {
   const vault = storeVault(store);
   const router = Router();
-  router.use(express.json({ limit: LOCAL_BODY_LIMIT }));
+  router.use(express.json({ limit: HTTP_DEFAULTS.localBodyLimit }));
 
   router.get('/', async (_req, res) => {
     res.json(await vault.list());

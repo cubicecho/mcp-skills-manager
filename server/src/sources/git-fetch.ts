@@ -4,9 +4,9 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { promisify } from 'node:util';
 import type { GitSource } from '@mcp-skills/shared';
-import { HttpStatus, MAX_SKILL_FILES, MS_PER_SECOND } from '@mcp-skills/shared';
-import { EnvVar, GIT_MAX_BUFFER_BYTES, GIT_STDERR_TAIL_LENGTH, GIT_TIMEOUT_MS } from '../core/defaults.ts';
-import { HttpError } from '../core/errors.ts';
+import { HttpStatus, MS_PER_SECOND, SKILL_FILE_DEFAULTS } from '@mcp-skills/shared';
+import { EnvVar, GIT_DEFAULTS } from '../core/defaults.ts';
+import { HttpError, isErrnoError } from '../core/errors.ts';
 
 const execFileAsync = promisify(execFile);
 
@@ -29,12 +29,12 @@ export interface GitFetchOptions {
  * @param args - Arguments after `git`.
  * @param options - Whether local repos are allowed.
  * @returns The command's trimmed stdout.
- * @throws The raw `execFile` error when git exits non-zero, times out or is missing.
+ * @throws When git exits non-zero, times out or is missing, with the raw `execFile` error.
  */
 async function git(args: string[], options: GitFetchOptions): Promise<string> {
   const { stdout } = await execFileAsync('git', args, {
-    timeout: GIT_TIMEOUT_MS,
-    maxBuffer: GIT_MAX_BUFFER_BYTES,
+    timeout: GIT_DEFAULTS.timeoutMs,
+    maxBuffer: GIT_DEFAULTS.maxBufferBytes,
     env: {
       ...process.env,
       // Fail instead of hanging on a username/password or host-key prompt.
@@ -57,8 +57,8 @@ async function git(args: string[], options: GitFetchOptions): Promise<string> {
  * @returns The error to throw; a 500 when git is not installed, a 504 when it ran out of time.
  */
 function gitError(err: unknown, status: number, message: string): HttpError {
-  const failure = err as { code?: unknown; stderr?: unknown; killed?: unknown };
-  if (failure.code === 'ENOENT') {
+  const isObject = typeof err === 'object' && err !== null;
+  if (isErrnoError(err, 'ENOENT')) {
     return new HttpError(
       HttpStatus.InternalServerError,
       'git is not installed on the server',
@@ -66,16 +66,16 @@ function gitError(err: unknown, status: number, message: string): HttpError {
     );
   }
   // execFile kills a git that outlives the timeout; the caller's message would blame the repo or the folder.
-  if (failure.killed === true) {
+  if (isObject && 'killed' in err && err.killed === true) {
     return new HttpError(
       HttpStatus.GatewayTimeout,
-      `${message}: git gave no answer within ${GIT_TIMEOUT_MS / MS_PER_SECOND} seconds`,
+      `${message}: git gave no answer within ${GIT_DEFAULTS.timeoutMs / MS_PER_SECOND} seconds`,
       'check that the server can reach the repo, then try again',
       { cause: err },
     );
   }
-  const stderr = typeof failure.stderr === 'string' ? failure.stderr.trim() : '';
-  return new HttpError(status, message, stderr.slice(-GIT_STDERR_TAIL_LENGTH) || undefined, { cause: err });
+  const stderr = isObject && 'stderr' in err && typeof err.stderr === 'string' ? err.stderr.trim() : '';
+  return new HttpError(status, message, stderr.slice(-GIT_DEFAULTS.stderrTailLength) || undefined, { cause: err });
 }
 
 /**
@@ -85,7 +85,7 @@ function gitError(err: unknown, status: number, message: string): HttpError {
  * @param to - Absolute path of the existing folder to copy into.
  * @param allowance - How many more files may be copied.
  * @returns The allowance left once this folder is copied.
- * @throws HttpError 400 when the folder holds more files than the allowance.
+ * @throws {@link HttpError} When the folder holds more files than the allowance (400).
  *
  * @remarks
  * Symlinks, which could point anywhere on the server, and git's own metadata are left behind.
@@ -104,7 +104,10 @@ async function copyTree(from: string, to: string, allowance: number): Promise<nu
     } else if (entry.isFile()) {
       remaining -= 1;
       if (remaining < 0) {
-        throw new HttpError(HttpStatus.BadRequest, `The source folder holds more than ${MAX_SKILL_FILES} files`);
+        throw new HttpError(
+          HttpStatus.BadRequest,
+          `The source folder holds more than ${SKILL_FILE_DEFAULTS.maxPerSkill} files`,
+        );
       }
       await copyFile(source, target);
     }
@@ -119,7 +122,7 @@ async function copyTree(from: string, to: string, allowance: number): Promise<nu
  * @param destDir - Existing empty directory the folder's files are copied into.
  * @param [options] - Whether local repos are allowed.
  * @returns The commit the files came from.
- * @throws HttpError 502 when the repo or ref cannot be fetched, 400 when the folder is not in it.
+ * @throws {@link HttpError} When the repo or ref cannot be fetched (502), or the folder is not in it (400).
  *
  * @remarks
  * The clone is shallow and blob-less, and only checks out, and so only downloads, that folder.
@@ -169,7 +172,7 @@ export async function fetchGitFolder(
     if (isFolder === false) {
       throw new HttpError(HttpStatus.BadRequest, `"${folder}" in ${source.repo} is not a folder`);
     }
-    await copyTree(root, destDir, MAX_SKILL_FILES);
+    await copyTree(root, destDir, SKILL_FILE_DEFAULTS.maxPerSkill);
     return { commit };
   } finally {
     await rm(clone, { recursive: true, force: true });

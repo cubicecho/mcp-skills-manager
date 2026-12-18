@@ -29,10 +29,9 @@ const PRODUCTION = 'production';
  *
  * @remarks
  * `DATABASE_URL` is required: a `postgres://` URL, or `local` for the embedded PGlite database under `DATA_DIR` —
- * one container and one volume, for a server on a local network. Everything the server keeps is a database row; the
- * only other thing it writes to disk is the copy of the skills in `SKILLS_EXPORT_DIR`, when that is set, which nothing
- * reads back. A port already in use ends the process with exit code 1. The bin
- * (`cli.ts`) runs the same server on a local database.
+ * one container and one volume, for a server on a local network. Everything the server keeps is a database row; it
+ * writes nothing else to disk but the copy of the skills in `SKILLS_EXPORT_DIR`, when that is set. A port already in
+ * use ends the process with exit code 1.
  */
 async function main(): Promise<void> {
   // First, so a server with no database fails with a sentence before anything opens.

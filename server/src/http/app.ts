@@ -14,9 +14,10 @@ import { acceptBridge, requireBridge } from '../auth/bridge.ts';
 import { readAgent, readCaller } from '../auth/caller.ts';
 import { CredentialWatch } from '../auth/credential-watch.ts';
 import { letDiscoverThrough } from '../auth/discover.ts';
-import { createGuard } from '../auth/middleware.ts';
+import { mayActAsPerson } from '../auth/keys.ts';
+import { createGuard, identityOf } from '../auth/middleware.ts';
 import type { ConfigStore } from '../config/store.ts';
-import { BODY_LIMIT, REDIRECT_DEFAULTS, SIGN_IN_DEFAULTS } from '../core/defaults.ts';
+import { HTTP_DEFAULTS, REDIRECT_DEFAULTS, SIGN_IN_DEFAULTS } from '../core/defaults.ts';
 import { errorMessage, loggableError, sendError, withoutValues } from '../core/errors.ts';
 import type { DB } from '../db/database.ts';
 import { discoveryEndpoints } from '../discovery/endpoints.ts';
@@ -191,9 +192,18 @@ export function createApp(deps: AppDeps): express.Express {
     app.use(LOCAL_TRANSFER_PATH, requireBridge(deps.bridgeToken), createTransferRouter(store));
   }
   // The whole-server backup: one route to download the archive, one to upload it.
-  app.use(BACKUP_API_PATH, requireCaller, createBackupRouter(store));
+  // A restore changes the settings only for a caller GraphQL lets change them: a key gets the skills and workspaces.
+  const isPersonCaller = (req: express.Request) => {
+    const identity = identityOf(req);
+    return identity !== undefined && mayActAsPerson(identity);
+  };
+  app.use(BACKUP_API_PATH, requireCaller, createBackupRouter(store, isPersonCaller));
   if (deps.bridgeToken !== undefined) {
-    app.use(BACKUP_LOCAL_PATH, requireBridge(deps.bridgeToken), createBackupRouter(store));
+    app.use(
+      BACKUP_LOCAL_PATH,
+      requireBridge(deps.bridgeToken),
+      createBackupRouter(store, () => true),
+    );
   }
   const actions = createActions(store);
   app.use(FILE_ROUTES_PATH, requireCaller, createFileRoutes(store, actions));
@@ -202,7 +212,7 @@ export function createApp(deps: AppDeps): express.Express {
     GRAPHQL_PATH,
     createGraphQLRouter({ db, store, actions, auth, access, appUrl, watch, limiter, port, startedAt: Date.now() }),
   );
-  app.use(express.json({ limit: BODY_LIMIT }));
+  app.use(express.json({ limit: HTTP_DEFAULTS.bodyLimit }));
 
   // Public by design, so ahead of the auth guard: the AI Catalog and each MCP endpoint's Server Card.
   app.use(discoveryMiddleware(() => discoveryEndpoints(store, isOpen)));

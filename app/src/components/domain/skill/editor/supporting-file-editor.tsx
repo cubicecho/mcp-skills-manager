@@ -1,4 +1,5 @@
 import { ApiErrorCode } from '@mcp-skills/shared';
+import { useStore } from '@tanstack/react-form';
 import { type Ref, useEffect, useImperativeHandle, useRef, useState } from 'react';
 import { useAppForm } from '@/components/app-form';
 import { ConflictDialog } from '@/components/domain/skill/editor/conflict-dialog';
@@ -7,7 +8,6 @@ import { FileLoadState } from '@/components/domain/skill/editor/file-load-state'
 import { MarkdownEditor } from '@/components/markdown-editor';
 import { useHotkey } from '@/components/ui/hotkey';
 import { failedWith, isNotFound } from '@/lib/api';
-import { useFormStore } from '@/lib/form-store';
 import { useFetchSkill, useSkillFileContent, useWriteSkillFile } from '@/lib/queries';
 import { useToasts } from '@/lib/toast';
 
@@ -138,7 +138,7 @@ export function SupportingFileEditor({
     }
   }, [text, version, form]);
 
-  const content = useFormStore(form.store, (state) => state.values.content);
+  const content = useStore(form.store, (state) => state.values.content);
   const dirty = isLeaving === false && base !== undefined && content !== base.text;
   useImperativeHandle(ref, () => ({ hasUnsavedChanges: () => dirty }), [dirty]);
 

@@ -13,7 +13,7 @@ import { slugify } from '@mcp-skills/shared';
  */
 export function resolveSkillName(name: string | undefined, title: string | undefined): string | undefined {
   if (name !== undefined) {
-    return name || undefined;
+    return name === '' ? undefined : name;
   }
   if (!title) {
     return undefined;

@@ -1,3 +1,5 @@
+// The package's entry: every module the server and the app import from @mcp-skills/shared.
+// Biome's barrel rules are off for this file.
 export * from './api.ts';
 export * from './backup.ts';
 export * from './defaults.ts';

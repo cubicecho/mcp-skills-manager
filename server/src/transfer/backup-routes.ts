@@ -5,7 +5,7 @@ import type { BackupScope } from '@mcp-skills/shared';
 import { BACKUP_FILES, backupScopeSchema, HttpStatus } from '@mcp-skills/shared';
 import express, { Router } from 'express';
 import type { ConfigStore } from '../config/store.ts';
-import { BACKUP_BODY_LIMIT } from '../core/defaults.ts';
+import { BACKUP_DEFAULTS } from '../core/defaults.ts';
 import { HttpError } from '../core/errors.ts';
 import { SERVER_VERSION } from '../core/version.ts';
 import { buildBackupZip, restoreBackupZip } from './backup.ts';
@@ -38,17 +38,19 @@ function requireScope(req: express.Request): BackupScope {
  * Builds the backup routes. Mount them behind auth.
  *
  * @param store - The store they read and write.
+ * @param mayChangeSettings - Whether a request's caller may change the settings; a restore skips them when not.
  * @returns The router, which takes raw zip bodies; errors thrown by its handlers reach the error middleware.
  */
-export function createBackupRouter(store: ConfigStore): Router {
+export function createBackupRouter(store: ConfigStore, mayChangeSettings: (req: express.Request) => boolean): Router {
   const router = Router();
-  router.use(express.raw({ type: () => true, limit: BACKUP_BODY_LIMIT }));
+  router.use(express.raw({ type: () => true, limit: BACKUP_DEFAULTS.bodyLimit }));
 
   // The whole archive, for the scope asked.
   router.get('/', async (req, res) => {
     const scope = requireScope(req);
-    const zip = await buildBackupZip(store, scope, SERVER_VERSION);
-    const date = new Date().toISOString().slice(0, 10);
+    const now = new Date();
+    const zip = await buildBackupZip(store, scope, SERVER_VERSION, now);
+    const date = now.toISOString().slice(0, 10);
     res.setHeader('Content-Type', 'application/zip');
     res.setHeader('Content-Disposition', `attachment; filename="mcp-skills-backup-${scope}-${date}.zip"`);
     res.send(zip);
@@ -63,7 +65,8 @@ export function createBackupRouter(store: ConfigStore): Router {
         `Send the backup .zip — the one holding ${BACKUP_FILES.manifest} — as the body`,
       );
     }
-    res.json(await restoreBackupZip(store, zip, req.query.replace === 'true'));
+    const options = { isReplacing: req.query.replace === 'true', mayChangeSettings: mayChangeSettings(req) };
+    res.json(await restoreBackupZip(store, zip, options));
   });
 
   return router;

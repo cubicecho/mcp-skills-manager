@@ -12,9 +12,9 @@ import type {
   BackupSkillOutcome,
   BackupWorkspaceOutcome,
   GitSource,
-  SettingsFile,
   SkillFormat,
   SkillSource,
+  UpdateSettingsRequest,
   Workspace,
   WorkspaceConfig,
 } from '@mcp-skills/shared';
@@ -25,14 +25,15 @@ import {
   backupGitInfoSchema,
   backupManifestSchema,
   backupReportSchema,
-  backupSettingsKeys,
+  backupSettingsSchema,
   backupWorkspacesSchema,
   HttpStatus,
   readZipModes,
   settingsFileSchema,
   slugSchema,
 } from '@mcp-skills/shared';
-import { unzipSync, type Zippable, zipSync } from 'fflate';
+import { type UnzipFileInfo, unzipSync, type Zippable, zipSync } from 'fflate';
+import { PEOPLE_ONLY } from '../auth/middleware.ts';
 import { parseDocument, requireStorable } from '../config/skill-content.ts';
 import type { BundleFile, SkillBundle } from '../config/skill-dir.ts';
 import { layOut } from '../config/skill-dir.ts';
@@ -40,8 +41,18 @@ import { isBinary } from '../config/skill-files.ts';
 import { SKILL_FILE } from '../config/skill-layout.ts';
 import type { ConfigStore, WorkspacePatch } from '../config/store.ts';
 import { ZIP_EXECUTABLE_MODE, ZIP_FILE_MODE, ZIP_MODE_SHIFT, ZIP_OS_UNIX } from '../config/store.ts';
+import { BACKUP_DEFAULTS, type BackupSettings, type TransferSettings } from '../core/defaults.ts';
 import { errorMessage, HttpError } from '../core/errors.ts';
 import { byName } from '../skills/skill-name.ts';
+import { callWithinLimit, ServerUnreachableError } from './vault.ts';
+
+/** How a backup is restored. */
+export interface RestoreOptions {
+  /** Whether a skill that differs is replaced, its history kept. */
+  isReplacing: boolean;
+  /** Whether the caller may change the settings: a person, the bridge or the skills command, never another key. */
+  mayChangeSettings: boolean;
+}
 
 /** What one entry of the zip turned out to be, for the report when it is no skill. */
 interface SkippedEntry {
@@ -139,14 +150,20 @@ function workspaceConfigOf({ id: _id, version: _version, ...config }: Workspace)
  * @param store - The store to read.
  * @param scope - What it carries: skills alone, skills plus workspaces, or everything.
  * @param serverVersion - The version to record in the manifest.
+ * @param [exportedAt] - When it is made, as the manifest records it.
  * @returns The archive.
  */
-export async function buildBackupZip(store: ConfigStore, scope: BackupScope, serverVersion: string): Promise<Buffer> {
+export async function buildBackupZip(
+  store: ConfigStore,
+  scope: BackupScope,
+  serverVersion: string,
+  exportedAt: Date = new Date(),
+): Promise<Buffer> {
   const manifest: BackupManifest = {
     format: BACKUP_FORMAT,
     version: BACKUP_VERSION,
     scope,
-    exportedAt: new Date().toISOString(),
+    exportedAt: exportedAt.toISOString(),
     serverVersion,
   };
   const entries: Zippable = { [BACKUP_FILES.manifest]: zipText(JSON.stringify(manifest, null, 2)) };
@@ -176,7 +193,7 @@ export async function buildBackupZip(store: ConfigStore, scope: BackupScope, ser
  * @param entry - The entry's bytes.
  * @param name - The entry's file name, for the error.
  * @returns What it holds.
- * @throws HttpError 400 when it is no JSON.
+ * @throws {@link HttpError} When it is no JSON (400).
  */
 function parseJson(entry: Uint8Array, name: string): unknown {
   try {
@@ -191,7 +208,7 @@ function parseJson(entry: Uint8Array, name: string): unknown {
  *
  * @param files - The zip's entries.
  * @returns The manifest.
- * @throws HttpError 400 when there is no manifest, or it is not one of this version.
+ * @throws {@link HttpError} When there is no manifest, or it is not one of this version (400).
  */
 function readManifest(files: Record<string, Uint8Array>): BackupManifest {
   const entry = files[BACKUP_FILES.manifest];
@@ -561,17 +578,10 @@ async function restoreWorkspaces(store: ConfigStore, configs: WorkspaceConfig[])
  * left to the target's environment, and accounts and keys are never in a backup at all.
  *
  * @param store - Where to restore them.
- * @param raw - What `settings.json` holds, already checked against the settings schema.
+ * @param patch - The keys of `settings.json` an operator may change, as it holds them.
  * @returns What it came to.
  */
-async function restoreSettings(store: ConfigStore, raw: unknown): Promise<BackupSettingsOutcome> {
-  const record = raw as Record<string, unknown>;
-  const patch: Partial<SettingsFile> = {};
-  for (const key of backupSettingsKeys) {
-    if (key in record) {
-      (patch as Record<string, unknown>)[key] = record[key];
-    }
-  }
+async function restoreSettings(store: ConfigStore, patch: UpdateSettingsRequest): Promise<BackupSettingsOutcome> {
   if (Object.keys(patch).length === 0) {
     return { result: 'skipped', detail: 'it carries no setting an operator may change' };
   }
@@ -584,22 +594,59 @@ async function restoreSettings(store: ConfigStore, raw: unknown): Promise<Backup
 }
 
 /**
+ * Unpacks an uploaded archive, refusing one whose entries would unpack past the backup's limits.
+ *
+ * @param zip - The archive.
+ * @param [limits] - How much it may unpack to.
+ * @returns Its entries, by path.
+ * @throws {@link HttpError} When it is no .zip, or holds more entries or bytes than the limits allow (400).
+ */
+export function unpackBounded(
+  zip: Buffer,
+  limits: Pick<BackupSettings, 'maxUnpackedBytes' | 'maxEntries'> = BACKUP_DEFAULTS,
+): Record<string, Uint8Array> {
+  const { maxUnpackedBytes, maxEntries } = limits;
+  let entries = 0;
+  let unpackedBytes = 0;
+  const countEntry = ({ originalSize }: UnzipFileInfo): boolean => {
+    entries += 1;
+    unpackedBytes += originalSize;
+    if (entries > maxEntries) {
+      throw new HttpError(HttpStatus.BadRequest, `The archive holds more than ${maxEntries} entries`);
+    }
+    if (unpackedBytes > maxUnpackedBytes) {
+      throw new HttpError(HttpStatus.BadRequest, `The archive unpacks to more than ${maxUnpackedBytes} bytes`);
+    }
+    return true;
+  };
+  try {
+    return unzipSync(new Uint8Array(zip), { filter: countEntry });
+  } catch (error) {
+    if (error instanceof HttpError) {
+      throw error;
+    }
+    throw new HttpError(HttpStatus.BadRequest, 'That is not a .zip archive');
+  }
+}
+
+/**
  * Restores a backup zip into the store.
  *
  * @param store - Where to restore it.
  * @param zip - The archive.
- * @param isReplacing - Whether a skill that differs is replaced, its history kept.
+ * @param options - How it is restored.
+ * @param options.isReplacing - Whether a skill that differs is replaced, its history kept.
+ * @param options.mayChangeSettings - Whether the caller may change the settings; when not, they are skipped.
  * @returns What it did, per skill and — when the zip carried them — per workspace and the settings.
- * @throws HttpError 400 when the archive is no backup of this version, or its metadata is malformed;
+ * @throws {@link HttpError} When the archive is no backup of this version, or its metadata is malformed (400);
  * nothing is restored then. A skill whose restore throws is reported `failed` and the rest go on.
  */
-export async function restoreBackupZip(store: ConfigStore, zip: Buffer, isReplacing: boolean): Promise<BackupReport> {
-  let files: Record<string, Uint8Array>;
-  try {
-    files = unzipSync(new Uint8Array(zip));
-  } catch {
-    throw new HttpError(HttpStatus.BadRequest, 'That is not a .zip archive');
-  }
+export async function restoreBackupZip(
+  store: ConfigStore,
+  zip: Buffer,
+  { isReplacing, mayChangeSettings }: RestoreOptions,
+): Promise<BackupReport> {
+  const files = unpackBounded(zip);
   const manifest = readManifest(files);
 
   let workspaceConfigs: WorkspaceConfig[] | undefined;
@@ -615,10 +662,10 @@ export async function restoreBackupZip(store: ConfigStore, zip: Buffer, isReplac
     workspaceConfigs = parsed.data;
   }
 
-  let settingsRaw: unknown;
+  let settingsPatch: UpdateSettingsRequest | undefined;
   const settingsEntry = files[BACKUP_FILES.settings];
   if (settingsEntry !== undefined) {
-    settingsRaw = parseJson(settingsEntry, BACKUP_FILES.settings);
+    const settingsRaw = parseJson(settingsEntry, BACKUP_FILES.settings);
     const checked = settingsFileSchema.safeParse(settingsRaw);
     if (checked.success === false) {
       throw new HttpError(
@@ -626,6 +673,7 @@ export async function restoreBackupZip(store: ConfigStore, zip: Buffer, isReplac
         `Its settings.json is no settings: ${checked.error.issues[0]?.message ?? ''}`,
       );
     }
+    settingsPatch = backupSettingsSchema.parse(settingsRaw);
   }
 
   const { found, skipped } = groupZipSkills(files, readZipModes(new Uint8Array(zip)));
@@ -642,8 +690,10 @@ export async function restoreBackupZip(store: ConfigStore, zip: Buffer, isReplac
   if (workspaceConfigs !== undefined) {
     report.workspaces = await restoreWorkspaces(store, workspaceConfigs);
   }
-  if (settingsEntry !== undefined) {
-    report.settings = await restoreSettings(store, settingsRaw);
+  if (settingsPatch !== undefined) {
+    report.settings = mayChangeSettings
+      ? await restoreSettings(store, settingsPatch)
+      : { result: 'skipped', detail: PEOPLE_ONLY };
   }
   return report;
 }
@@ -653,7 +703,7 @@ export async function restoreBackupZip(store: ConfigStore, zip: Buffer, isReplac
  *
  * @param zipPath - The file, absolute.
  * @returns Its bytes.
- * @throws Error when there is no such file.
+ * @throws When there is no such file.
  */
 export async function readBackupZip(zipPath: string): Promise<Buffer> {
   if (existsSync(zipPath) === false) {
@@ -681,20 +731,33 @@ async function refusal(response: Response): Promise<string> {
  * @param baseUrl - Where its backup route is.
  * @param token - Its bearer token; null when it wants none.
  * @param scope - What to ask for.
+ * @param [overrides] - The time limit, where a test needs a short one.
  * @returns The archive.
+ * @throws {@link ServerUnreachableError} When nothing answers in time.
  */
-export async function downloadBackupZip(baseUrl: string, token: string | null, scope: BackupScope): Promise<Buffer> {
-  let response: Response;
-  try {
-    const headers: Record<string, string> = token === null ? {} : { Authorization: `Bearer ${token}` };
-    response = await fetch(`${baseUrl}?scope=${scope}`, { headers });
-  } catch (cause) {
-    throw new Error(`No server answers at ${baseUrl}`, { cause });
-  }
-  if (response.ok === false) {
-    throw new Error(`The server at ${baseUrl} answered: ${await refusal(response)}`);
-  }
-  return Buffer.from(await response.arrayBuffer());
+export function downloadBackupZip(
+  baseUrl: string,
+  token: string | null,
+  scope: BackupScope,
+  overrides: Partial<TransferSettings> = {},
+): Promise<Buffer> {
+  return callWithinLimit(
+    baseUrl,
+    async (signal) => {
+      let response: Response;
+      try {
+        const headers: Record<string, string> = token === null ? {} : { Authorization: `Bearer ${token}` };
+        response = await fetch(`${baseUrl}?scope=${scope}`, { headers, signal });
+      } catch (cause) {
+        throw new ServerUnreachableError(`No server answers at ${baseUrl}`, { cause });
+      }
+      if (response.ok === false) {
+        throw new Error(`The server at ${baseUrl} answered: ${await refusal(response)}`);
+      }
+      return Buffer.from(await response.arrayBuffer());
+    },
+    overrides,
+  );
 }
 
 /**
@@ -704,29 +767,39 @@ export async function downloadBackupZip(baseUrl: string, token: string | null, s
  * @param token - Its bearer token; null when it wants none.
  * @param zip - The archive.
  * @param isReplacing - Whether skills that differ are replaced.
+ * @param [overrides] - The time limit, where a test needs a short one.
  * @returns The report.
+ * @throws {@link ServerUnreachableError} When nothing answers in time.
  */
-export async function uploadBackupZip(
+export function uploadBackupZip(
   baseUrl: string,
   token: string | null,
   zip: Buffer,
   isReplacing: boolean,
+  overrides: Partial<TransferSettings> = {},
 ): Promise<BackupReport> {
-  let response: Response;
-  try {
-    const headers: Record<string, string> = token === null ? {} : { Authorization: `Bearer ${token}` };
-    response = await fetch(`${baseUrl}?replace=${isReplacing}`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/zip', ...headers },
-      body: new Uint8Array(zip),
-    });
-  } catch (cause) {
-    throw new Error(`No server answers at ${baseUrl}`, { cause });
-  }
-  if (response.ok === false) {
-    throw new Error(`The server at ${baseUrl} answered: ${await refusal(response)}`);
-  }
-  return backupReportSchema.parse(await response.json());
+  return callWithinLimit(
+    baseUrl,
+    async (signal) => {
+      let response: Response;
+      try {
+        const headers: Record<string, string> = token === null ? {} : { Authorization: `Bearer ${token}` };
+        response = await fetch(`${baseUrl}?replace=${isReplacing}`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/zip', ...headers },
+          body: new Uint8Array(zip),
+          signal,
+        });
+      } catch (cause) {
+        throw new ServerUnreachableError(`No server answers at ${baseUrl}`, { cause });
+      }
+      if (response.ok === false) {
+        throw new Error(`The server at ${baseUrl} answered: ${await refusal(response)}`);
+      }
+      return backupReportSchema.parse(await response.json());
+    },
+    overrides,
+  );
 }
 
 /**

@@ -9,6 +9,7 @@ import { API_KEY_DEFAULTS } from '../core/defaults.ts';
 import type { DB } from '../db/database.ts';
 import { type ApiKeyRow, apikeys } from '../db/tables/apikeys.ts';
 import { type Auth, KEY_PREFIX } from './better-auth.ts';
+import { Caller, type Identity } from './caller.ts';
 
 /** Whom a key the skills command makes for itself belongs to: the server, not a person. */
 const COMMAND_OWNER = 'skills-command';
@@ -92,15 +93,26 @@ export async function revokeKey(db: DB, id: string): Promise<boolean> {
 }
 
 /**
+ * Tells whether a caller may change what only a person may: a person, or the skills command's own key.
+ *
+ * @param identity - Who the request is from.
+ * @returns True for a signed-in person or the key {@link withCommandKey} made; false for any other key.
+ */
+export function mayActAsPerson(identity: Identity): boolean {
+  return identity.credential.kind === Caller.Person || identity.userId === COMMAND_OWNER;
+}
+
+/**
  * Runs something with a key made for it, for a command beside the server that can reach its database and so holds
  * every power a key has.
  *
  * @typeParam T - What it returns.
  * @param db - The database.
  * @param use - What to run with the key.
+ * @param [now] - When the key is made; it expires `commandKeyMinutes` after.
  * @returns What it returned. The key is gone by then.
  */
-export async function withCommandKey<T>(db: DB, use: (key: string) => Promise<T>): Promise<T> {
+export async function withCommandKey<T>(db: DB, use: (key: string) => Promise<T>, now: Date = new Date()): Promise<T> {
   const key = `${KEY_PREFIX}${randomBytes(API_KEY_DEFAULTS.length / 2).toString('hex')}`;
   const [row] = await db
     .insert(apikeys)
@@ -109,7 +121,7 @@ export async function withCommandKey<T>(db: DB, use: (key: string) => Promise<T>
       prefix: KEY_PREFIX,
       key: await defaultKeyHasher(key),
       referenceId: COMMAND_OWNER,
-      expiresAt: new Date(Date.now() + API_KEY_DEFAULTS.commandKeyMinutes * MS_PER_MINUTE),
+      expiresAt: new Date(now.getTime() + API_KEY_DEFAULTS.commandKeyMinutes * MS_PER_MINUTE),
     })
     .returning({ id: apikeys.id });
   try {

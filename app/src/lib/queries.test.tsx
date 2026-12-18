@@ -4,6 +4,7 @@ import type { ReactNode } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { aSkill } from '@/test/fixtures';
 import * as api from './api';
+import { ApiRequestError } from './graphql-client';
 import {
   useDeleteSkillFile,
   useMoveSkillPath,
@@ -30,7 +31,7 @@ const NOTES = { path: 'notes.md', type: 'file', size: 5 } as const;
 const GUIDE = { path: 'guide.md', type: 'file', size: 5 } as const;
 const DEMO = aSkill({ name: 'demo', files: [NOTES, GUIDE] });
 const { id } = DEMO;
-const GONE = new api.ApiRequestError(404, 'That skill has been deleted');
+const GONE = new ApiRequestError(404, 'That skill has been deleted');
 
 /** Renders hooks in a fresh cache. */
 function renderQueries<Result, Props>(hook: (props: Props) => Result, initialProps: Props) {
@@ -182,7 +183,7 @@ describe('useUploadSkillFiles', () => {
   });
 
   it('stops at the first file that is refused', async () => {
-    vi.mocked(api.uploadSkillFile).mockRejectedValue(new api.ApiRequestError(409, 'stale', undefined, 'stale_edit'));
+    vi.mocked(api.uploadSkillFile).mockRejectedValue(new ApiRequestError(409, 'stale', undefined, 'stale_edit'));
     const { result } = renderQueries(useUploadSkillFiles, {});
     await act(() => expect(result.current.mutateAsync({ skill: upload, files })).rejects.toThrow('stale'));
     expect(api.uploadSkillFile).toHaveBeenCalledTimes(1);

@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { LENGTH_LIMITS } from './defaults.ts';
+import { LENGTH_DEFAULTS } from './defaults.ts';
 import { skillToolModeSchema } from './settings.ts';
 import { slugSchema } from './slug.ts';
 
@@ -11,7 +11,7 @@ import { slugSchema } from './slug.ts';
  */
 
 /** A workspace's human-facing display name; at most 100 characters. */
-export const workspaceNameSchema = z.string().min(1).max(LENGTH_LIMITS.workspaceName);
+export const workspaceNameSchema = z.string().min(1).max(LENGTH_DEFAULTS.workspaceName);
 
 /** One workspace. Also the shape of the DATA_DIR/config/workspaces/<slug>.json an older version kept. */
 export const workspaceConfigSchema = z

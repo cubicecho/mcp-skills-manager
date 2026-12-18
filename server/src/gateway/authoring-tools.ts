@@ -14,11 +14,10 @@ import { versionNote } from './skill-render.ts';
  * MCP tools that let an agent author and maintain skills over the endpoint it reads them from.
  *
  * @remarks
- * Every tool delegates to the ConfigStore mutators, so validation and versions are shared with the
- * operator's actions. A workspace endpoint scopes a new skill to its workspace by default and reaches only the skills it
- * serves, while the root endpoint reaches them all. A read-only or git-linked skill is refused by every tool
- * that would change it, and no tool here can lift either. The one exception is sync_skill, which pulls a linked
- * skill's newest copy from the source a human linked it to; it cannot change that source or the content.
+ * A workspace endpoint scopes a new skill to its workspace by default and reaches only the skills it serves, while the
+ * root endpoint reaches them all. A read-only or git-linked skill is refused by every tool that would change it, and no
+ * tool here can lift either. The one exception is sync_skill, which pulls a linked skill's newest copy from its source
+ * and cannot change that source.
  */
 
 /** JSON Schema of a string argument. */
@@ -61,7 +60,7 @@ export interface AuthoringTool {
     };
     /**
      * What the tool does to the skills store, which a host may use to run calls together, cache them, or ask
-     * before one that deletes. Required, so a new tool says it rather than being taken for a destructive write.
+     * before one that deletes.
      */
     annotations: ToolAnnotations;
   };

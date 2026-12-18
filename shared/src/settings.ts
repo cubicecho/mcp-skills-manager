@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { DEFAULT_PORT } from './defaults.ts';
+import { LISTEN_DEFAULTS } from './defaults.ts';
 
 /**
  * How skills are advertised as MCP tools.
@@ -40,7 +40,7 @@ export type AuthoringToolName = z.infer<typeof authoringToolNameSchema>;
 export const settingsFileSchema = z
   .object({
     /** HTTP port. Env PORT wins over this. */
-    port: z.number().int().positive().default(DEFAULT_PORT),
+    port: z.number().int().positive().default(LISTEN_DEFAULTS.port),
     /**
      * Whether agents may author and update skills over MCP (the create_skill, update_skill,
      * write_skill_file, … tools); false makes every MCP endpoint read-only.
@@ -85,8 +85,9 @@ export type SettingsFile = z.infer<typeof settingsFileSchema>;
 
 /**
  * Fields an operator may change.
- * Written out rather than derived from the file schema: a `partial()` of it would fill an absent
- * key with the file's default, and a patch must leave what it does not name alone.
+ *
+ * @remarks
+ * Every field is optional with no default, so a patch leaves what it does not name alone.
  */
 export const updateSettingsRequestSchema = z
   .object({

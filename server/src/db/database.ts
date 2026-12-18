@@ -55,8 +55,11 @@ const MIGRATIONS_TABLE = 'drizzle.__drizzle_migrations';
  *
  * @param db - The database.
  * @param [migrationsFolder] - The migrations this version ships.
- * @throws Error naming them. An older server would misread the newer tables, and after a daemon crash an older stdio
- * session may be the one that starts its replacement.
+ * @throws When there are any, naming them.
+ *
+ * @remarks
+ * An older server would misread the newer tables, and after a daemon crash an older stdio session may be the one that
+ * starts its replacement.
  */
 export async function requireKnownMigrations(db: DB, migrationsFolder = MIGRATIONS_FOLDER): Promise<void> {
   const [table] = await db

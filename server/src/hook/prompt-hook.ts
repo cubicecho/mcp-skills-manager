@@ -2,9 +2,16 @@
 // it finds in the session's context before the model's first turn, so no tool call stands between a task and its skill.
 import { parseArgs } from 'node:util';
 import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client';
+import { z } from 'zod';
 import { errorMessage, loggableError } from '../core/errors.ts';
 import { SERVER_VERSION } from '../core/version.ts';
 import { LOAD_TOOL_NAME, SEARCH_TOOL_NAME } from '../gateway/meta-tools.ts';
+
+/** The part of Claude Code's event the hook reads. */
+const hookEventSchema = z.object({ prompt: z.string() });
+
+/** A tool result's content blocks, of which the hook keeps the text ones. */
+const toolContentSchema = z.array(z.object({ type: z.string(), text: z.string().optional() }));
 
 /** What the hook puts in context. */
 export const HookMode = {
@@ -58,7 +65,7 @@ const HOOK_EVENT = 'UserPromptSubmit';
  *
  * @param args - The words after `hook`.
  * @returns Its settings.
- * @throws Error when `--url` is missing or a value is not one the hook takes.
+ * @throws When `--url` is missing or a value is not one the hook takes.
  */
 export function parseHookArgs(args: string[]): HookOptions {
   const { values } = parseArgs({
@@ -75,8 +82,9 @@ export function parseHookArgs(args: string[]): HookOptions {
   if (values.url === undefined) {
     throw new Error('hook needs --url, the MCP endpoint to search');
   }
-  const modes: readonly string[] = Object.values(HookMode);
-  if (modes.includes(values.mode) === false) {
+  const modes = Object.values(HookMode);
+  const mode = modes.find((one) => one === values.mode);
+  if (mode === undefined) {
     throw new Error(`hook --mode is ${modes.join(' or ')}, not "${values.mode}"`);
   }
   const limit = Number(values.limit);
@@ -88,7 +96,7 @@ export function parseHookArgs(args: string[]): HookOptions {
     url: values.url,
     ...(values.key === undefined ? {} : { key: values.key }),
     ...(values.tool === undefined ? {} : { tool: values.tool }),
-    mode: values.mode as HookMode,
+    mode,
     limit,
     timeoutMs,
   };
@@ -116,7 +124,7 @@ interface ListedTool {
  * @param tools - What the endpoint lists.
  * @param wanted - The search tool's name, when the command line gave one.
  * @returns The tools to call.
- * @throws Error when there is no search tool, or several and none was named.
+ * @throws When there is no search tool, or several and none was named.
  *
  * @remarks
  * A skills endpoint lists `search_skills`; an aggregate such as mcp-router lists it as `<server>__search_skills`.
@@ -200,7 +208,7 @@ async function searchSkills(options: HookOptions, prompt: string): Promise<Skill
       name: tools.search,
       arguments: { query: prompt, limit: options.limit, ...(isLoadAsked ? { [LOAD_BEST_ARG]: true } : {}) },
     });
-    const blocks = result.content as { type: string; text?: string }[];
+    const blocks = toolContentSchema.parse(result.content);
     const texts = blocks.flatMap((block) => (block.type === 'text' && block.text !== undefined ? [block.text] : []));
     // In hint mode only the list is kept, even when the server's own setting loaded the best match.
     return { texts: options.mode === HookMode.Load ? texts : texts.slice(0, 1), ...tools };
@@ -235,8 +243,8 @@ function deadline(ms: number): { expired: Promise<never>; stop: () => void } {
  * stderr, which Claude Code shows only in verbose mode.
  */
 export async function runPromptHook(options: HookOptions, event: string): Promise<string> {
-  const prompt = (JSON.parse(event) as { prompt?: unknown }).prompt;
-  if (typeof prompt !== 'string' || prompt.trim().length === 0) {
+  const prompt = hookEventSchema.safeParse(JSON.parse(event)).data?.prompt;
+  if (prompt === undefined || prompt.trim().length === 0) {
     return '';
   }
   const clock = deadline(options.timeoutMs);

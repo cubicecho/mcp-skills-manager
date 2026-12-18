@@ -1,5 +1,5 @@
 import { chmod, mkdir, mkdtemp, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
-import type { Server } from 'node:http';
+import { createServer, type Server } from 'node:http';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -7,8 +7,9 @@ import { createApp } from '../http/app.ts';
 import { makeKey, signInDeps } from '../test/sign-in.ts';
 import { useTempStore } from '../test/temp-store.ts';
 import { versionOf } from '../test/versions.ts';
+import { downloadBackupZip, uploadBackupZip } from './backup.ts';
 import { parseTransfer, runTransfer, type TransferCommand } from './commands.ts';
-import { httpVault, isReachable, type SkillVault, storeVault } from './vault.ts';
+import { httpVault, isReachable, ServerUnreachableError, type SkillVault, storeVault } from './vault.ts';
 
 const BRIDGE_TOKEN = 'bridge-token';
 const BINARY = Buffer.from([0, 1, 255]);
@@ -140,6 +141,22 @@ describe('export and import', () => {
     expect(await isReachable(httpVault(`${base}/local/skills`, BRIDGE_TOKEN))).toBe(true);
     expect(await isReachable(httpVault('http://127.0.0.1:9', BRIDGE_TOKEN))).toBe(false);
     await expect(isReachable(httpVault(`${base}/local/skills`, null))).rejects.toThrow('Unauthorized');
+  });
+
+  it('gives up on a server that takes the connection and never answers', async () => {
+    const hung = createServer(() => undefined);
+    await new Promise<void>((resolve) => hung.listen(0, '127.0.0.1', resolve));
+    const address = hung.address();
+    const url = `http://127.0.0.1:${typeof address === 'object' && address !== null ? address.port : 0}`;
+    const limit = { requestTimeoutMs: 50 };
+    try {
+      expect(await isReachable(httpVault(url, BRIDGE_TOKEN, limit))).toBe(false);
+      await expect(downloadBackupZip(url, null, 'all', limit)).rejects.toThrow(ServerUnreachableError);
+      await expect(uploadBackupZip(url, null, Buffer.from('zip'), false, limit)).rejects.toThrow('within 50 ms');
+    } finally {
+      hung.closeAllConnections();
+      await new Promise((resolve) => hung.close(resolve));
+    }
   });
 
   it('says how it is used, and that a folder is missing', async () => {

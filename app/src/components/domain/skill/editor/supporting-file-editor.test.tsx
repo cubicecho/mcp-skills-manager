@@ -3,7 +3,7 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { createRef, type Ref } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { ApiRequestError } from '@/lib/api';
+import { ApiRequestError } from '@/lib/graphql-client';
 import { toasts } from '@/test/toasts';
 import type { EditorHandle } from './editor-frame';
 import { SupportingFileEditor } from './supporting-file-editor';

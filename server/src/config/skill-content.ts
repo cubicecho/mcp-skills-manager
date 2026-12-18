@@ -163,7 +163,7 @@ const ESCAPED_NUL = '\\u0000';
  * Refuses a document the database cannot hold.
  *
  * @param document - The document.
- * @throws HttpError 400 when a text in it holds a NUL character.
+ * @throws {@link HttpError} When a text in it holds a NUL character (400).
  */
 export function requireStorable({ description, body, tags, frontmatter }: SkillDocument): void {
   if (JSON.stringify([description, body, tags, frontmatter]).includes(ESCAPED_NUL)) {

@@ -1,25 +1,52 @@
 // Every fixed value someone might tune, as plain data. Nothing here computes, reads the environment or imports.
 
-/** Idle time before an inbound keep-alive connection is closed, in ms. `HTTP_KEEP_ALIVE_TIMEOUT_MS` overrides it. */
-export const DEFAULT_KEEP_ALIVE_TIMEOUT_MS = 75_000;
+/** Settings for the HTTP server. */
+export interface HttpSettings {
+  /** Idle time before an inbound keep-alive connection is closed. `HTTP_KEEP_ALIVE_TIMEOUT_MS` overrides it. */
+  keepAliveTimeoutMs: number;
+  /** Largest JSON body an upload and /mcp may have, as `express.json` reads it; files are in it as base64. */
+  bodyLimit: string;
+  /** Largest JSON body the bin's own routes accept, as `express.json` reads it: one skill, its files base64. */
+  localBodyLimit: string;
+  /** How long the database may take to answer before /healthz says it does not. Docker gives up after 5 s. */
+  healthTimeoutMs: number;
+}
 
-/** Largest JSON body an upload and /mcp may have, as `express.json` reads it; files are in it as base64. */
-export const BODY_LIMIT = '25mb';
+/** The HTTP server's limits. */
+export const HTTP_DEFAULTS: Readonly<HttpSettings> = Object.freeze({
+  keepAliveTimeoutMs: 75_000,
+  bodyLimit: '25mb',
+  localBodyLimit: '512mb',
+  healthTimeoutMs: 3000,
+});
 
-/** How long changes are gathered before the store says it changed, in ms. */
-export const CHANGE_DEBOUNCE_MS = 300;
+/** Settings for how the store gathers its writes and announcements. */
+export interface StoreSettings {
+  /** How long changes are gathered before the store says it changed. */
+  changeDebounceMs: number;
+  /** How long recorded skill uses are gathered before they are written. */
+  usageFlushMs: number;
+}
 
-/** How long recorded skill uses are gathered before they are written, in ms. */
-export const USAGE_FLUSH_MS = 500;
+/** The store's timings. */
+export const STORE_DEFAULTS: Readonly<StoreSettings> = Object.freeze({ changeDebounceMs: 300, usageFlushMs: 500 });
 
-/** Largest JSON body the bin's own routes accept, as `express.json` reads it: one skill, its files base64. */
-export const LOCAL_BODY_LIMIT = '512mb';
+/** Settings for a whole-server backup. */
+export interface BackupSettings {
+  /** Largest body the backup routes accept, as `express.raw` reads it: a whole server as one .zip. */
+  bodyLimit: string;
+  /** Most bytes the entries of an uploaded backup may unpack to, all together. */
+  maxUnpackedBytes: number;
+  /** Most entries an uploaded backup may hold. */
+  maxEntries: number;
+}
 
-/** Largest body the backup routes accept: a whole server's skills, workspaces and settings as one .zip. */
-export const BACKUP_BODY_LIMIT = '512mb';
-
-/** How long the database may take to answer before /healthz says it does not, in ms. Docker gives up after 5 s. */
-export const HEALTH_TIMEOUT_MS = 3000;
+/** The backup's limits. */
+export const BACKUP_DEFAULTS: Readonly<BackupSettings> = Object.freeze({
+  bodyLimit: '512mb',
+  maxUnpackedBytes: 2_147_483_648,
+  maxEntries: 100_000,
+});
 
 /** Settings for /graphql. The limits on operations are the server kit's `OPERATION_LIMIT_DEFAULTS`. */
 export interface GraphQLSettings {
@@ -27,16 +54,25 @@ export interface GraphQLSettings {
   bodyLimit: string;
 }
 
+/** The limits on /graphql's body. */
 export const GRAPHQL_DEFAULTS: Readonly<GraphQLSettings> = Object.freeze({ bodyLimit: '5mb' });
 
-/** How long one git command may run, in ms. */
-export const GIT_TIMEOUT_MS = 60_000;
+/** Settings for the git commands that fetch a linked skill. */
+export interface GitSettings {
+  /** How long one git command may run. */
+  timeoutMs: number;
+  /** Most output one git command may write before it is cut off. */
+  maxBufferBytes: number;
+  /** How much of git's stderr is kept for an error's detail, in characters. */
+  stderrTailLength: number;
+}
 
-/** Most output one git command may write before it is cut off, in bytes: 16 MiB. */
-export const GIT_MAX_BUFFER_BYTES = 16_777_216;
-
-/** How much of git's stderr is kept for an error's detail, in characters. */
-export const GIT_STDERR_TAIL_LENGTH = 600;
+/** The git commands' limits. */
+export const GIT_DEFAULTS: Readonly<GitSettings> = Object.freeze({
+  timeoutMs: 60_000,
+  maxBufferBytes: 16_777_216,
+  stderrTailLength: 600,
+});
 
 /** Settings for the 2025-era MCP sessions /mcp keeps while `httpLiveUpdates` is on, and always on the local daemon. */
 export interface LiveSessionSettings {
@@ -65,6 +101,7 @@ export interface DatabaseSettings {
   lockRetryMs: number;
 }
 
+/** How Postgres is waited for and retried. */
 export const DATABASE_DEFAULTS: Readonly<DatabaseSettings> = Object.freeze({
   connectTimeoutMs: 60_000,
   firstRetryDelayMs: 500,
@@ -79,6 +116,7 @@ export interface SkillVersionSettings {
   keptPerSkill: number;
 }
 
+/** How many earlier versions a skill keeps. */
 export const SKILL_VERSION_DEFAULTS: Readonly<SkillVersionSettings> = Object.freeze({ keptPerSkill: 100 });
 
 /** Settings for signing in. */
@@ -97,6 +135,7 @@ export interface SignInSettings {
   localSecretBytes: number;
 }
 
+/** The limits on signing in and on the secret. */
 export const SIGN_IN_DEFAULTS: Readonly<SignInSettings> = Object.freeze({
   setupWindowMinutes: 15,
   maxAttempts: 10,
@@ -106,6 +145,15 @@ export const SIGN_IN_DEFAULTS: Readonly<SignInSettings> = Object.freeze({
   localSecretBytes: 32,
 });
 
+/** Settings for the export and import commands' calls to a running server. */
+export interface TransferSettings {
+  /** How long one call may take, its body included, before the server counts as not answering. */
+  requestTimeoutMs: number;
+}
+
+/** The commands' limits. */
+export const TRANSFER_DEFAULTS: Readonly<TransferSettings> = Object.freeze({ requestTimeoutMs: 600_000 });
+
 /** Settings for the redirects of a sign-in. */
 export interface RedirectSettings {
   /** Redirects allowed per address inside one window. Each writes a row, and may ask the provider something. */
@@ -114,6 +162,7 @@ export interface RedirectSettings {
   windowMinutes: number;
 }
 
+/** The throttle on a sign-in's redirects. */
 export const REDIRECT_DEFAULTS: Readonly<RedirectSettings> = Object.freeze({ maxAttempts: 60, windowMinutes: 5 });
 
 /** Settings for the OIDC provider the environment names. */
@@ -122,6 +171,7 @@ export interface OidcSettings {
   name: string;
 }
 
+/** The OIDC provider's button, when the environment names none. */
 export const OIDC_DEFAULTS: Readonly<OidcSettings> = Object.freeze({ name: 'SSO' });
 
 /** Settings for API keys. */
@@ -132,6 +182,7 @@ export interface ApiKeySettings {
   commandKeyMinutes: number;
 }
 
+/** How keys are made. */
 export const API_KEY_DEFAULTS: Readonly<ApiKeySettings> = Object.freeze({ length: 64, commandKeyMinutes: 60 });
 
 /** Settings for streams that end with the credential that opened them. */
@@ -140,6 +191,7 @@ export interface CredentialWatchSettings {
   intervalMs: number;
 }
 
+/** How often open streams' credentials are checked. */
 export const CREDENTIAL_WATCH_DEFAULTS: Readonly<CredentialWatchSettings> = Object.freeze({ intervalMs: 5000 });
 
 /** Settings for the automatic export to `SKILLS_EXPORT_DIR`. */

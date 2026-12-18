@@ -73,7 +73,7 @@ export function NewSkillDialog({
           body: `# ${value.title || name}\n\n`,
         });
         onOpenChange(false);
-        navigate({ to: '/skills/$name', params: { name: skill.name } });
+        void navigate({ to: '/skills/$name', params: { name: skill.name } });
       } catch (error) {
         toast.apiError(error);
       }

@@ -1,5 +1,5 @@
 import type { SkillUsage } from '@mcp-skills/shared';
-import { USAGE_FLUSH_MS } from '../core/defaults.ts';
+import { STORE_DEFAULTS } from '../core/defaults.ts';
 import { errorMessage, loggableError } from '../core/errors.ts';
 import type { DB } from '../db/database.ts';
 import { readUsage, writeUsage } from './records.ts';
@@ -24,16 +24,20 @@ export class UsageTracker {
   private readonly db: DB;
   /** Called once new counts are stored. */
   private readonly onWritten: () => void;
+  /** Reads the clock. */
+  private readonly now: () => Date;
 
   /**
    * Sets where the stats are kept; nothing is read until `load`.
    *
    * @param db - The database.
    * @param [onWritten] - Called once new counts are stored.
+   * @param [now] - Reads the clock, for `lastUsedAt`.
    */
-  constructor(db: DB, onWritten: () => void = () => {}) {
+  constructor(db: DB, onWritten: () => void = () => {}, now: () => Date = () => new Date()) {
     this.db = db;
     this.onWritten = onWritten;
+    this.now = now;
   }
 
   /** Replaces the in-memory stats with what the database holds. */
@@ -58,7 +62,7 @@ export class UsageTracker {
    */
   record(name: string): void {
     const prev = this.usage.get(name);
-    this.usage.set(name, { count: (prev?.count ?? 0) + 1, lastUsedAt: new Date().toISOString() });
+    this.usage.set(name, { count: (prev?.count ?? 0) + 1, lastUsedAt: this.now().toISOString() });
     this.scheduleFlush(name);
   }
 
@@ -103,7 +107,7 @@ export class UsageTracker {
   }
 
   /**
-   * Schedules a write `USAGE_FLUSH_MS` from now, unless one is already waiting; a failed write is logged.
+   * Schedules a write `STORE_DEFAULTS.usageFlushMs` from now, unless one is already waiting; a failed write is logged.
    *
    * @param name - The skill whose stats changed.
    */
@@ -120,7 +124,7 @@ export class UsageTracker {
         .catch((err: unknown) => {
           console.error(`Persisting skill usage failed: ${errorMessage(loggableError(err))}`);
         });
-    }, USAGE_FLUSH_MS);
+    }, STORE_DEFAULTS.usageFlushMs);
   }
 
   /** Writes the changed stats; those a failed write leaves owed go with the next one. */
