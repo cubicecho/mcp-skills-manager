@@ -38,7 +38,7 @@ export function isBinary(buffer: Buffer): boolean {
  *
  * @param relPath - The caller-supplied path, relative to the skill's directory.
  * @returns The safe POSIX-style relative path.
- * @throws HttpError 400 when the path is empty or leaves the skill's directory.
+ * @throws {@link HttpError} When the path is empty or leaves the skill's directory (400).
  */
 export function safeRelPath(relPath: string): string {
   const cleaned = relPath.replace(/\\/g, '/').replace(/^\/+/, '');

@@ -46,8 +46,8 @@ function hasHungUp(error: unknown): boolean {
  * @param [log] - Where each retry is reported.
  * @param [nowMs] - Reads the clock, in ms since the epoch.
  * @returns Resolves once connected.
- * @throws A failure waiting will not cure (a wrong password, a missing database) at once, or the last error once the
- * time is up.
+ * @throws At once for a failure waiting will not cure (a wrong password, a missing database), or with the last error
+ * once the time is up.
  */
 export async function waitForDatabase(
   db: Queryable,

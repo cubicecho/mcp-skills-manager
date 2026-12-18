@@ -72,7 +72,7 @@ function locate(dir: string, entry: Dirent): { relPath: string; format: SkillFor
  *
  * @param file - Absolute path.
  * @returns Its text.
- * @throws Error when it holds bytes that are no text, which the database would not keep.
+ * @throws When it holds bytes that are no text, which the database would not keep.
  */
 async function readDocument(file: string): Promise<string> {
   const content = await readFile(file);

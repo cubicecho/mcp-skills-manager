@@ -11,7 +11,7 @@ const VERSION_NUM_PER_MAJOR = 10_000;
  * @param db - The database.
  * @param [log] - Called with a warning when it is newer than this version is tested on.
  * @returns Resolves once it is known to be good enough.
- * @throws Error when it is too old.
+ * @throws When it is too old.
  */
 export async function requirePostgres(
   db: Pick<DB, 'select'>,

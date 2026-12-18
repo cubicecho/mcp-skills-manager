@@ -120,7 +120,7 @@ export interface ConfigStoreOptions {
  * Refuses a path that names the skill's own document, which is not a supporting file.
  *
  * @param rel - Safe path relative to the skill's folder.
- * @throws HttpError 400 when the path is SKILL.md.
+ * @throws {@link HttpError} When the path is SKILL.md (400).
  */
 function requireNotSkillFile(rel: string): void {
   if (rel === SKILL_FILE) {
@@ -805,7 +805,7 @@ export class ConfigStore extends EventEmitter<{ change: [ConfigState]; usage: []
    * @param locked - The skill as it is.
    * @param baseVersion - The version the edit was based on; undefined skips the check.
    * @param isSamePart - Compares the part the edit changes, as that version had it, with the present one.
-   * @throws HttpError 409 when it differs, or that version is no longer kept.
+   * @throws {@link HttpError} When it differs, or that version is no longer kept (409).
    */
   private async requireFresh(
     tx: Transaction,
@@ -1100,7 +1100,7 @@ export class ConfigStore extends EventEmitter<{ change: [ConfigState]; usage: []
    *
    * @param input - The source, plus an optional local name and root visibility.
    * @returns The new, linked skill.
-   * @throws HttpError 409 when the name is taken, 400 when the folder has no SKILL.md or yields no name.
+   * @throws {@link HttpError} When the name is taken (409), or the folder has no SKILL.md or yields no name (400).
    *
    * @remarks
    * A skill given no name takes the upstream frontmatter `name`, else the source folder's (or repo's) name.
@@ -1149,7 +1149,7 @@ export class ConfigStore extends EventEmitter<{ change: [ConfigState]; usage: []
    *
    * @param ref - The skill.
    * @returns The synced skill, and whether the source had moved since the last sync.
-   * @throws HttpError 400 when the skill is not linked, 409 when it is already syncing.
+   * @throws {@link HttpError} When the skill is not linked (400), or is already syncing (409).
    */
   async syncSkill(ref: SkillRef): Promise<{ skill: Skill; changed: boolean }> {
     const { id, name, source: linked } = this.requireSkill(ref);
@@ -1205,7 +1205,7 @@ export class ConfigStore extends EventEmitter<{ change: [ConfigState]; usage: []
    * @param version - The version.
    * @param [baseVersion] - The version it was last seen at. Throws 409 when the content has changed since.
    * @returns The skill as it now is, its name, visibility, read-only flag and link untouched.
-   * @throws HttpError 404 when the version is not kept.
+   * @throws {@link HttpError} When the version is not kept (404).
    */
   async restoreVersion(ref: SkillRef, version: number, baseVersion?: number): Promise<Skill> {
     return this.changeContent(ref, SkillChange.Restored, async (locked, tx) => {
@@ -1460,7 +1460,7 @@ export class ConfigStore extends EventEmitter<{ change: [ConfigState]; usage: []
    *
    * @param ref - Its name or id.
    * @returns The skill.
-   * @throws HttpError 404 when no skill has that name or id.
+   * @throws {@link HttpError} When no skill has that name or id (404).
    */
   requireSkill(ref: SkillRef): Skill {
     if (typeof ref === 'string') {
@@ -1496,7 +1496,7 @@ export class ConfigStore extends EventEmitter<{ change: [ConfigState]; usage: []
    * Refuses a name that is taken.
    *
    * @param name - The slug about to be claimed.
-   * @throws HttpError 409 when a skill has it.
+   * @throws {@link HttpError} When a skill has it (409).
    */
   private requireFreeName(name: string): void {
     if (this.skills.has(name)) {
@@ -1528,7 +1528,7 @@ export class ConfigStore extends EventEmitter<{ change: [ConfigState]; usage: []
    *
    * @param slug - Workspace slug.
    * @returns The workspace.
-   * @throws HttpError 404 when no workspace has that slug.
+   * @throws {@link HttpError} When no workspace has that slug (404).
    */
   requireWorkspace(slug: string): Workspace {
     const workspace = this.workspaces.get(slug);
@@ -1555,7 +1555,7 @@ export class ConfigStore extends EventEmitter<{ change: [ConfigState]; usage: []
    * @param config - What it holds.
    * @param [members] - Its skills, instead of the names in `config`.
    * @returns The workspace as stored, with members that no longer exist dropped.
-   * @throws HttpError 409 when the slug is taken.
+   * @throws {@link HttpError} When the slug is taken (409).
    */
   async createWorkspace(config: WorkspaceConfig, members: readonly SkillRef[] = config.skills): Promise<Workspace> {
     const { skills: _names, ...content } = records.storedWorkspace(workspaceConfigSchema.parse(config));
@@ -1577,7 +1577,7 @@ export class ConfigStore extends EventEmitter<{ change: [ConfigState]; usage: []
    * @param patch - The fields to change; one left out is kept.
    * @param [baseVersion] - The version the change was based on. Throws 409 when the workspace has changed since.
    * @returns The workspace as stored, with members that no longer exist dropped.
-   * @throws HttpError 404 when it is not there, 409 when the new slug is taken.
+   * @throws {@link HttpError} When it is not there (404), or the new slug is taken (409).
    */
   async updateWorkspace(ref: WorkspaceRef, patch: WorkspacePatch, baseVersion?: number): Promise<Workspace> {
     const { skills, ...fields } = patch;
@@ -1599,7 +1599,7 @@ export class ConfigStore extends EventEmitter<{ change: [ConfigState]; usage: []
    *
    * @param ref - The workspace.
    * @param [baseVersion] - The version it was last seen at. Throws 409 when it has changed since.
-   * @throws HttpError 404 when it is not there.
+   * @throws {@link HttpError} When it is not there (404).
    */
   async deleteWorkspace(ref: WorkspaceRef, baseVersion?: number): Promise<void> {
     const { id } = this.workspaceFor(ref);
@@ -1637,7 +1637,7 @@ export class ConfigStore extends EventEmitter<{ change: [ConfigState]; usage: []
    *
    * @param ref - Its slug, or its id.
    * @returns The workspace.
-   * @throws HttpError 404 when it is not there.
+   * @throws {@link HttpError} When it is not there (404).
    */
   workspaceFor(ref: WorkspaceRef): Workspace {
     if (typeof ref === 'string') {
@@ -1677,7 +1677,7 @@ export class ConfigStore extends EventEmitter<{ change: [ConfigState]; usage: []
    * @param id - The workspace's id.
    * @param baseVersion - The version the change was based on; undefined skips the check.
    * @returns The workspace as it is.
-   * @throws HttpError 404 when it is gone, 409 when it has changed.
+   * @throws {@link HttpError} When it is gone (404), or has changed (409).
    */
   private async lockFresh(
     tx: Transaction,
@@ -1702,7 +1702,7 @@ export class ConfigStore extends EventEmitter<{ change: [ConfigState]; usage: []
    * @param tx - The transaction.
    * @param slug - The slug.
    * @param id - The workspace that is to have it.
-   * @throws HttpError 409 when it is taken.
+   * @throws {@link HttpError} When it is taken (409).
    */
   private async requireFreeSlug(tx: Transaction, slug: string, id: string): Promise<void> {
     const holder = await records.workspaceWithSlug(tx, slug);

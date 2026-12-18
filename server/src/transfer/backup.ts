@@ -193,7 +193,7 @@ export async function buildBackupZip(
  * @param entry - The entry's bytes.
  * @param name - The entry's file name, for the error.
  * @returns What it holds.
- * @throws HttpError 400 when it is no JSON.
+ * @throws {@link HttpError} When it is no JSON (400).
  */
 function parseJson(entry: Uint8Array, name: string): unknown {
   try {
@@ -208,7 +208,7 @@ function parseJson(entry: Uint8Array, name: string): unknown {
  *
  * @param files - The zip's entries.
  * @returns The manifest.
- * @throws HttpError 400 when there is no manifest, or it is not one of this version.
+ * @throws {@link HttpError} When there is no manifest, or it is not one of this version (400).
  */
 function readManifest(files: Record<string, Uint8Array>): BackupManifest {
   const entry = files[BACKUP_FILES.manifest];
@@ -599,7 +599,7 @@ async function restoreSettings(store: ConfigStore, patch: UpdateSettingsRequest)
  * @param zip - The archive.
  * @param [limits] - How much it may unpack to.
  * @returns Its entries, by path.
- * @throws HttpError 400 when it is no .zip, holds more than `maxEntries` entries, or unpacks past `maxUnpackedBytes`.
+ * @throws {@link HttpError} When it is no .zip, or holds more entries or bytes than the limits allow (400).
  */
 export function unpackBounded(
   zip: Buffer,
@@ -638,7 +638,7 @@ export function unpackBounded(
  * @param options.isReplacing - Whether a skill that differs is replaced, its history kept.
  * @param options.mayChangeSettings - Whether the caller may change the settings; when not, they are skipped.
  * @returns What it did, per skill and — when the zip carried them — per workspace and the settings.
- * @throws HttpError 400 when the archive is no backup of this version, or its metadata is malformed;
+ * @throws {@link HttpError} When the archive is no backup of this version, or its metadata is malformed (400);
  * nothing is restored then. A skill whose restore throws is reported `failed` and the rest go on.
  */
 export async function restoreBackupZip(
@@ -703,7 +703,7 @@ export async function restoreBackupZip(
  *
  * @param zipPath - The file, absolute.
  * @returns Its bytes.
- * @throws Error when there is no such file.
+ * @throws When there is no such file.
  */
 export async function readBackupZip(zipPath: string): Promise<Buffer> {
   if (existsSync(zipPath) === false) {

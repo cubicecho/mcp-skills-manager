@@ -17,7 +17,7 @@ export type DatabaseTarget =
  *
  * @param [env] - The environment.
  * @returns The target: a `postgres://` URL, or `local` for the embedded PGlite under `DATA_DIR`.
- * @throws Error saying what to set, when it is unset or neither. There is no fallback: a server that has lost
+ * @throws When it is unset or neither, saying what to set. There is no fallback: a server that has lost
  * the variable must stop, not start on an empty database.
  */
 export function databaseTarget(env: NodeJS.ProcessEnv = process.env): DatabaseTarget {

@@ -214,7 +214,7 @@ const loadArgsSchema = z.strictObject({ name: z.string() });
  * @param schema - What the tool takes.
  * @param args - What the caller sent.
  * @returns The arguments, with defaults filled in.
- * @throws ProtocolError naming each argument that does not fit.
+ * @throws {@link ProtocolError} When an argument does not fit, naming each one.
  */
 function parseToolArgs<T>(toolName: string, schema: z.ZodType<T>, args: unknown): T {
   const result = schema.safeParse(args ?? {});

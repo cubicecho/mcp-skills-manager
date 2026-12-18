@@ -122,7 +122,7 @@ export interface ParsedResourceUri {
  *
  * @param uri - The URI a client asked for.
  * @returns The skill it names, and the bundled file when it names one.
- * @throws ProtocolError resource-not-found for another scheme, InvalidParams for a malformed percent-escape.
+ * @throws {@link ProtocolError} For another scheme (resource-not-found), or a malformed percent-escape (InvalidParams).
  */
 export function parseResourceUri(uri: string): ParsedResourceUri {
   const prefix = `${RESOURCE_SCHEME}://`;

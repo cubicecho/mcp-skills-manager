@@ -60,7 +60,7 @@ export function isPublicLocalNetMeant(env: NodeJS.ProcessEnv = process.env): boo
  * @param port - The port it listens on.
  * @param [env] - The environment.
  * @returns `APP_URL`'s origin, or localhost on the port.
- * @throws Error when `APP_URL` is no http(s) origin.
+ * @throws When `APP_URL` is no http(s) origin.
  */
 export function appUrl(port: number, env: NodeJS.ProcessEnv = process.env): string {
   const given = read(EnvVar.AppUrl, env);
@@ -100,7 +100,7 @@ export function describeWeakSecret(secret: string | undefined): string | undefin
  *
  * @param [env] - The environment.
  * @returns `BETTER_AUTH_SECRET`.
- * @throws Error, not quoting it, when it is missing or weak.
+ * @throws When it is missing or weak, without quoting it.
  */
 export function authSecret(env: NodeJS.ProcessEnv = process.env): string {
   const secret = read(EnvVar.AuthSecret, env);
@@ -152,7 +152,7 @@ const CLIENT_AUTH = new Map<string, ClientAuthMethod>(
  *
  * @param [env] - The environment.
  * @returns It, or null when there is none.
- * @throws Error for half a provider, which would leave the sign-in page without its button and no clue why.
+ * @throws For half a provider, which would leave the sign-in page without its button and no clue why.
  */
 export function oidcProvider(env: NodeJS.ProcessEnv = process.env): PinnedProvider | null {
   const issuer = read(EnvVar.OidcIssuer, env);

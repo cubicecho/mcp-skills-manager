@@ -29,7 +29,7 @@ export interface GitFetchOptions {
  * @param args - Arguments after `git`.
  * @param options - Whether local repos are allowed.
  * @returns The command's trimmed stdout.
- * @throws The raw `execFile` error when git exits non-zero, times out or is missing.
+ * @throws When git exits non-zero, times out or is missing, with the raw `execFile` error.
  */
 async function git(args: string[], options: GitFetchOptions): Promise<string> {
   const { stdout } = await execFileAsync('git', args, {
@@ -85,7 +85,7 @@ function gitError(err: unknown, status: number, message: string): HttpError {
  * @param to - Absolute path of the existing folder to copy into.
  * @param allowance - How many more files may be copied.
  * @returns The allowance left once this folder is copied.
- * @throws HttpError 400 when the folder holds more files than the allowance.
+ * @throws {@link HttpError} When the folder holds more files than the allowance (400).
  *
  * @remarks
  * Symlinks, which could point anywhere on the server, and git's own metadata are left behind.
@@ -122,7 +122,7 @@ async function copyTree(from: string, to: string, allowance: number): Promise<nu
  * @param destDir - Existing empty directory the folder's files are copied into.
  * @param [options] - Whether local repos are allowed.
  * @returns The commit the files came from.
- * @throws HttpError 502 when the repo or ref cannot be fetched, 400 when the folder is not in it.
+ * @throws {@link HttpError} When the repo or ref cannot be fetched (502), or the folder is not in it (400).
  *
  * @remarks
  * The clone is shallow and blob-less, and only checks out, and so only downloads, that folder.

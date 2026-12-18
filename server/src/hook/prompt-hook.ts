@@ -65,7 +65,7 @@ const HOOK_EVENT = 'UserPromptSubmit';
  *
  * @param args - The words after `hook`.
  * @returns Its settings.
- * @throws Error when `--url` is missing or a value is not one the hook takes.
+ * @throws When `--url` is missing or a value is not one the hook takes.
  */
 export function parseHookArgs(args: string[]): HookOptions {
   const { values } = parseArgs({
@@ -124,7 +124,7 @@ interface ListedTool {
  * @param tools - What the endpoint lists.
  * @param wanted - The search tool's name, when the command line gave one.
  * @returns The tools to call.
- * @throws Error when there is no search tool, or several and none was named.
+ * @throws When there is no search tool, or several and none was named.
  *
  * @remarks
  * A skills endpoint lists `search_skills`; an aggregate such as mcp-router lists it as `<server>__search_skills`.
