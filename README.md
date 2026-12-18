@@ -244,7 +244,7 @@ Like the hook, it adds nothing when the server is down or the hook is missing, a
 ### OpenCode prompt plugin
 
 [`integrations/opencode/mcp-skills`](integrations/opencode/mcp-skills) does the same in OpenCode: a plugin on its
-`prompt` hook (`chat.message` in OpenCode 1) that runs `mcp-skills-hook` with each prompt and adds what it finds to the
+`prompt` hook (`chat.message` in OpenCode 1) that searches the endpoint with each prompt and adds what it finds to the
 message, after the prompt in a `<skills>` block. It takes the hook's settings as options:
 
 ```json
@@ -258,9 +258,36 @@ message, after the prompt in a `<skills>` block. It takes the hook's settings as
 }
 ```
 
-`key`, `limit` and `timeout` pass through too, and `command` names the hook when `mcp-skills-hook` is not on the PATH
-(e.g. `["node", "/opt/mcp-skills-manager/server/dist/hook.js"]`). Unlike Claude Code's hook context, the block is part
-of the message, so it shows in the session.
+`key`, `limit`, `timeout` and `tool` work as they do for the hook, and an mcp-router endpoint works the same way. The
+plugin calls the endpoint itself over `fetch`, so a host needs nothing but OpenCode; set `command` (e.g.
+`["node", "/opt/mcp-skills-manager/server/dist/hook.js"]`) to run `mcp-skills-hook` instead. Unlike Claude Code's hook
+context, the block is part of the message, so it shows in the session.
+
+On a host with no Node, Claude Code can do without the hook too: an `mcp_tool` hook calls `search_skills` on an MCP
+server Claude Code already has, and adds its answer to the context:
+
+```json
+{
+  "hooks": {
+    "UserPromptSubmit": [
+      {
+        "hooks": [
+          {
+            "type": "mcp_tool",
+            "server": "skills",
+            "tool": "search_skills",
+            "input": { "query": "${prompt}", "limit": 3 },
+            "timeout": 15
+          }
+        ]
+      }
+    ]
+  }
+}
+```
+
+Behind mcp-router, `server` is the router's entry and `tool` is `<server>__search_skills`. It adds the bare list,
+without the hook's note on how to load a skill.
 
 ## Skills
 
@@ -338,6 +365,30 @@ A file or skill that differs is left alone and named, and the command exits 1;
 `--replace` overwrites it (a replaced skill keeps its history). Neither command
 deletes anything. The `mcp-skills` command's database is one opaque folder, so
 an export is the way to back up readable skills.
+
+#### Automatic export
+
+Set `SKILLS_EXPORT_DIR` on the server, such as `/data/export`, and it keeps that
+folder a copy of its skills in the same layout: at the start, a couple of
+seconds after each change, and every 30 seconds. It is one-way: nothing reads
+the folder back, and nobody who signs in can change where it is.
+
+- A deleted or renamed skill's files are removed, and the folders they leave
+  empty. Only files the export wrote go, as listed in `.mcp-skills-export.json`
+  at the top of the folder; a file changed by hand since is left, and logged.
+  Anything else there — a `README`, a `.git` folder — stays.
+- A file at a path a skill has is overwritten.
+- A failure is logged as `[export] …` and tried again, ever more slowly. It
+  never fails the change.
+- Of several servers on one Postgres, only one writes, and another takes over
+  when it stops. Give them all the same folder (a shared volume): a server that
+  is not writing leaves its own `SKILLS_EXPORT_DIR` as it is.
+- Nothing is committed: put the folder in a git repository and commit from
+  there, on your own schedule.
+
+The folder may not be `DATA_DIR` itself or hold it, as a skill named `pg` would
+then land on the embedded database. The `mcp-skills` command does not export on
+its own; run `mcp-skills export` instead.
 
 ### Backup and restore
 
@@ -490,7 +541,8 @@ Skills, settings, workspaces and usage counts are in the database:
 | --- | --- | --- |
 | `DATABASE_URL` | — | Required by the server: a `postgres://` URL, or `local` for the embedded PGlite database under `DATA_DIR` — one container and one volume, no Postgres. The `mcp-skills` command ignores it |
 | `DB_CONNECT_TIMEOUT_MS` | `60000` | How long the server waits for Postgres when it starts |
-| `DATA_DIR` | `./data` for the server; `$XDG_DATA_HOME/mcp-skills-manager`, else `~/.local/share/mcp-skills-manager`, for the `mcp-skills` command | The server's embedded database when `DATABASE_URL=local`, and the command's database. Nothing else is written to disk |
+| `DATA_DIR` | `./data` for the server; `$XDG_DATA_HOME/mcp-skills-manager`, else `~/.local/share/mcp-skills-manager`, for the `mcp-skills` command | The server's embedded database when `DATABASE_URL=local`, and the command's database. Nothing else is written to disk, but for `SKILLS_EXPORT_DIR` |
+| `SKILLS_EXPORT_DIR` | — | A folder the server keeps a one-way copy of its skills in, as `mcp-skills export` writes them — see [Automatic export](#automatic-export). Not `DATA_DIR` or a folder holding it |
 | `PORT` | `3000` | HTTP listen port |
 | `BETTER_AUTH_SECRET` | — | Signs sessions: 32 random characters or more (`openssl rand -hex 32`); another one signs everybody out. Required by the server unless `SECURE_LOCAL_NET=true`, which makes one per run instead — browsers then sign in again after a restart. The `mcp-skills` command makes its own |
 | `APP_URL` | `http://localhost:<port>` | Where people open the server, such as `https://skills.example.com`. Sign-ins land there, and pages of other sites are refused |

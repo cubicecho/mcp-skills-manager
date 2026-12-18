@@ -13,7 +13,7 @@ import type { CredentialWatch } from '../auth/credential-watch.ts';
 import { identityOf } from '../auth/middleware.ts';
 import type { ConfigStore } from '../config/store.ts';
 import { LIVE_SESSION_DEFAULTS, type LiveSessionSettings } from '../core/defaults.ts';
-import { errorMessage, sendError } from '../core/errors.ts';
+import { errorMessage, loggableError, sendError } from '../core/errors.ts';
 import { closeQuietly } from './close-quietly.ts';
 import { endpointDeps } from './endpoint.ts';
 import { createSkillServer } from './skill-server.ts';
@@ -82,7 +82,7 @@ export class SkillDoors {
     this.watch = watch;
     this.streamWaitMs = streamWaitMs;
     const factory = (context: HostRequestContext) => this.buildServer(context);
-    const onerror = (err: Error) => console.warn(`MCP request failed: ${errorMessage(err)}`);
+    const onerror = (err: Error) => console.warn(`MCP request failed: ${errorMessage(loggableError(err))}`);
     this.stateless = createMcpHttpHandler(factory, {}, onerror);
     this.live = createMcpHttpHandler(
       factory,
@@ -231,7 +231,7 @@ export class SkillDoors {
     const sent = await Promise.allSettled(uris.map((uri) => server.sendResourceUpdated({ uri })));
     for (const result of sent) {
       if (result.status === 'rejected') {
-        console.warn(`resources/updated notify failed: ${errorMessage(result.reason)}`);
+        console.warn(`resources/updated notify failed: ${errorMessage(loggableError(result.reason))}`);
       }
     }
   }

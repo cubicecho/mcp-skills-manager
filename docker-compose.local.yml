@@ -3,7 +3,7 @@
 #   docker compose -f docker-compose.local.yml up -d
 #
 # The server runs on an embedded PGlite database in /data (the volume — the only disk it
-# uses), and its network is trusted: whoever opens the web UI is signed in, and /mcp is
+# uses, with SKILLS_EXPORT_DIR's copy of the skills if you set one), and its network is trusted: whoever opens the web UI is signed in, and /mcp is
 # open. Private networks only. One server process holds the database at a time.
 #
 # Set APP_URL to the address people open it at when that is not http://localhost:3000 —
@@ -21,6 +21,8 @@ services:
       # Anyone who reaches the server is signed in; /mcp is open.
       SECURE_LOCAL_NET: 'true'
       APP_URL: ${APP_URL:-http://localhost:3000}
+      # A folder kept a one-way copy of the skills, such as /data/export. Left out, none.
+      SKILLS_EXPORT_DIR: ${SKILLS_EXPORT_DIR:-}
     restart: unless-stopped
     healthcheck:
       test:

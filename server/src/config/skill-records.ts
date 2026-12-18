@@ -11,7 +11,9 @@ import { skillSources } from '../db/tables/skill-sources.ts';
 import { skillVersionFiles } from '../db/tables/skill-version-files.ts';
 import { type SkillVersionRow, skillVersions } from '../db/tables/skill-versions.ts';
 import { type SkillRow, skills } from '../db/tables/skills.ts';
+import { serializeMarkdown } from '../skills/markdown.ts';
 import { frontmatterOf, type SkillContent, type SkillFlags } from './skill-content.ts';
+import type { SkillBundle } from './skill-dir.ts';
 import { skillPath } from './skill-layout.ts';
 import { isSameTree, listEntries, type StoredBlob, type TreeEntry } from './skill-tree.ts';
 
@@ -484,4 +486,46 @@ export async function skillIds(db: Queries, names: readonly string[]): Promise<M
     .from(skills)
     .where(inArray(skills.name, [...names]));
   return new Map(rows.map((row) => [row.name, row.id]));
+}
+
+/**
+ * Reads a skill as files: its document as an export writes it, and its supporting files' bytes.
+ *
+ * @param tx - The database, or a transaction in it, so the document and the files are of one moment.
+ * @param skillId - The skill.
+ * @returns The skill, or null when there is none.
+ */
+export async function readSkillBundle(tx: Queries, skillId: string): Promise<SkillBundle | null> {
+  const [skill] = await readSkills(tx, skillId);
+  if (skill === undefined) {
+    return null;
+  }
+  const entries = await readSkillEntries(tx, skillId);
+  const files: SkillBundle['files'] = [];
+  for (const { path, blob, executable } of entries) {
+    if (blob !== null) {
+      files.push({ path, content: await readBlob(tx, blob.blobId), executable });
+    }
+  }
+  return {
+    name: skill.name,
+    format: skill.format,
+    document: serializeMarkdown(skill.frontmatter, skill.body),
+    files,
+    folders: entries.flatMap(({ path, blob }) => (blob === null ? [path] : [])),
+  };
+}
+
+/**
+ * Reads what tells whether each skill has changed, without its content: a content save moves its version, and any
+ * other change (a rename, a flag, its link) its `updated_at`.
+ *
+ * @param db - The database.
+ * @returns A stamp by skill id; two reads of a skill that has not changed give the same one.
+ */
+export async function readSkillStamps(db: Queries): Promise<Map<string, string>> {
+  const rows = await db
+    .select({ id: skills.id, name: skills.name, version: skills.version, updatedAt: skills.updatedAt })
+    .from(skills);
+  return new Map(rows.map((row) => [row.id, `${row.name}@${row.version}@${row.updatedAt.toISOString()}`]));
 }

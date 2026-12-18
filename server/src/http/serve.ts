@@ -9,6 +9,7 @@ import { ConfigStore } from '../config/store.ts';
 import { EnvVar } from '../core/defaults.ts';
 import type { Database } from '../db/database.ts';
 import { SkillDoors } from '../gateway/skill-doors.ts';
+import { AutoExport, EXPORT_LOCK } from '../transfer/auto-export.ts';
 import { createApp } from './app.ts';
 import { resolvePort, tuneKeepAlive } from './http-tuning.ts';
 
@@ -40,6 +41,8 @@ export interface StartServerOptions {
    * Running as the local daemon: /mcp is always live, so bridges get pushed updates.
    */
   isDaemon?: boolean;
+  /** The folder kept a copy of the skills, absolute; none when undefined. */
+  exportDir?: string;
   /** Writes progress lines. */
   log: (line: string) => void;
 }
@@ -48,7 +51,10 @@ export interface StartServerOptions {
 export interface StartedServer {
   /** The port it took. */
   port: number;
-  /** Stops it: the LAN announcement, the HTTP server, the MCP doors and their sessions, the store and the database, in that order. */
+  /**
+   * Stops it: the LAN announcement, the HTTP server, the MCP doors and their sessions, the automatic export, the store
+   * and the database, in that order.
+   */
   close(): Promise<void>;
 }
 
@@ -74,12 +80,19 @@ export async function startServer(options: StartServerOptions): Promise<StartedS
     log,
   });
 
+  const autoExport =
+    options.exportDir === undefined
+      ? undefined
+      : new AutoExport({ db: database.db, dir: options.exportDir, lock: database.leaderLock(EXPORT_LOCK), log });
+
   store.on('change', (state) => {
     log(`Config changed: ${state.skills.length} skills, ${state.workspaces.length} workspaces`);
     // A toggle in the UI writes the settings, so it arrives here.
     void advertiser.sync();
+    autoExport?.notify();
   });
   store.startAnnouncing();
+  autoExport?.start();
 
   const watch = new CredentialWatch(database.db);
   const mcp = new SkillDoors(store, watch);
@@ -142,6 +155,7 @@ export async function startServer(options: StartServerOptions): Promise<StartedS
       httpServer.close();
       watch.close();
       await mcp.close();
+      await autoExport?.close();
       await store.close();
       await database.close();
     },

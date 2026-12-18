@@ -96,8 +96,8 @@ export function FilesPanel({
         <PageHeader
           level={2}
           // A narrow pane: the skill's name keeps 10rem, not the page header's 16, before its buttons
-          // drop to a line of their own.
-          className="[&_[data-slot=page-header-titles]]:basis-40"
+          // drop to a line of their own, where they wrap rather than run under the pane beside it.
+          className="[&_[data-slot=page-header-action]]:max-w-full [&_[data-slot=page-header-titles]]:basis-40"
           title={skill.name}
           iconSlot={skill.format === 'dir' ? <Folder /> : <FileText />}
           description={

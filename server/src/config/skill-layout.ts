@@ -5,6 +5,12 @@ import type { Skill } from '@mcp-skills/shared';
 /** File name of a directory-format skill's primary document. */
 export const SKILL_FILE = 'SKILL.md';
 
+/**
+ * File in a folder the server keeps a copy of its skills in, listing what it wrote there. No skill name can be it: a
+ * slug starts with a letter or digit.
+ */
+export const EXPORT_MANIFEST_FILE = '.mcp-skills-export.json';
+
 /** Extension of a flat-file skill. */
 const FLAT_FILE_EXT = '.md';
 
