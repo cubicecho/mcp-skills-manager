@@ -1,6 +1,11 @@
+import {
+  type CallToolResult,
+  McpServer,
+  ProtocolError,
+  ProtocolErrorCode,
+  type ResourceLink,
+} from '@cubicecho/mcp-host';
 import type { Skill, SkillFileRead, SkillToolMode } from '@mcp-skills/shared';
-import type { Resource } from '@modelcontextprotocol/server';
-import { ProtocolError, ProtocolErrorCode, Server } from '@modelcontextprotocol/server';
 import { z } from 'zod';
 import { errorMessage } from '../core/errors.ts';
 import { SERVER_VERSION } from '../core/version.ts';
@@ -37,27 +42,36 @@ import type { SkillPromptRef } from './skill-prompts.ts';
 import { fillPrompt, listPromptRefs, missingArguments, parsePrompt } from './skill-prompts.ts';
 import { renderIndex, renderPassages, renderSearchHits, renderSkill, skillTitle } from './skill-render.ts';
 
+/** The low-level server under a skill server's `McpServer`, which every handler is registered on. */
+type Server = McpServer['server'];
+
+/** What a `tools/call` request asks for. */
+interface ToolCallRequest {
+  /** The tool's name and the arguments it is called with. */
+  params: { name: string; arguments?: Record<string, unknown> };
+}
+
+/** One entry of a `resources/list` answer. */
+type Resource = Omit<ResourceLink, 'type'>;
+
 /**
- * Builds the options the skill server is constructed with: its capabilities and any instructions.
+ * Builds the capabilities the skill server declares.
  *
  * @param liveUpdates - Whether the transport is long-lived, and so can push `listChanged` and take `subscribe`.
  * @param servesPrompts - Whether the endpoint can read skill files; a prompt is one, so none are served without.
- * @param instructions - What the server tells a client about using it, if anything (`serverInstructions`).
- * @returns The options object the `Server` constructor takes.
+ * @returns The capabilities, for the low-level server's `registerCapabilities`.
  *
  * @remarks
- * The stateless HTTP path leaves live updates off: it cannot push, and re-lists fresh on every request anyway.
+ * The stateless HTTP path leaves live updates off: it cannot push, and re-lists fresh on every request anyway. They
+ * are registered on the low-level server because `McpServer` turns `listChanged` on for any it is constructed with.
  */
-function skillServerOptions(liveUpdates: boolean, servesPrompts: boolean, instructions: string | undefined) {
+function skillServerCapabilities(liveUpdates: boolean, servesPrompts: boolean) {
   return {
-    ...(instructions === undefined ? {} : { instructions }),
-    capabilities: {
-      tools: {},
-      resources: liveUpdates ? { listChanged: true, subscribe: true } : {},
-      ...(servesPrompts ? { prompts: liveUpdates ? { listChanged: true } : {} } : {}),
-      // Argument autocompletion for the resource templates below (skill names, file paths).
-      completions: {},
-    },
+    tools: {},
+    resources: liveUpdates ? { listChanged: true, subscribe: true } : {},
+    ...(servesPrompts ? { prompts: liveUpdates ? { listChanged: true } : {} } : {}),
+    // Argument autocompletion for the resource templates below (skill names, file paths).
+    completions: {},
   };
 }
 
@@ -158,18 +172,21 @@ export interface SkillServerDeps {
  * @remarks
  * Each skill is reachable both through a tool (its own, or `load_skill` in loader mode) and as a
  * `skill://<name>` resource, so a client using either mechanism reaches every skill. A skill's `prompts/*.md`
- * files are served as MCP prompts when the endpoint can read files.
+ * files are served as MCP prompts when the endpoint can read files. Every handler is a low-level one, on the
+ * returned instance's `server`.
  */
-export function createSkillServer(deps: SkillServerDeps): Server {
+export function createSkillServer(deps: SkillServerDeps): McpServer {
   const liveUpdates = Boolean(deps.onSkillsChanged);
   const servesPrompts = deps.readSupportingFile !== undefined;
   // Read once: a server is built per request or per session, and its instructions are fixed for its life.
   const instructions =
     deps.getLoaderInstructions?.() === false ? undefined : serverInstructions(deps.getSkillToolMode?.() ?? 'per-skill');
-  const server = new Server(
+  const mcp = new McpServer(
     { name: `mcp-skills/${deps.label}`, version: SERVER_VERSION },
-    skillServerOptions(liveUpdates, servesPrompts, instructions),
+    instructions === undefined ? {} : { instructions },
   );
+  const server = mcp.server;
+  server.registerCapabilities(skillServerCapabilities(liveUpdates, servesPrompts));
 
   registerToolHandlers(server, deps);
   registerResourceHandlers(server, deps);
@@ -180,7 +197,7 @@ export function createSkillServer(deps: SkillServerDeps): Server {
   if (deps.onSkillsChanged) {
     registerLiveUpdates(server, deps.onSkillsChanged, servesPrompts);
   }
-  return server;
+  return mcp;
 }
 
 /**
@@ -303,7 +320,7 @@ function registerToolHandlers(server: Server, deps: SkillServerDeps): void {
     return textResult(renderSkill(skill));
   };
 
-  server.setRequestHandler('tools/call', async (req) => {
+  const callTool = async (req: ToolCallRequest): Promise<CallToolResult> => {
     if (req.params.name === INDEX_TOOL_NAME) {
       const skills = deps.getSkills();
       return textResult(renderIndex(skills, skillToolMode(), skillToolNames(skills)));
@@ -367,7 +384,10 @@ function registerToolHandlers(server: Server, deps: SkillServerDeps): void {
       throw new ProtocolError(ProtocolErrorCode.InvalidParams, `Unknown skill tool "${req.params.name}"`);
     }
     return loadSkill(skill);
-  });
+  };
+
+  // No tool declares an `outputSchema`, so the projection has none to project by.
+  server.setRequestHandler('tools/call', async (req) => server.projectCallToolResult(await callTool(req), undefined));
 }
 
 /**

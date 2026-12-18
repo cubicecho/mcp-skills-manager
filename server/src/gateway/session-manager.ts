@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
+import type { McpServer } from '@cubicecho/mcp-host';
 import { HttpStatus } from '@mcp-skills/shared';
 import { NodeStreamableHTTPServerTransport } from '@modelcontextprotocol/node';
-import type { Server } from '@modelcontextprotocol/server';
 import { isInitializeRequest } from '@modelcontextprotocol/server';
 import type { Request, Response } from 'express';
 import type { CredentialWatch } from '../auth/credential-watch.ts';
@@ -11,7 +11,7 @@ import { closeQuietly } from './close-quietly.ts';
 
 /** One live stateful session: its skill server and the transport that carries it. */
 interface Session {
-  server: Server;
+  server: McpServer;
   transport: NodeStreamableHTTPServerTransport;
   /** The key that opened it, and that alone may use it; undefined where /mcp is open, and for a bridge. */
   credentialId: string | undefined;
@@ -20,7 +20,7 @@ interface Session {
 /** What a request may open a session with. */
 export interface SessionOptions {
   /** Builds the skill server of a new session; called only when one opens. */
-  buildServer: () => Server;
+  buildServer: () => McpServer;
   /** Ends the session once its key no longer holds. */
   watch: CredentialWatch;
 }
