@@ -1,7 +1,7 @@
 import type { Skill, SkillToolMode } from '@mcp-skills/shared';
 import type { ConfigStore } from '../config/store.ts';
 import { SkillSearchIndex } from '../skills/search-index.ts';
-import type { SkillServerDeps } from './skill-server.ts';
+import type { ResourceSubscriptions, SkillServerDeps } from './skill-server.ts';
 
 /** The search index of each store, shared by all its endpoints and by every request to them. */
 const SEARCH_INDEXES = new WeakMap<ConfigStore, SkillSearchIndex>();
@@ -24,23 +24,25 @@ function searchIndexFor(store: ConfigStore): SkillSearchIndex {
   return index;
 }
 
-/** Which skills an endpoint serves and whether its transport can push notifications. */
+/** Which skills an endpoint serves and which changes it pushes to the client. */
 export interface EndpointOptions {
   /** Serve only this workspace's skills; omit for the root aggregate of every global skill. */
   workspaceSlug?: string;
-  /** True on a long-lived transport (stdio, stateful HTTP) that can push resource notifications. */
+  /** True where the client is told when the resource and prompt lists change. */
   liveUpdates: boolean;
+  /** Where the client's resource subscriptions are kept, when it can be sent their updates. */
+  subscriptions?: ResourceSubscriptions;
 }
 
 /**
  * Builds the skill-server dependencies for one endpoint, backed by the store.
  *
  * @param store - The config store the endpoint reads skills from and authors into.
- * @param options - The workspace to scope to, if any, and whether the transport can push.
+ * @param options - The workspace to scope to, if any, and which changes are pushed.
  * @returns The dependencies to pass to `createSkillServer`.
  */
 export function endpointDeps(store: ConfigStore, options: EndpointOptions): SkillServerDeps {
-  const { workspaceSlug, liveUpdates } = options;
+  const { workspaceSlug, liveUpdates, subscriptions } = options;
 
   // Root aggregate: every globally-visible skill (skills flagged `global: false` are workspace-only).
   const getSkills = (): Skill[] => {
@@ -60,12 +62,6 @@ export function endpointDeps(store: ConfigStore, options: EndpointOptions): Skil
     return workspace ? store.getSkillToolModeForWorkspace(workspace) : store.getSkillToolMode();
   };
 
-  // Push resources/list_changed + updated when the store says something changed.
-  const onSkillsChanged: SkillServerDeps['onSkillsChanged'] = (listener) => {
-    store.on('change', listener);
-    return () => store.off('change', listener);
-  };
-
   return {
     label: workspaceSlug ?? 'all',
     getSkills,
@@ -77,7 +73,7 @@ export function endpointDeps(store: ConfigStore, options: EndpointOptions): Skil
     readSupportingFile: (name, relPath) => store.readSupportingFile(name, relPath),
     onSkillLoaded: (name) => store.recordSkillUse(name),
     searchIndex: searchIndexFor(store),
-    // A stateless server omits this so it never advertises capabilities it can't honor.
-    ...(liveUpdates ? { onSkillsChanged } : {}),
+    announcesChanges: liveUpdates,
+    ...(subscriptions === undefined ? {} : { subscriptions }),
   };
 }

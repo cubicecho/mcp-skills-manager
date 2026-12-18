@@ -57,19 +57,23 @@ type Resource = Omit<ResourceLink, 'type'>;
 /**
  * Builds the capabilities the skill server declares.
  *
- * @param liveUpdates - Whether the transport is long-lived, and so can push `listChanged` and take `subscribe`.
+ * @param announcesChanges - Whether the endpoint pushes `listChanged` for resources and prompts.
+ * @param takesSubscriptions - Whether it answers resource `subscribe` and pushes the updates.
  * @param servesPrompts - Whether the endpoint can read skill files; a prompt is one, so none are served without.
  * @returns The capabilities, for the low-level server's `registerCapabilities`.
  *
  * @remarks
- * The stateless HTTP path leaves live updates off: it cannot push, and re-lists fresh on every request anyway. They
- * are registered on the low-level server because `McpServer` turns `listChanged` on for any it is constructed with.
+ * They are registered on the low-level server because `McpServer` turns `listChanged` on for any it is constructed
+ * with.
  */
-function skillServerCapabilities(liveUpdates: boolean, servesPrompts: boolean) {
+function skillServerCapabilities(announcesChanges: boolean, takesSubscriptions: boolean, servesPrompts: boolean) {
   return {
     tools: {},
-    resources: liveUpdates ? { listChanged: true, subscribe: true } : {},
-    ...(servesPrompts ? { prompts: liveUpdates ? { listChanged: true } : {} } : {}),
+    resources: {
+      ...(announcesChanges ? { listChanged: true } : {}),
+      ...(takesSubscriptions ? { subscribe: true } : {}),
+    },
+    ...(servesPrompts ? { prompts: announcesChanges ? { listChanged: true } : {} } : {}),
     // Argument autocompletion for the resource templates below (skill names, file paths).
     completions: {},
   };
@@ -100,6 +104,14 @@ function completeFrom(candidates: string[], value: string) {
   const matches = candidates.filter((c) => c.toLowerCase().startsWith(prefix));
   const values = matches.slice(0, COMPLETION_LIMIT);
   return { completion: { values, total: matches.length, hasMore: matches.length > values.length } };
+}
+
+/** The resources one client subscribed to, kept by the endpoint that pushes their updates. */
+export interface ResourceSubscriptions {
+  /** Records a subscription to a resource URI. */
+  add(uri: string): void;
+  /** Drops a subscription to a resource URI. */
+  delete(uri: string): void;
 }
 
 /** What a skill server needs from the endpoint that builds it. */
@@ -146,13 +158,20 @@ export interface SkillServerDeps {
    */
   onSkillLoaded?: (skillName: string) => void;
   /**
-   * Registers a listener fired whenever the served skill set changes, and returns its unsubscribe function.
+   * Says the endpoint tells this client when the resource and prompt lists change; left out, it does not.
    *
    * @remarks
-   * When present, the server advertises `listChanged` for resources and prompts plus resource `subscribe`, and
-   * pushes notifications. Wire it only on a long-lived transport: the stateless HTTP path cannot push.
+   * The server then advertises `listChanged` for resources and prompts. The endpoint sends the notifications.
    */
-  onSkillsChanged?: (listener: () => void) => () => void;
+  announcesChanges?: boolean;
+  /**
+   * Where this client's resource subscriptions are kept; left out, the server takes none.
+   *
+   * @remarks
+   * With it, the server advertises resource `subscribe` and records each `resources/subscribe` and `unsubscribe`
+   * there, and the endpoint sends the updates. Only a 2025-era session can be sent them.
+   */
+  subscriptions?: ResourceSubscriptions;
   /**
    * The index `search_skills` ranks with; left out, the server builds its own over `getSkills` and
    * `readSupportingFile`.
@@ -176,7 +195,6 @@ export interface SkillServerDeps {
  * returned instance's `server`.
  */
 export function createSkillServer(deps: SkillServerDeps): McpServer {
-  const liveUpdates = Boolean(deps.onSkillsChanged);
   const servesPrompts = deps.readSupportingFile !== undefined;
   // Read once: a server is built per request or per session, and its instructions are fixed for its life.
   const instructions =
@@ -186,7 +204,9 @@ export function createSkillServer(deps: SkillServerDeps): McpServer {
     instructions === undefined ? {} : { instructions },
   );
   const server = mcp.server;
-  server.registerCapabilities(skillServerCapabilities(liveUpdates, servesPrompts));
+  server.registerCapabilities(
+    skillServerCapabilities(deps.announcesChanges === true, deps.subscriptions !== undefined, servesPrompts),
+  );
 
   registerToolHandlers(server, deps);
   registerResourceHandlers(server, deps);
@@ -194,8 +214,8 @@ export function createSkillServer(deps: SkillServerDeps): McpServer {
     registerPromptHandlers(server, deps.getSkills, deps.readSupportingFile);
   }
   registerCompletionHandler(server, deps);
-  if (deps.onSkillsChanged) {
-    registerLiveUpdates(server, deps.onSkillsChanged, servesPrompts);
+  if (deps.subscriptions) {
+    registerSubscriptions(server, deps.subscriptions);
   }
   return mcp;
 }
@@ -612,34 +632,12 @@ function registerCompletionHandler(server: Server, deps: SkillServerDeps): void 
 }
 
 /**
- * Sends a notification without waiting on it; a client that has gone only costs a warning.
- *
- * @param method - The notification's method, for the log line.
- * @param sent - The send in flight.
- */
-function notifyQuietly(method: string, sent: Promise<void>): void {
-  sent.catch((err: unknown) => {
-    console.warn(`${method} notify failed: ${errorMessage(err)}`);
-  });
-}
-
-/**
- * Registers resource subscriptions, and pushes notifications when the served skill set changes.
+ * Registers `resources/subscribe` and `resources/unsubscribe`, which record into the endpoint's subscriptions.
  *
  * @param server - The MCP server to register the handlers on.
- * @param onSkillsChanged - Registers a change listener and returns its unsubscribe function.
- * @param servesPrompts - Whether the server advertises prompts, and so may announce that their list changed.
- *
- * @remarks
- * It is only for a long-lived transport, and unsubscribes from the changes when the server closes.
+ * @param subscriptions - Where this client's subscriptions are kept.
  */
-function registerLiveUpdates(
-  server: Server,
-  onSkillsChanged: NonNullable<SkillServerDeps['onSkillsChanged']>,
-  servesPrompts: boolean,
-): void {
-  const subscriptions = new Set<string>();
-
+function registerSubscriptions(server: Server, subscriptions: ResourceSubscriptions): void {
   server.setRequestHandler('resources/subscribe', async (req) => {
     subscriptions.add(req.params.uri);
     return {};
@@ -648,22 +646,4 @@ function registerLiveUpdates(
     subscriptions.delete(req.params.uri);
     return {};
   });
-
-  // A change may touch any skill, so say the list moved and nudge every subscribed URI. Over-notifying
-  // beats diffing: the client re-reads, and the content is authoritative either way.
-  const unsubscribe = onSkillsChanged(() => {
-    notifyQuietly('resources/list_changed', server.sendResourceListChanged());
-    if (servesPrompts) {
-      notifyQuietly('prompts/list_changed', server.sendPromptListChanged());
-    }
-    for (const uri of subscriptions) {
-      notifyQuietly('resources/updated', server.sendResourceUpdated({ uri }));
-    }
-  });
-
-  const prevOnClose = server.onclose;
-  server.onclose = () => {
-    unsubscribe();
-    prevOnClose?.();
-  };
 }

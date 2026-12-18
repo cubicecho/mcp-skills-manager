@@ -38,6 +38,8 @@ interface LiveSession {
   credentialId: string | undefined;
   /** Stops ending the session when its credential no longer holds. */
   unfollow: (() => void) | undefined;
+  /** The resource URIs its client subscribed to. */
+  subscriptions: Set<string>;
 }
 
 /** The route each request was given, for the factory, which is handed only the request. */
@@ -54,14 +56,22 @@ const OPENED = new WeakMap<object, string>();
  * keeps a session (`Mcp-Session-Id`) for each 2025-era client. mcp-host fixes how 2025 clients are served when a door
  * is built, while `settings.httpLiveUpdates` is read on every request, so the router picks a door per request. A
  * session is usable only by the credential that opened it, and closes once that credential no longer holds.
+ *
+ * Once a live request has come, every change of the store is pushed to the live door's clients: the resource and
+ * prompt lists changed, to every session and `subscriptions/listen` stream, and each URI a session subscribed to was
+ * updated. A change may touch any skill, so every list and every subscribed URI is announced: the client re-reads.
  */
 export class SkillDoors {
   private readonly store: ConfigStore;
   private readonly watch: CredentialWatch;
   private readonly stateless: McpHostHandler;
   private readonly live: McpHostHandler;
+  private readonly streamWaitMs: number;
   /** Open sessions of the live door, by id. */
   private readonly sessions = new Map<string, LiveSession>();
+  /** Pushes a store change to the live door's clients. */
+  private readonly onChange = () => this.announceChange();
+  private isListening = false;
 
   /**
    * Builds both doors.
@@ -71,9 +81,10 @@ export class SkillDoors {
    * @param overrides - Session settings that differ from {@link LIVE_SESSION_DEFAULTS}.
    */
   constructor(store: ConfigStore, watch: CredentialWatch, overrides: Partial<LiveSessionSettings> = {}) {
-    const { idleTimeoutMs } = { ...LIVE_SESSION_DEFAULTS, ...overrides };
+    const { idleTimeoutMs, streamWaitMs } = { ...LIVE_SESSION_DEFAULTS, ...overrides };
     this.store = store;
     this.watch = watch;
+    this.streamWaitMs = streamWaitMs;
     const factory = (context: HostRequestContext) => this.buildServer(context);
     const onerror = (err: Error) => console.warn(`MCP request failed: ${errorMessage(err)}`);
     this.stateless = createMcpHttpHandler(factory, {}, onerror);
@@ -105,6 +116,9 @@ export class SkillDoors {
       sendError(res, HttpStatus.NotFound, `Unknown MCP session "${sessionId}"`);
       return;
     }
+    if (endpoint.isLive) {
+      this.listenToStore();
+    }
     CHOICES.set(req, { ...endpoint, credential });
     // A long tool call or an open stream outlives a revocation otherwise.
     const unfollow = credential && this.watch.follow(credential, () => res.destroy());
@@ -131,6 +145,8 @@ export class SkillDoors {
    * @returns When they have ended.
    */
   async close(): Promise<void> {
+    this.store.off('change', this.onChange);
+    this.isListening = false;
     await Promise.all([this.stateless.close(), this.live.close()]);
   }
 
@@ -148,13 +164,14 @@ export class SkillDoors {
       throw new Error('No MCP endpoint was chosen for this request');
     }
     const sessionId = context.session?.id;
+    const session = sessionId === undefined ? undefined : this.open(sessionId, choice.credential);
     if (sessionId !== undefined) {
-      this.open(sessionId, choice.credential);
       OPENED.set(request, sessionId);
     }
-    // Only a session's server is built with live updates, so no other advertises what it can't honor.
-    const liveUpdates = sessionId !== undefined;
-    return createSkillServer(endpointDeps(this.store, { workspaceSlug: choice.workspaceSlug, liveUpdates }));
+    // Only the live door's servers advertise live updates, so the stateless one never says what it can't honor.
+    const { workspaceSlug, isLive } = choice;
+    const options = { workspaceSlug, liveUpdates: isLive, subscriptions: session?.subscriptions };
+    return createSkillServer(endpointDeps(this.store, options));
   }
 
   /**
@@ -162,11 +179,14 @@ export class SkillDoors {
    *
    * @param id - The session id.
    * @param credential - The credential that opened it, if any.
+   * @returns The session as recorded.
    */
-  private open(id: string, credential: Credential | undefined): void {
+  private open(id: string, credential: Credential | undefined): LiveSession {
     const close = () => closeQuietly({ close: () => this.live.sessions.close(id) }, 'MCP session');
     const unfollow = credential === undefined ? undefined : this.watch.follow(credential, () => void close());
-    this.sessions.set(id, { credentialId: credential?.id, unfollow });
+    const session = { credentialId: credential?.id, unfollow, subscriptions: new Set<string>() };
+    this.sessions.set(id, session);
+    return session;
   }
 
   /**
@@ -177,5 +197,46 @@ export class SkillDoors {
   private forget(id: string): void {
     this.sessions.get(id)?.unfollow?.();
     this.sessions.delete(id);
+  }
+
+  /** Starts pushing the store's changes to the live door's clients, once. */
+  private listenToStore(): void {
+    if (this.isListening) {
+      return;
+    }
+    this.isListening = true;
+    this.store.on('change', this.onChange);
+  }
+
+  /** Tells the live door's clients that the store changed. */
+  private announceChange(): void {
+    this.live.notify.resourcesChanged();
+    this.live.notify.promptsChanged();
+    for (const [id, { subscriptions }] of this.sessions) {
+      if (subscriptions.size > 0) {
+        void this.sendUpdates(id, [...subscriptions]);
+      }
+    }
+  }
+
+  /**
+   * Tells one session that the resources it subscribed to were updated, once its GET stream is open.
+   *
+   * @param id - The session id.
+   * @param uris - The URIs it subscribed to.
+   * @returns When every update was sent or failed; failures are logged, never thrown.
+   */
+  private async sendUpdates(id: string, uris: string[]): Promise<void> {
+    const isStreaming = await this.live.sessions.waitForStream(id, this.streamWaitMs);
+    const server = isStreaming ? this.live.sessions.server(id)?.server : undefined;
+    if (server === undefined) {
+      return;
+    }
+    const sent = await Promise.allSettled(uris.map((uri) => server.sendResourceUpdated({ uri })));
+    for (const result of sent) {
+      if (result.status === 'rejected') {
+        console.warn(`resources/updated notify failed: ${errorMessage(result.reason)}`);
+      }
+    }
   }
 }

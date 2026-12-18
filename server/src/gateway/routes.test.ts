@@ -1,6 +1,6 @@
 import type { Server as HttpServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { MODERN_PROTOCOL_VERSION } from '@cubicecho/mcp-host';
+import { MODERN_PROTOCOL_VERSION, ProtocolEra } from '@cubicecho/mcp-host';
 import { BOTH_ERAS } from '@cubicecho/mcp-host/testing';
 import type { VersionNegotiationMode } from '@modelcontextprotocol/client';
 import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client';
@@ -132,6 +132,7 @@ describe('MCP HTTP router', () => {
       expect(client.getServerCapabilities()?.resources).toEqual({});
       // Skills are still fully served — this is only about push, not content.
       expect((await client.listResources()).resources.length).toBeGreaterThan(0);
+      expect(temp.store.listenerCount('change')).toBe(0);
       await client.close();
     });
   });
@@ -194,36 +195,69 @@ describe('MCP HTTP router', () => {
       server = await boot(temp.db, temp.store);
       const { client, transport } = await connect(server.url);
       expect(transport.sessionId).toBeDefined();
-      expect(client.getServerCapabilities()?.resources).toMatchObject({ listChanged: true, subscribe: true });
+      expect(client.getServerCapabilities()?.resources).toEqual({ listChanged: true, subscribe: true });
+      expect(client.getServerCapabilities()?.prompts).toEqual({ listChanged: true });
       await client.close();
     });
 
-    it('pushes list_changed + resources/updated over SSE when the temp.store changes', async () => {
+    it('pushes resources/updated over SSE for each URI the session subscribed to', async () => {
       server = await boot(temp.db, temp.store);
       const { client } = await connect(server.url);
 
-      let listChanged = 0;
       const updated: string[] = [];
-      client.setNotificationHandler('notifications/resources/list_changed', async () => {
-        listChanged += 1;
-      });
       client.setNotificationHandler('notifications/resources/updated', async (n) => {
         updated.push(n.params.uri);
       });
 
-      const first = (await client.listResources()).resources[0];
-      if (!first) {
-        throw new Error('expected at least one resource');
-      }
-      await client.subscribeResource({ uri: first.uri });
-
-      // Simulate the watcher firing after an on-disk edit.
+      await client.subscribeResource({ uri: 'skill://getting-started' });
+      await client.subscribeResource({ uri: 'skill://dropped' });
+      await client.unsubscribeResource({ uri: 'skill://dropped' });
       temp.store.emit('change', temp.store.snapshot());
-      await new Promise((resolve) => setTimeout(resolve, 100));
 
-      expect(listChanged).toBe(1);
-      expect(updated).toEqual([first.uri]);
+      await waitFor(() => updated.length > 0);
+      expect(updated).toEqual(['skill://getting-started']);
       await client.close();
+    });
+
+    describe.each(BOTH_ERAS)('%s era', (era, connectEra) => {
+      it('tells the client the resource and prompt lists changed when the store does', async () => {
+        server = await boot(temp.db, temp.store);
+        const client = await connectEra({ fetch: (request) => fetch(request) }, { url: server.url.href });
+        expect(client.getServerCapabilities()?.resources?.listChanged).toBe(true);
+        expect(client.getServerCapabilities()?.prompts).toEqual({ listChanged: true });
+
+        const changed = new Set<string>();
+        client.setNotificationHandler('notifications/resources/list_changed', async () => {
+          changed.add('resources');
+        });
+        client.setNotificationHandler('notifications/prompts/list_changed', async () => {
+          changed.add('prompts');
+        });
+        // A modern client asks for them; a 2025-era one is sent them on its session's GET stream.
+        const listening =
+          era === ProtocolEra.Modern
+            ? await client.listen({ resourcesListChanged: true, promptsListChanged: true })
+            : undefined;
+
+        // A notification sent before the 2025 GET stream opens is not seen, so the change is announced until it is.
+        await waitFor(() => {
+          temp.store.emit('change', temp.store.snapshot());
+          return changed.size === 2;
+        });
+        await listening?.close();
+        await client.close();
+      });
+    });
+
+    it('holds one store listener for every session, and lets go of it when the doors close', async () => {
+      server = await boot(temp.db, temp.store);
+      expect(temp.store.listenerCount('change')).toBe(0);
+      await connect(server.url);
+      await connect(server.url);
+      expect(temp.store.listenerCount('change')).toBe(1);
+
+      await server.doors.close();
+      expect(temp.store.listenerCount('change')).toBe(0);
     });
 
     it('closes a session when its client ends it', async () => {
