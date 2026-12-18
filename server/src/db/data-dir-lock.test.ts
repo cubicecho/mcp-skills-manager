@@ -49,6 +49,13 @@ describe('lockDataDir', () => {
     await (await lockDataDir(file)).release();
   });
 
+  it('takes over one whose file names no holder', async () => {
+    await writeFile(file, 'not json');
+    await (await lockDataDir(file)).release();
+    await writeFile(file, JSON.stringify({ pid: String(process.ppid), host: hostname() }));
+    await (await lockDataDir(file)).release();
+  });
+
   it('is taken over by one of many that try at once', async () => {
     await heldBy(DEAD_PID);
     const taken = await Promise.allSettled(Array.from({ length: 10 }, () => lockDataDir(file)));
