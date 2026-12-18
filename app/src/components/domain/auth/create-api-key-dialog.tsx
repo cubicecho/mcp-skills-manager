@@ -1,4 +1,4 @@
-import { API_KEY_LIMITS } from '@mcp-skills/shared';
+import { API_KEY_REQUEST_DEFAULTS } from '@mcp-skills/shared';
 import { useState } from 'react';
 import { InputField, type SelectEntry, SelectField, useAppForm } from '@/components/app-form';
 import { DialogLayout } from '@/components/dialog-layout';
@@ -107,7 +107,7 @@ export function CreateApiKeyDialog({ open, onOpenChange }: Props) {
               required
               autoFocus
               autoComplete="off"
-              maxLength={API_KEY_LIMITS.nameLength}
+              maxLength={API_KEY_REQUEST_DEFAULTS.nameLength}
               placeholder="Claude Code on my laptop"
               description="What will use it, so you know which one to revoke."
               validators={{ onSubmit: ({ value }) => (value.trim() === '' ? 'Give the key a name.' : undefined) }}

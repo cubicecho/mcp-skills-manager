@@ -1,16 +1,16 @@
 import type { Server } from 'node:http';
-import { DEFAULT_KEEP_ALIVE_TIMEOUT_MS, EnvVar } from '../core/defaults.ts';
+import { EnvVar, HTTP_DEFAULTS } from '../core/defaults.ts';
 
 /**
  * Keeps idle client connections open longer than Node's 5 s, so a tool call after a pause reuses one.
  *
  * @param server - The listening HTTP server; its `keepAliveTimeout` is set in place.
  * @param [env] - Source of `HTTP_KEEP_ALIVE_TIMEOUT_MS`; `0` never closes an idle connection.
- * @returns The timeout applied, in ms: `DEFAULT_KEEP_ALIVE_TIMEOUT_MS` when the value is unset or no whole number.
+ * @returns The timeout applied, in ms: `HTTP_DEFAULTS.keepAliveTimeoutMs` when the value is unset or no whole number.
  */
 export function tuneKeepAlive(server: Server, env: NodeJS.ProcessEnv = process.env): number {
   const parsed = Number(env[EnvVar.KeepAliveTimeoutMs]?.trim() || Number.NaN);
-  const timeoutMs = Number.isInteger(parsed) && parsed >= 0 ? parsed : DEFAULT_KEEP_ALIVE_TIMEOUT_MS;
+  const timeoutMs = Number.isInteger(parsed) && parsed >= 0 ? parsed : HTTP_DEFAULTS.keepAliveTimeoutMs;
   server.keepAliveTimeout = timeoutMs;
   return timeoutMs;
 }

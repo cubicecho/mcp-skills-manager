@@ -4,7 +4,7 @@ import { HttpStatus } from '@mcp-skills/shared';
 import express, { type Request, Router } from 'express';
 import { z } from 'zod';
 import type { ConfigStore } from '../config/store.ts';
-import { BODY_LIMIT } from '../core/defaults.ts';
+import { HTTP_DEFAULTS } from '../core/defaults.ts';
 import { HttpError } from '../core/errors.ts';
 import type { Actions } from './actions.ts';
 
@@ -63,7 +63,7 @@ function requirePathQuery(req: Request): string {
  */
 export function createFileRoutes(store: ConfigStore, actions: Actions): Router {
   const router = Router();
-  router.use(express.json({ limit: BODY_LIMIT }));
+  router.use(express.json({ limit: HTTP_DEFAULTS.bodyLimit }));
 
   // Create a skill from an uploaded .md, folder or .zip, or replace one. The client sends all three as files.
   router.post('/import', async (req, res) => {

@@ -1,5 +1,5 @@
 import type { SkillUsage } from '@mcp-skills/shared';
-import { USAGE_FLUSH_MS } from '../core/defaults.ts';
+import { STORE_DEFAULTS } from '../core/defaults.ts';
 import { errorMessage } from '../core/errors.ts';
 import type { DB } from '../db/database.ts';
 import { readUsage, writeUsage } from './records.ts';
@@ -103,7 +103,7 @@ export class UsageTracker {
   }
 
   /**
-   * Schedules a write `USAGE_FLUSH_MS` from now, unless one is already waiting; a failed write is logged.
+   * Schedules a write `STORE_DEFAULTS.usageFlushMs` from now, unless one is already waiting; a failed write is logged.
    *
    * @param name - The skill whose stats changed.
    */
@@ -120,7 +120,7 @@ export class UsageTracker {
         .catch((err: unknown) => {
           console.error(`Persisting skill usage failed: ${errorMessage(err)}`);
         });
-    }, USAGE_FLUSH_MS);
+    }, STORE_DEFAULTS.usageFlushMs);
   }
 
   /** Writes the changed stats; those a failed write leaves owed go with the next one. */

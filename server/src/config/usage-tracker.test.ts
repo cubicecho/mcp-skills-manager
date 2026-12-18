@@ -1,6 +1,6 @@
 import { SkillChange } from '@mcp-skills/shared';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { USAGE_FLUSH_MS } from '../core/defaults.ts';
+import { STORE_DEFAULTS } from '../core/defaults.ts';
 import { useTestDb } from '../test/test-db.ts';
 import { readUsage } from './records.ts';
 import { insertSkill } from './skill-records.ts';
@@ -47,7 +47,7 @@ describe('UsageTracker', () => {
     const tracker = new UsageTracker(database.db);
     tracker.record('demo');
     // The timer fires and starts the write; nothing has awaited it yet.
-    vi.advanceTimersByTime(USAGE_FLUSH_MS);
+    vi.advanceTimersByTime(STORE_DEFAULTS.usageFlushMs);
     await tracker.close();
     expect(await storedCount('demo')).toBe(1);
   });
@@ -58,7 +58,7 @@ describe('UsageTracker', () => {
     const tracker = new UsageTracker(database.db);
     vi.spyOn(database.db, 'transaction').mockRejectedValueOnce(new Error('refused'));
     tracker.record('first');
-    await vi.advanceTimersByTimeAsync(USAGE_FLUSH_MS);
+    await vi.advanceTimersByTimeAsync(STORE_DEFAULTS.usageFlushMs);
     tracker.record('second');
     await tracker.close();
     expect(await storedCount('first')).toBe(1);

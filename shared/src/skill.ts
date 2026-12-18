@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { LENGTH_LIMITS } from './defaults.ts';
+import { LENGTH_DEFAULTS } from './defaults.ts';
 import { skillSourceSchema } from './skill-source.ts';
 import { slugSchema } from './slug.ts';
 
@@ -33,7 +33,7 @@ export const SkillChange = {
 export type SkillChange = (typeof SkillChange)[keyof typeof SkillChange];
 
 /** A file or folder path relative to a skill's root, e.g. "scripts/run.py"; at most 255 characters. */
-export const skillRelPathSchema = z.string().min(1).max(LENGTH_LIMITS.skillRelPath);
+export const skillRelPathSchema = z.string().min(1).max(LENGTH_DEFAULTS.skillRelPath);
 
 /** How file content travels as a string: `utf8` for text, `base64` for binary. */
 export const fileEncodingSchema = z.enum(['utf8', 'base64']);

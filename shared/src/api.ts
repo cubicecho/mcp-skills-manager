@@ -1,6 +1,6 @@
 // What the operator's actions take and answer, whichever door they come through: GraphQL, or the routes for files.
 import { z } from 'zod';
-import { API_KEY_LIMITS, MAX_SKILL_FILES } from './defaults.ts';
+import { API_KEY_REQUEST_DEFAULTS, SKILL_FILE_DEFAULTS } from './defaults.ts';
 import { skillToolModeSchema } from './settings.ts';
 import { fileEncodingSchema, skillFormatSchema, skillRelPathSchema, skillSchema } from './skill.ts';
 import { gitSourceSchema } from './skill-source.ts';
@@ -63,7 +63,7 @@ export const importSkillRequestSchema = z.object({
   name: slugSchema.optional(),
   title: z.string().optional(),
   format: skillFormatSchema,
-  files: z.array(skillFileContentSchema).min(1).max(MAX_SKILL_FILES),
+  files: z.array(skillFileContentSchema).min(1).max(SKILL_FILE_DEFAULTS.maxPerSkill),
   /** Replace the skill that has the name, keeping its settings; its content stays in the version history. */
   replace: z.boolean().optional(),
   /** The skill to replace: refused when another one has the name by now. */
@@ -180,9 +180,9 @@ export const createApiKeyRequestSchema = z.object({
     .string()
     .trim()
     .min(1, 'Give the key a name.')
-    .max(API_KEY_LIMITS.nameLength, `A name has ${API_KEY_LIMITS.nameLength} characters at most.`),
+    .max(API_KEY_REQUEST_DEFAULTS.nameLength, `A name has ${API_KEY_REQUEST_DEFAULTS.nameLength} characters at most.`),
   /** Left out, it never expires. */
-  expiresInDays: z.number().int().min(1).max(API_KEY_LIMITS.maxExpiresInDays).optional(),
+  expiresInDays: z.number().int().min(1).max(API_KEY_REQUEST_DEFAULTS.maxExpiresInDays).optional(),
 });
 
 /** Failures a client can do something about. */

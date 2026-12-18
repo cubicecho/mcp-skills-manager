@@ -1,5 +1,5 @@
 import { sql } from 'drizzle-orm';
-import { HEALTH_TIMEOUT_MS } from '../core/defaults.ts';
+import { HTTP_DEFAULTS } from '../core/defaults.ts';
 import { loggableError } from '../core/errors.ts';
 import { SERVER_VERSION } from '../core/version.ts';
 import type { DB } from '../db/database.ts';
@@ -17,7 +17,7 @@ export interface Health {
  * @param [timeoutMs] - How long it may take.
  * @returns The health; the reason it is not ok is logged, not answered, since anyone may ask.
  */
-export async function checkHealth(db: Pick<DB, 'execute'>, timeoutMs = HEALTH_TIMEOUT_MS): Promise<Health> {
+export async function checkHealth(db: Pick<DB, 'execute'>, timeoutMs = HTTP_DEFAULTS.healthTimeoutMs): Promise<Health> {
   let timer: NodeJS.Timeout | undefined;
   const late = new Promise<never>((_resolve, reject) => {
     timer = setTimeout(() => reject(new Error(`no answer in ${timeoutMs} ms`)), timeoutMs);

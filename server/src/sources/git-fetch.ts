@@ -4,8 +4,8 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { promisify } from 'node:util';
 import type { GitSource } from '@mcp-skills/shared';
-import { HttpStatus, MAX_SKILL_FILES, MS_PER_SECOND } from '@mcp-skills/shared';
-import { EnvVar, GIT_MAX_BUFFER_BYTES, GIT_STDERR_TAIL_LENGTH, GIT_TIMEOUT_MS } from '../core/defaults.ts';
+import { HttpStatus, MS_PER_SECOND, SKILL_FILE_DEFAULTS } from '@mcp-skills/shared';
+import { EnvVar, GIT_DEFAULTS } from '../core/defaults.ts';
 import { HttpError } from '../core/errors.ts';
 
 const execFileAsync = promisify(execFile);
@@ -33,8 +33,8 @@ export interface GitFetchOptions {
  */
 async function git(args: string[], options: GitFetchOptions): Promise<string> {
   const { stdout } = await execFileAsync('git', args, {
-    timeout: GIT_TIMEOUT_MS,
-    maxBuffer: GIT_MAX_BUFFER_BYTES,
+    timeout: GIT_DEFAULTS.timeoutMs,
+    maxBuffer: GIT_DEFAULTS.maxBufferBytes,
     env: {
       ...process.env,
       // Fail instead of hanging on a username/password or host-key prompt.
@@ -69,13 +69,13 @@ function gitError(err: unknown, status: number, message: string): HttpError {
   if (failure.killed === true) {
     return new HttpError(
       HttpStatus.GatewayTimeout,
-      `${message}: git gave no answer within ${GIT_TIMEOUT_MS / MS_PER_SECOND} seconds`,
+      `${message}: git gave no answer within ${GIT_DEFAULTS.timeoutMs / MS_PER_SECOND} seconds`,
       'check that the server can reach the repo, then try again',
       { cause: err },
     );
   }
   const stderr = typeof failure.stderr === 'string' ? failure.stderr.trim() : '';
-  return new HttpError(status, message, stderr.slice(-GIT_STDERR_TAIL_LENGTH) || undefined, { cause: err });
+  return new HttpError(status, message, stderr.slice(-GIT_DEFAULTS.stderrTailLength) || undefined, { cause: err });
 }
 
 /**
@@ -104,7 +104,10 @@ async function copyTree(from: string, to: string, allowance: number): Promise<nu
     } else if (entry.isFile()) {
       remaining -= 1;
       if (remaining < 0) {
-        throw new HttpError(HttpStatus.BadRequest, `The source folder holds more than ${MAX_SKILL_FILES} files`);
+        throw new HttpError(
+          HttpStatus.BadRequest,
+          `The source folder holds more than ${SKILL_FILE_DEFAULTS.maxPerSkill} files`,
+        );
       }
       await copyFile(source, target);
     }
@@ -169,7 +172,7 @@ export async function fetchGitFolder(
     if (isFolder === false) {
       throw new HttpError(HttpStatus.BadRequest, `"${folder}" in ${source.repo} is not a folder`);
     }
-    await copyTree(root, destDir, MAX_SKILL_FILES);
+    await copyTree(root, destDir, SKILL_FILE_DEFAULTS.maxPerSkill);
     return { commit };
   } finally {
     await rm(clone, { recursive: true, force: true });

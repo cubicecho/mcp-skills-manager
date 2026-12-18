@@ -20,7 +20,7 @@ import {
   workspaceConfigSchema,
 } from '@mcp-skills/shared';
 import { type Zippable, zipSync } from 'fflate';
-import { CHANGE_DEBOUNCE_MS } from '../core/defaults.ts';
+import { STORE_DEFAULTS } from '../core/defaults.ts';
 import { HttpError } from '../core/errors.ts';
 import type { DB, Transaction } from '../db/database.ts';
 import { serializeMarkdown } from '../skills/markdown.ts';
@@ -472,7 +472,7 @@ export class ConfigStore extends EventEmitter<{ change: [ConfigState]; usage: []
     this.isAnnouncing = true;
   }
 
-  /** Emits `change` once things have been quiet for `CHANGE_DEBOUNCE_MS`; does nothing unless announcing. */
+  /** Emits `change` once things have been quiet for `STORE_DEFAULTS.changeDebounceMs`, while announcing. */
   private scheduleChange(): void {
     if (this.isAnnouncing === false) {
       return;
@@ -483,7 +483,7 @@ export class ConfigStore extends EventEmitter<{ change: [ConfigState]; usage: []
     this.changeDebounce = setTimeout(() => {
       this.changeDebounce = null;
       this.emit('change', this.snapshot());
-    }, CHANGE_DEBOUNCE_MS);
+    }, STORE_DEFAULTS.changeDebounceMs);
   }
 
   /**

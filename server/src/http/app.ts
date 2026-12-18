@@ -18,7 +18,7 @@ import { letDiscoverThrough } from '../auth/discover.ts';
 import { mayActAsPerson } from '../auth/keys.ts';
 import { createGuard, identityOf } from '../auth/middleware.ts';
 import type { ConfigStore } from '../config/store.ts';
-import { BODY_LIMIT, REDIRECT_DEFAULTS, SIGN_IN_DEFAULTS } from '../core/defaults.ts';
+import { HTTP_DEFAULTS, REDIRECT_DEFAULTS, SIGN_IN_DEFAULTS } from '../core/defaults.ts';
 import { errorMessage, loggableError, sendError, withoutValues } from '../core/errors.ts';
 import type { DB } from '../db/database.ts';
 import { discoveryEndpoints } from '../discovery/endpoints.ts';
@@ -215,7 +215,7 @@ export function createApp(deps: AppDeps): express.Express {
     GRAPHQL_PATH,
     createGraphQLRouter({ db, store, actions, auth, access, appUrl, watch, limiter, port, startedAt: Date.now() }),
   );
-  app.use(express.json({ limit: BODY_LIMIT }));
+  app.use(express.json({ limit: HTTP_DEFAULTS.bodyLimit }));
 
   // Public by design, so ahead of the auth guard: the AI Catalog and each MCP endpoint's Server Card.
   app.use(discoveryMiddleware(() => discoveryEndpoints(store, isOpen)));

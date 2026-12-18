@@ -1,19 +1,35 @@
 // Every fixed value someone might tune, as plain data. Nothing here computes, reads the environment or imports.
 
-/** Idle time before an inbound keep-alive connection is closed, in ms. `HTTP_KEEP_ALIVE_TIMEOUT_MS` overrides it. */
-export const DEFAULT_KEEP_ALIVE_TIMEOUT_MS = 75_000;
+/** Settings for the HTTP server. */
+export interface HttpSettings {
+  /** Idle time before an inbound keep-alive connection is closed. `HTTP_KEEP_ALIVE_TIMEOUT_MS` overrides it. */
+  keepAliveTimeoutMs: number;
+  /** Largest JSON body an upload and /mcp may have, as `express.json` reads it; files are in it as base64. */
+  bodyLimit: string;
+  /** Largest JSON body the bin's own routes accept, as `express.json` reads it: one skill, its files base64. */
+  localBodyLimit: string;
+  /** How long the database may take to answer before /healthz says it does not. Docker gives up after 5 s. */
+  healthTimeoutMs: number;
+}
 
-/** Largest JSON body an upload and /mcp may have, as `express.json` reads it; files are in it as base64. */
-export const BODY_LIMIT = '25mb';
+/** The HTTP server's limits. */
+export const HTTP_DEFAULTS: Readonly<HttpSettings> = Object.freeze({
+  keepAliveTimeoutMs: 75_000,
+  bodyLimit: '25mb',
+  localBodyLimit: '512mb',
+  healthTimeoutMs: 3000,
+});
 
-/** How long changes are gathered before the store says it changed, in ms. */
-export const CHANGE_DEBOUNCE_MS = 300;
+/** Settings for how the store gathers its writes and announcements. */
+export interface StoreSettings {
+  /** How long changes are gathered before the store says it changed. */
+  changeDebounceMs: number;
+  /** How long recorded skill uses are gathered before they are written. */
+  usageFlushMs: number;
+}
 
-/** How long recorded skill uses are gathered before they are written, in ms. */
-export const USAGE_FLUSH_MS = 500;
-
-/** Largest JSON body the bin's own routes accept, as `express.json` reads it: one skill, its files base64. */
-export const LOCAL_BODY_LIMIT = '512mb';
+/** The store's timings. */
+export const STORE_DEFAULTS: Readonly<StoreSettings> = Object.freeze({ changeDebounceMs: 300, usageFlushMs: 500 });
 
 /** Settings for a whole-server backup. */
 export interface BackupSettings {
@@ -32,9 +48,6 @@ export const BACKUP_DEFAULTS: Readonly<BackupSettings> = Object.freeze({
   maxEntries: 100_000,
 });
 
-/** How long the database may take to answer before /healthz says it does not, in ms. Docker gives up after 5 s. */
-export const HEALTH_TIMEOUT_MS = 3000;
-
 /** Settings for /graphql. The limits on operations are the server kit's `OPERATION_LIMIT_DEFAULTS`. */
 export interface GraphQLSettings {
   /** Largest JSON body, as `express.json` reads it. A skill's whole body is one. Files are uploaded over /api. */
@@ -43,14 +56,22 @@ export interface GraphQLSettings {
 
 export const GRAPHQL_DEFAULTS: Readonly<GraphQLSettings> = Object.freeze({ bodyLimit: '5mb' });
 
-/** How long one git command may run, in ms. */
-export const GIT_TIMEOUT_MS = 60_000;
+/** Settings for the git commands that fetch a linked skill. */
+export interface GitSettings {
+  /** How long one git command may run. */
+  timeoutMs: number;
+  /** Most output one git command may write before it is cut off: 16 MiB. */
+  maxBufferBytes: number;
+  /** How much of git's stderr is kept for an error's detail, in characters. */
+  stderrTailLength: number;
+}
 
-/** Most output one git command may write before it is cut off, in bytes: 16 MiB. */
-export const GIT_MAX_BUFFER_BYTES = 16_777_216;
-
-/** How much of git's stderr is kept for an error's detail, in characters. */
-export const GIT_STDERR_TAIL_LENGTH = 600;
+/** The git commands' limits. */
+export const GIT_DEFAULTS: Readonly<GitSettings> = Object.freeze({
+  timeoutMs: 60_000,
+  maxBufferBytes: 16_777_216,
+  stderrTailLength: 600,
+});
 
 /** Settings for reaching Postgres. */
 export interface DatabaseSettings {
