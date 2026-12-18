@@ -38,9 +38,10 @@ function requireScope(req: express.Request): BackupScope {
  * Builds the backup routes. Mount them behind auth.
  *
  * @param store - The store they read and write.
+ * @param mayChangeSettings - Whether a request's caller may change the settings; a restore skips them when not.
  * @returns The router, which takes raw zip bodies; errors thrown by its handlers reach the error middleware.
  */
-export function createBackupRouter(store: ConfigStore): Router {
+export function createBackupRouter(store: ConfigStore, mayChangeSettings: (req: express.Request) => boolean): Router {
   const router = Router();
   router.use(express.raw({ type: () => true, limit: BACKUP_BODY_LIMIT }));
 
@@ -63,7 +64,8 @@ export function createBackupRouter(store: ConfigStore): Router {
         `Send the backup .zip — the one holding ${BACKUP_FILES.manifest} — as the body`,
       );
     }
-    res.json(await restoreBackupZip(store, zip, req.query.replace === 'true'));
+    const options = { isReplacing: req.query.replace === 'true', mayChangeSettings: mayChangeSettings(req) };
+    res.json(await restoreBackupZip(store, zip, options));
   });
 
   return router;

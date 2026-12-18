@@ -9,6 +9,7 @@ import { API_KEY_DEFAULTS } from '../core/defaults.ts';
 import type { DB } from '../db/database.ts';
 import { type ApiKeyRow, apikeys } from '../db/tables/apikeys.ts';
 import { type Auth, KEY_PREFIX } from './better-auth.ts';
+import { Caller, type Identity } from './caller.ts';
 
 /** Whom a key the skills command makes for itself belongs to: the server, not a person. */
 const COMMAND_OWNER = 'skills-command';
@@ -89,6 +90,16 @@ export async function listKeys(db: DB): Promise<ApiKeySummary[]> {
 export async function revokeKey(db: DB, id: string): Promise<boolean> {
   const deleted = await db.delete(apikeys).where(eq(apikeys.id, id)).returning({ id: apikeys.id });
   return deleted.length > 0;
+}
+
+/**
+ * Tells whether a caller may change what only a person may: a person, or the skills command's own key.
+ *
+ * @param identity - Who the request is from.
+ * @returns True for a signed-in person or the key {@link withCommandKey} made; false for any other key.
+ */
+export function mayActAsPerson(identity: Identity): boolean {
+  return identity.credential.kind === Caller.Person || identity.userId === COMMAND_OWNER;
 }
 
 /**

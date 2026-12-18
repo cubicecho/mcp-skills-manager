@@ -33,6 +33,7 @@ import {
   slugSchema,
 } from '@mcp-skills/shared';
 import { unzipSync, type Zippable, zipSync } from 'fflate';
+import { PEOPLE_ONLY } from '../auth/middleware.ts';
 import { parseDocument, requireStorable } from '../config/skill-content.ts';
 import type { BundleFile, SkillBundle } from '../config/skill-dir.ts';
 import { layOut } from '../config/skill-dir.ts';
@@ -42,6 +43,14 @@ import type { ConfigStore, WorkspacePatch } from '../config/store.ts';
 import { ZIP_EXECUTABLE_MODE, ZIP_FILE_MODE, ZIP_MODE_SHIFT, ZIP_OS_UNIX } from '../config/store.ts';
 import { errorMessage, HttpError } from '../core/errors.ts';
 import { byName } from '../skills/skill-name.ts';
+
+/** How a backup is restored. */
+export interface RestoreOptions {
+  /** Whether a skill that differs is replaced, its history kept. */
+  isReplacing: boolean;
+  /** Whether the caller may change the settings: a person, the bridge or the skills command, never another key. */
+  mayChangeSettings: boolean;
+}
 
 /** What one entry of the zip turned out to be, for the report when it is no skill. */
 interface SkippedEntry {
@@ -588,12 +597,18 @@ async function restoreSettings(store: ConfigStore, raw: unknown): Promise<Backup
  *
  * @param store - Where to restore it.
  * @param zip - The archive.
- * @param isReplacing - Whether a skill that differs is replaced, its history kept.
+ * @param options - How it is restored.
+ * @param options.isReplacing - Whether a skill that differs is replaced, its history kept.
+ * @param options.mayChangeSettings - Whether the caller may change the settings; when not, they are skipped.
  * @returns What it did, per skill and — when the zip carried them — per workspace and the settings.
  * @throws HttpError 400 when the archive is no backup of this version, or its metadata is malformed;
  * nothing is restored then. A skill whose restore throws is reported `failed` and the rest go on.
  */
-export async function restoreBackupZip(store: ConfigStore, zip: Buffer, isReplacing: boolean): Promise<BackupReport> {
+export async function restoreBackupZip(
+  store: ConfigStore,
+  zip: Buffer,
+  { isReplacing, mayChangeSettings }: RestoreOptions,
+): Promise<BackupReport> {
   let files: Record<string, Uint8Array>;
   try {
     files = unzipSync(new Uint8Array(zip));
@@ -643,7 +658,9 @@ export async function restoreBackupZip(store: ConfigStore, zip: Buffer, isReplac
     report.workspaces = await restoreWorkspaces(store, workspaceConfigs);
   }
   if (settingsEntry !== undefined) {
-    report.settings = await restoreSettings(store, settingsRaw);
+    report.settings = mayChangeSettings
+      ? await restoreSettings(store, settingsRaw)
+      : { result: 'skipped', detail: PEOPLE_ONLY };
   }
   return report;
 }

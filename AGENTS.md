@@ -38,7 +38,7 @@ transfer routes (`/local/skills` with the bridge token for the bin, `/api/transf
 shape: one `.zip` — skills as folders the way `skill-dir.ts` lays them out, `git-info.json` for a linked skill instead
 of its content, `workspaces.json` and `settings.json` by scope (`skills`, `with-workspaces`, `all`; the port never
 travels), and a `manifest.json` that makes a restore refuse anything else. Served as `/api/backup` behind `requireCaller`
-and `/local/backup` behind `requireBridge`; the CLI's `--zip` uses them, or opens the database itself. The contract is
+(where a restore with an agent's key skips the settings, which only a person may change: `mayActAsPerson`) and `/local/backup` behind `requireBridge`; the CLI's `--zip` uses them, or opens the database itself. The contract is
 `shared/src/backup.ts`.
 
 A directory skill's **prompts** — each `prompts/<name>.md` — are served as MCP
