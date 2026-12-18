@@ -29,6 +29,12 @@ vi.mock('@/lib/queries', () => ({
   useSyncSkill: () => ({ mutate: syncSkill, isPending: false }),
   useLinkSkillSource: () => ({ mutate: vi.fn(), isPending: false }),
   useUpdateSkill: () => ({ mutate: vi.fn(), mutateAsync: vi.fn(), isPending: false }),
+  useDeleteSkill: () => ({ mutate: vi.fn(), isPending: false }),
+}));
+
+vi.mock('@tanstack/react-router', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@tanstack/react-router')>()),
+  useNavigate: () => vi.fn(),
 }));
 
 vi.mock('@/lib/api', async (importOriginal) => ({
@@ -112,7 +118,7 @@ describe('FilesPanel', () => {
     expect(queryButton('Sync from Git')).not.toBeInTheDocument();
   });
 
-  it('offers a linked skill only Sync, Export and Rename, with no row actions', async () => {
+  it('offers a linked skill only Sync, Export, Rename and Delete, with no row actions', async () => {
     renderPanel(LINKED);
 
     for (const name of ['New file', 'New folder', 'Add files', 'Add folder', 'Link to Git source']) {
@@ -120,6 +126,7 @@ describe('FilesPanel', () => {
     }
     expect(button('Export .zip')).toBeInTheDocument();
     expect(button('Rename skill')).toBeInTheDocument();
+    expect(button('Delete pdf-forms')).toBeInTheDocument();
     expect(queryButton(/^Actions for /)).not.toBeInTheDocument();
 
     await userEvent.click(button('Sync from Git'));

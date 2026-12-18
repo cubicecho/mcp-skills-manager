@@ -89,6 +89,31 @@ export const KeepsUnsavedEditsOfADeletedSkill: Story = {
   },
 };
 
+/** Deleted here, the skill is left for the list without asking about unsaved edits or saying someone else deleted it. */
+export const LeavesTheSkillItDeleted: Story = {
+  parameters: {
+    api: appRoutes({
+      SkillById: () => later ?? { skill: skillRow() },
+      DeleteSkill: () => {
+        later = GONE;
+        return { deleteSkill: A_SKILL_ID };
+      },
+    }),
+  },
+  play: async ({ canvasElement }) => {
+    await editBody(canvasElement);
+    const body = within(canvasElement.ownerDocument.body);
+    await userEvent.click(body.getByRole('button', { name: 'Delete commit-messages' }));
+    apiRequest.mockClear();
+    await userEvent.click(await body.findByRole('button', { name: 'Delete' }));
+    await expect(await body.findByRole('searchbox', { name: 'Search skills' })).toBeVisible();
+    await expect(body.getByText('Deleted commit-messages')).toBeVisible();
+    await expect(body.queryByText('Someone else deleted this skill')).toBeNull();
+    await expect(body.queryByRole('alertdialog')).toBeNull();
+    await expect(apiRequest).not.toHaveBeenCalledWith('SkillById', { id: A_SKILL_ID });
+  },
+};
+
 /** A refresh that fails leaves what was read before, and what was typed, on screen. */
 export const KeepsUnsavedEditsThroughAFailedRefresh: Story = {
   play: async ({ canvasElement }) => {

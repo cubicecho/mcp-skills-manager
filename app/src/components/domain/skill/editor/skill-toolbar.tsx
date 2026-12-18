@@ -1,4 +1,6 @@
+import { useNavigate } from '@tanstack/react-router';
 import { FilePlus, FolderPlus, FolderUp } from '@/components/app-icons';
+import { DeleteSkillButton } from '@/components/domain/skill/delete-skill-button';
 import { HistoryButton } from '@/components/domain/skill/editor/history-button';
 import { LinkSourceButton } from '@/components/domain/skill/editor/link-source-button';
 import { RenameButton } from '@/components/domain/skill/editor/rename-button';
@@ -25,7 +27,7 @@ const STALE_UPLOAD =
 const TOOLBAR_BUTTON = { variant: 'ghost', size: 'icon-sm' } as const;
 
 /**
- * The buttons over a skill's file list: add or upload files, export, history, link to a git repo and rename.
+ * The buttons over a skill's file list: add or upload files, export, history, link to a git repo, rename and delete.
  *
  * @remarks
  * A skill linked to a git source has a Sync button in place of the ones that change its content.
@@ -43,6 +45,7 @@ export function SkillToolbar({
   onNewFolder: () => void;
 }) {
   const toast = useToasts();
+  const navigate = useNavigate();
   const uploadFiles = useUploadSkillFiles();
   const onFailure = useFileErrors(skill.id, STALE_UPLOAD);
   const syncNow = useSyncNow(skill.id);
@@ -59,8 +62,14 @@ export function SkillToolbar({
     );
   };
 
+  // A skill that no longer exists has nothing to save to, so leaving it is not asked about.
+  const leaveDeleted = () => {
+    toast.success(`Deleted ${skill.name}`);
+    void navigate({ to: '/', ignoreBlocker: true });
+  };
+
   return (
-    <div className="flex shrink-0 flex-wrap items-center gap-1">
+    <div className="flex min-w-0 flex-wrap items-center gap-1">
       {linked ? (
         <Button
           {...TOOLBAR_BUTTON}
@@ -108,6 +117,7 @@ export function SkillToolbar({
       <HistoryButton skill={skill} />
       {!linked && <LinkSourceButton skill={skill} />}
       <RenameButton skill={skill} />
+      <DeleteSkillButton skill={skill} onDeleted={leaveDeleted} />
     </div>
   );
 }
