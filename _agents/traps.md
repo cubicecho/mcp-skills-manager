@@ -34,9 +34,9 @@ so a trap can no longer happen, remove its entry.
   row; better-auth wraps errors with that as their cause (`f562dc5`, `609348e`).
 - **Avoid it by:** logging every caught error through `server/src/core/errors.ts::loggableError`,
   and better-auth through `server/src/auth/log.ts::logAuth`. Never log a request body.
-- **Where:** `server/src/core/errors.ts::loggableError`, `server/src/auth/log.ts`,
-  `server/src/gateway/routes.ts::createSkillDoor` (still logs `errorMessage` raw) · The CI `boot`
-  job fails when a secret it made appears in the log (`.github/workflows/ci.yml`) · Tracked as: #74
+- **Where:** `server/src/core/errors.ts::loggableError`, `server/src/auth/log.ts` · Biome's
+  `raw-error-log.grit` refuses a raw `errorMessage(err)` in a log call · The CI `boot` job fails
+  when a secret it made appears in the log (`.github/workflows/ci.yml`)
 
 ## Two orders for names give two answers to which skill keeps a name
 
