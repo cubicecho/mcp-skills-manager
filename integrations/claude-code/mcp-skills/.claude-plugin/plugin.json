@@ -1,6 +1,6 @@
 {
   "name": "mcp-skills",
-  "version": "5.9.0",
+  "version": "5.10.0",
   "description": "Searches an MCP Skills Manager endpoint with each prompt and adds the matching skills to the session's context before the model's first turn",
   "author": { "name": "cubicecho" },
   "homepage": "https://github.com/cubicecho/mcp-skills-manager",
