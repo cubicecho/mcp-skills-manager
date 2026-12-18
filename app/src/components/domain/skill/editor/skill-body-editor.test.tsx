@@ -4,7 +4,7 @@ import userEvent from '@testing-library/user-event';
 import { createRef } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { SkillDetail } from '@/lib/api';
-import { ApiRequestError } from '@/lib/api';
+import { ApiRequestError } from '@/lib/graphql-client';
 import { aSkill } from '@/test/fixtures';
 import { toasts } from '@/test/toasts';
 import type { EditorHandle } from './editor-frame';

@@ -1,6 +1,7 @@
 // The whole-server backup: download every skill — and by scope the workspaces and the settings —
 // as one .zip, or restore a backup the server made.
 import type { BackupReport, BackupScope } from '@mcp-skills/shared';
+import { useStore } from '@tanstack/react-form';
 import { useState } from 'react';
 import { useAppForm } from '@/components/app-form';
 import { FileArchive, Save } from '@/components/app-icons';
@@ -14,7 +15,6 @@ import { FileText, Folder, Upload } from '@/components/ui/icons';
 import { RadioGroupField } from '@/components/ui/radio-group-field';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { exportBackup } from '@/lib/api';
-import { useFormStore } from '@/lib/form-store';
 import { formatBytes } from '@/lib/format';
 import { isKeyOf } from '@/lib/is-key-of';
 import { useImportBackup } from '@/lib/queries';
@@ -155,7 +155,7 @@ export function BackupDialog({
   const [report, setReport] = useState<BackupReport | null>(null);
 
   const exportForm = useAppForm({ defaultValues: EXPORT_DEFAULTS });
-  const scope = useFormStore(exportForm.store, (state) => state.values.scope);
+  const scope = useStore(exportForm.store, (state) => state.values.scope);
   const pending = importBackup.isPending;
 
   const restore = () => {

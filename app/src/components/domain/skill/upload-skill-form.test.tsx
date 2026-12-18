@@ -2,7 +2,7 @@ import { ApiErrorCode } from '@mcp-skills/shared';
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { ApiRequestError } from '@/lib/api';
+import { ApiRequestError } from '@/lib/graphql-client';
 import { A_SKILL_ID, aSkill } from '@/test/fixtures';
 import { toasts } from '@/test/toasts';
 import { UPLOAD_SKILL_FORM_ID, UploadSkillForm } from './upload-skill-form';

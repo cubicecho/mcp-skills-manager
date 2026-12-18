@@ -1,4 +1,5 @@
 import { ApiErrorCode } from '@mcp-skills/shared';
+import { useStore } from '@tanstack/react-form';
 import { useNavigate } from '@tanstack/react-router';
 import { useEffect, useState } from 'react';
 import { InputField, useAppForm } from '@/components/app-form';
@@ -11,7 +12,6 @@ import { FilePickerButton } from '@/components/ui/file-picker';
 import { FormElement } from '@/components/ui/form-element';
 import { FileText, Folder } from '@/components/ui/icons';
 import { failedWith, isNotFound, type SkillDetail } from '@/lib/api';
-import { useFormStore } from '@/lib/form-store';
 import { formatCount, joinStats } from '@/lib/format';
 import { useFindSkill, useImportSkill } from '@/lib/queries';
 import { type NormalizedUpload, normalizeUploadFile, normalizeUploadFolder } from '@/lib/skill-upload';
@@ -101,7 +101,7 @@ export function UploadSkillForm({
     );
   };
 
-  const name = useFormStore(form.store, (state) => state.values.name);
+  const name = useStore(form.store, (state) => state.values.name);
 
   const nameValid = validateSkillId({ value: name }) === undefined;
   const ready = upload !== null && !upload.error && nameValid;
