@@ -25,12 +25,17 @@ export const LENGTH_DEFAULTS: Readonly<LengthSettings> = Object.freeze({
 
 /** How many rows of each list the web app asks for at a time. The server prices a page by its rows' fields. */
 export interface PageSettings {
+  /** Skills per page, in rows. */
   skills: number;
+  /** A skill's versions per page, in rows. */
   versions: number;
+  /** Workspaces per page, in rows. */
   workspaces: number;
+  /** Workspace memberships per page, in rows. */
   memberships: number;
 }
 
+/** The page sizes the web app asks for. */
 export const PAGE_DEFAULTS: Readonly<PageSettings> = Object.freeze({
   skills: 100,
   versions: 100,
@@ -64,6 +69,7 @@ export interface ApiKeyRequestSettings {
   maxExpiresInDays: number;
 }
 
+/** The bounds a new key's request is checked against. */
 export const API_KEY_REQUEST_DEFAULTS: Readonly<ApiKeyRequestSettings> = Object.freeze({
   nameLength: 100,
   maxExpiresInDays: 365,

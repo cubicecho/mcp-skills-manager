@@ -60,7 +60,12 @@ function withSkills(text, context) {
 
 export default {
   id: 'mcp-skills',
-  // OpenCode 2: the prompt hook may edit the prompt before it is admitted to the session.
+  /**
+   * Hooks the search into OpenCode 2's `prompt` hook, which may edit a prompt before the session admits it.
+   *
+   * @param {{ options?: Record<string, unknown>, session: { hook: Function } }} ctx - The plugin's options and session.
+   * @returns {Promise<void>} Resolves once the hook is registered, or at once when no `url` is set.
+   */
   async setup(ctx) {
     const options = ctx.options ?? {};
     if (typeof options.url !== 'string') {
@@ -74,7 +79,13 @@ export default {
       }
     });
   },
-  // OpenCode 1, which calls `server()` and ignores `setup`: the same through `chat.message`.
+  /**
+   * Hooks the search into OpenCode 1's `chat.message`, for the version that calls this and ignores `setup`.
+   *
+   * @param {unknown} _input - Unused.
+   * @param {Record<string, unknown>} [options] - The plugin's options.
+   * @returns {Promise<object>} The hooks, none when no `url` is set.
+   */
   async server(_input, options = {}) {
     if (typeof options.url !== 'string') {
       return {};

@@ -52,12 +52,12 @@ function isGoneFile(key: QueryKey, skill: api.SkillDetail): boolean {
 /**
  * Caches a skill that was changed, and refreshes the lists, its open files and its versions.
  *
+ * @param queryClient - The query client holding the cache.
+ * @param skill - The skill the server returned.
+ *
  * @remarks
  * A file the change moved or deleted may still be on screen for a moment; it is left alone, not refetched. So is the
  * skill itself, which the server has just returned.
- *
- * @param queryClient - The query client holding the cache.
- * @param skill - The skill the server returned.
  */
 function cacheChangedSkill(queryClient: QueryClient, skill: api.SkillDetail): void {
   queryClient.setQueryData(queryKeys.skill(skill.id), skill);

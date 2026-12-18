@@ -54,6 +54,7 @@ export interface GraphQLSettings {
   bodyLimit: string;
 }
 
+/** The limits on /graphql's body. */
 export const GRAPHQL_DEFAULTS: Readonly<GraphQLSettings> = Object.freeze({ bodyLimit: '5mb' });
 
 /** Settings for the git commands that fetch a linked skill. */
@@ -87,6 +88,7 @@ export interface DatabaseSettings {
   lockRetryMs: number;
 }
 
+/** How Postgres is waited for and retried. */
 export const DATABASE_DEFAULTS: Readonly<DatabaseSettings> = Object.freeze({
   connectTimeoutMs: 60_000,
   firstRetryDelayMs: 500,
@@ -101,6 +103,7 @@ export interface SkillVersionSettings {
   keptPerSkill: number;
 }
 
+/** How many earlier versions a skill keeps. */
 export const SKILL_VERSION_DEFAULTS: Readonly<SkillVersionSettings> = Object.freeze({ keptPerSkill: 100 });
 
 /** Settings for signing in. */
@@ -119,6 +122,7 @@ export interface SignInSettings {
   localSecretBytes: number;
 }
 
+/** The limits on signing in and on the secret. */
 export const SIGN_IN_DEFAULTS: Readonly<SignInSettings> = Object.freeze({
   setupWindowMinutes: 15,
   maxAttempts: 10,
@@ -145,6 +149,7 @@ export interface RedirectSettings {
   windowMinutes: number;
 }
 
+/** The throttle on a sign-in's redirects. */
 export const REDIRECT_DEFAULTS: Readonly<RedirectSettings> = Object.freeze({ maxAttempts: 60, windowMinutes: 5 });
 
 /** Settings for the OIDC provider the environment names. */
@@ -153,6 +158,7 @@ export interface OidcSettings {
   name: string;
 }
 
+/** The OIDC provider's button, when the environment names none. */
 export const OIDC_DEFAULTS: Readonly<OidcSettings> = Object.freeze({ name: 'SSO' });
 
 /** Settings for API keys. */
@@ -163,6 +169,7 @@ export interface ApiKeySettings {
   commandKeyMinutes: number;
 }
 
+/** How keys are made. */
 export const API_KEY_DEFAULTS: Readonly<ApiKeySettings> = Object.freeze({ length: 64, commandKeyMinutes: 60 });
 
 /** Settings for streams that end with the credential that opened them. */
@@ -171,6 +178,7 @@ export interface CredentialWatchSettings {
   intervalMs: number;
 }
 
+/** How often open streams' credentials are checked. */
 export const CREDENTIAL_WATCH_DEFAULTS: Readonly<CredentialWatchSettings> = Object.freeze({ intervalMs: 5000 });
 
 /** The environment variables the server reads. */
