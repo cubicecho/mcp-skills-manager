@@ -332,6 +332,12 @@ mcp-skills import &lt;dir&gt;   <span class="cmt"># load such a folder; --replac
 <span class="cmt"># with Docker, whose server must be running</span>
 docker compose exec mcp-skills-manager node server/dist/skills.js export /data/export</code></pre>
         <p>Neither deletes anything. An export is the way to back up readable skills, or to keep them in git.</p>
+        <p>Set <code>SKILLS_EXPORT_DIR</code> on the server (such as <code>/data/export</code>) and it keeps that folder
+          a one-way copy on its own: at the start, a couple of seconds after each change, and every 30 seconds. A
+          deleted or renamed skill's files go, but only files the export wrote and nobody has changed since, as listed
+          in <code>.mcp-skills-export.json</code>; anything else there, such as <code>.git</code>, stays. A failure is
+          logged and tried again, and never fails the change. Of several servers on one Postgres, one writes it.
+          Nothing is committed: commit from the folder on your own schedule.</p>
 
         <h2 id="backup">Backup and restore</h2>
         <pre class="code"><code>mcp-skills export --zip backup.zip                  <span class="cmt"># everything, the default</span>
@@ -372,7 +378,8 @@ mcp-skills import --zip backup.zip                  <span class="cmt"># restore;
               <tr><td><code>OIDC_ISSUER</code>, <code>OIDC_CLIENT_ID</code>, <code>OIDC_CLIENT_SECRET</code></td><td>—</td><td>The provider people sign in with; or pair one on the sign-in page</td></tr>
               <tr><td><code>SECURE_LOCAL_NET</code></td><td><code>false</code></td><td><code>true</code> signs in whoever opens the web UI and opens <code>/mcp</code>, with no secret to set (trusted networks only)</td></tr>
               <tr><td><code>PORT</code></td><td><code>3000</code></td><td>HTTP listen port</td></tr>
-              <tr><td><code>DATA_DIR</code></td><td><code>./data</code> for the server, <code>~/.local/share/mcp-skills-manager</code> for the command</td><td>The server's embedded database when <code>DATABASE_URL=local</code>, and the command's database. Nothing else is written to disk</td></tr>
+              <tr><td><code>DATA_DIR</code></td><td><code>./data</code> for the server, <code>~/.local/share/mcp-skills-manager</code> for the command</td><td>The server's embedded database when <code>DATABASE_URL=local</code>, and the command's database. Nothing else is written to disk, but for <code>SKILLS_EXPORT_DIR</code></td></tr>
+              <tr><td><code>SKILLS_EXPORT_DIR</code></td><td>—</td><td>A folder the server keeps a one-way copy of its skills in, as <code>mcp-skills export</code> writes them. Not <code>DATA_DIR</code> or a folder holding it</td></tr>
               <tr><td><code>TRUST_PROXY</code></td><td><code>false</code></td><td>How many reverse proxies in front may say who a client is, or their addresses</td></tr>
             </tbody>
           </table>

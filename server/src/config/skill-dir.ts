@@ -10,7 +10,14 @@ import { byName } from '../skills/skill-name.ts';
 import { writeBufferAtomic } from './atomic-file.ts';
 import { parseDocument, requireStorable } from './skill-content.ts';
 import { isBinary, toPosix, walkEntries } from './skill-files.ts';
-import { dirSkillPath, isMarkdownFile, SKILL_FILE, skillFolder, skillPath } from './skill-layout.ts';
+import {
+  dirSkillPath,
+  EXPORT_MANIFEST_FILE,
+  isMarkdownFile,
+  SKILL_FILE,
+  skillFolder,
+  skillPath,
+} from './skill-layout.ts';
 
 /** A supporting file, apart from where it is stored. */
 export interface BundleFile {
@@ -85,7 +92,7 @@ async function readDocument(file: string): Promise<string> {
 /** The permission bit that lets a file's owner run it. */
 const OWNER_EXECUTE = 0o100;
 /** How an executable file is written. */
-const EXECUTABLE_MODE = 0o755;
+export const EXECUTABLE_MODE = 0o755;
 
 /**
  * Tells whether a file is executable.
@@ -93,7 +100,7 @@ const EXECUTABLE_MODE = 0o755;
  * @param file - Absolute path.
  * @returns True when its owner may run it.
  */
-async function isExecutable(file: string): Promise<boolean> {
+export async function isExecutable(file: string): Promise<boolean> {
   return ((await stat(file)).mode & OWNER_EXECUTE) !== 0;
 }
 
@@ -194,6 +201,10 @@ async function entriesOf(dir: string): Promise<Dirent[]> {
 export async function readSkillsFolder(dir: string): Promise<SkillsFolder> {
   const folder: SkillsFolder = { found: [], skipped: [] };
   for (const entry of (await entriesOf(dir)).sort(byName)) {
+    // What the automatic export lists of its own, in a copy of its folder.
+    if (entry.name === EXPORT_MANIFEST_FILE) {
+      continue;
+    }
     const location = locate(dir, entry);
     if (location === undefined) {
       folder.skipped.push({ entry: entry.name, reason: 'it is no skill' });

@@ -1,7 +1,7 @@
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdtemp, readdir, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { Access } from '../auth/access.ts';
 import { openLocalDatabase } from '../db/pglite.ts';
 import { bearer, TEST_APP_URL, TEST_SECRET } from '../test/sign-in.ts';
@@ -74,6 +74,31 @@ describe('a server whose network is no longer trusted', { timeout: SERVER_TEST_T
       expect(trusted.data.me.role).toBe('ADMIN');
       const guarded = await askServer(dataDir, Access.Guarded, '{ me { role } }', token);
       expect(guarded.errors[0].extensions.code).toBe('UNAUTHENTICATED');
+    } finally {
+      await rm(dataDir, { recursive: true, force: true });
+    }
+  });
+});
+
+describe('a server with an export folder', { timeout: SERVER_TEST_TIMEOUT_MS }, () => {
+  it('keeps a copy of the skills there, and stops writing it when it closes', async () => {
+    const dataDir = await mkdtemp(path.join(tmpdir(), 'mcp-skills-serve-'));
+    const exportDir = path.join(dataDir, 'export');
+    const lines: string[] = [];
+    try {
+      const database = await openLocalDatabase(dataDir);
+      await database.ensureSchema();
+      const signIn = { access: Access.TrustedNetwork, secret: TEST_SECRET, appUrl: () => TEST_APP_URL };
+      const log = (line: string) => lines.push(line);
+      const server = await startServer({ database, host: '127.0.0.1', port: 0, signIn, exportDir, log });
+      try {
+        // The starter skill the first start seeds.
+        await vi.waitFor(async () => expect(await readdir(exportDir)).toContain('.mcp-skills-export.json'));
+        expect((await readdir(exportDir)).length).toBeGreaterThan(1);
+      } finally {
+        await server.close();
+      }
+      expect(lines).toContain(`[export] keeping a copy of the skills in ${exportDir}`);
     } finally {
       await rm(dataDir, { recursive: true, force: true });
     }

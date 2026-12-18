@@ -1,5 +1,6 @@
 // What the environment says about signing in, checked. Read at call time, so a test sees its own environment.
 import { randomBytes } from 'node:crypto';
+import path from 'node:path';
 import { ClientAuthMethod, type PinnedProvider } from '@cubicecho/better-auth-oidc-pairing';
 import { EnvVar, OIDC_DEFAULTS, SIGN_IN_DEFAULTS } from './defaults.ts';
 
@@ -194,4 +195,56 @@ export function trustProxy(env: NodeJS.ProcessEnv = process.env): false | number
     );
   }
   return HOP_COUNT.test(raw) ? Number(raw) : raw;
+}
+
+/** The data dir when `DATA_DIR` is unset, relative to where the server starts. */
+const DEFAULT_DATA_DIR = './data';
+/** The folder under the data dir that holds a local database. */
+const LOCAL_DATABASE_FOLDER = 'pg';
+
+/**
+ * Reads the data dir: where a local database and its lock are kept.
+ *
+ * @param [env] - The environment.
+ * @returns `DATA_DIR`, absolute, or `./data` resolved.
+ */
+export function dataDir(env: NodeJS.ProcessEnv = process.env): string {
+  return path.resolve(read(EnvVar.DataDir, env) ?? DEFAULT_DATA_DIR);
+}
+
+/**
+ * Tells whether a folder is another or inside it.
+ *
+ * @param inner - The folder that may be inside, absolute.
+ * @param outer - The other, absolute.
+ * @returns True when `inner` is `outer` or below it.
+ */
+function isWithin(inner: string, outer: string): boolean {
+  const rel = path.relative(outer, inner);
+  return rel === '' || (rel !== '..' && rel.startsWith(`..${path.sep}`) === false && path.isAbsolute(rel) === false);
+}
+
+/**
+ * Reads the folder the server keeps a copy of its skills in.
+ *
+ * @param [env] - The environment.
+ * @returns `SKILLS_EXPORT_DIR`, absolute, or undefined when it is not set.
+ * @throws Error when it is the data dir, holds it, or is inside the local database's folder: a skill named after
+ * what is there would be written over it.
+ */
+export function skillsExportDir(env: NodeJS.ProcessEnv = process.env): string | undefined {
+  const given = read(EnvVar.SkillsExportDir, env);
+  if (given === undefined) {
+    return undefined;
+  }
+  const dir = path.resolve(given);
+  const data = dataDir(env);
+  const isUnsafe = isWithin(data, dir) || isWithin(dir, path.join(data, LOCAL_DATABASE_FOLDER));
+  if (isUnsafe) {
+    throw new Error(
+      `${EnvVar.SkillsExportDir} (${dir}) would mix skills with the database in ${EnvVar.DataDir} (${data}). ` +
+        `Choose a folder of its own, such as ${path.join(data, 'export')}.`,
+    );
+  }
+  return dir;
 }

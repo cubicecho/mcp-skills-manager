@@ -2,7 +2,7 @@ import { requiresSsl } from '@cubicecho/server-kit/db';
 import { drizzle } from 'drizzle-orm/node-postgres';
 import { migrate } from 'drizzle-orm/node-postgres/migrator';
 import pg from 'pg';
-import { type Database, MIGRATIONS_FOLDER, requireKnownMigrations } from './database.ts';
+import { type Database, type LeaderLock, MIGRATIONS_FOLDER, requireKnownMigrations } from './database.ts';
 import { relations } from './relations.ts';
 
 /** The advisory lock held while migrating: an arbitrary number no other lock in the database uses. */
@@ -47,7 +47,64 @@ export function openPostgres(connectionString: string, options: OpenOptions): Da
         await requireKnownMigrations(db);
         await migrate(db, { migrationsFolder: MIGRATIONS_FOLDER });
       }),
+    leaderLock: (key) => advisoryLock(pool, key),
     close: () => pool.end(),
+  };
+}
+
+/**
+ * Makes a lock one server holds at a time: a session's advisory lock, on a connection kept for it. Postgres gives it
+ * up when that connection ends, also when the server holding it dies.
+ *
+ * @param pool - The pool; the holder keeps one of its connections while it holds the lock.
+ * @param key - The lock's number.
+ * @returns The lock.
+ */
+function advisoryLock(pool: pg.Pool, key: number): LeaderLock {
+  let held: pg.PoolClient | null = null;
+  /** Closes the connection that holds the lock, which gives it up. */
+  const drop = (): void => {
+    const client = held;
+    held = null;
+    client?.release(true);
+  };
+  return {
+    acquire: async () => {
+      if (held !== null) {
+        try {
+          await held.query('select 1');
+          return true;
+        } catch {
+          drop();
+        }
+      }
+      const client = await pool.connect();
+      // Without a listener, the connection breaking while it is kept would end the process.
+      const onError = (error: Error): void => {
+        console.error(`[db] lost the connection holding lock ${key}: ${error.message}`);
+        if (held === client) {
+          drop();
+        }
+      };
+      client.on('error', onError);
+      try {
+        const { rows } = await client.query<{ locked: boolean }>('select pg_try_advisory_lock($1) as locked', [key]);
+        if (rows[0]?.locked === true) {
+          held = client;
+          return true;
+        }
+        client.off('error', onError);
+        client.release();
+        return false;
+      } catch (error) {
+        client.release(true);
+        throw error;
+      }
+    },
+    release: () => {
+      drop();
+      return Promise.resolve();
+    },
   };
 }
 
