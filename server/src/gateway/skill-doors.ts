@@ -52,14 +52,10 @@ const OPENED = new WeakMap<object, string>();
  * The two mcp-host doors the skill endpoints are served through, and the 2025-era sessions of the live one.
  *
  * @remarks
- * The stateless door serves both protocol eras per request. The live door serves 2026-07-28 clients the same way and
- * keeps a session (`Mcp-Session-Id`) for each 2025-era client. mcp-host fixes how 2025 clients are served when a door
- * is built, while `settings.httpLiveUpdates` is read on every request, so the router picks a door per request. A
- * session is usable only by the credential that opened it, and closes once that credential no longer holds.
- *
- * Once a live request has come, every change of the store is pushed to the live door's clients: the resource and
- * prompt lists changed, to every session and `subscriptions/listen` stream, and each URI a session subscribed to was
- * updated. A change may touch any skill, so every list and every subscribed URI is announced: the client re-reads.
+ * The stateless door serves both protocol eras per request; the live door serves modern clients the same way and keeps
+ * a session (`Mcp-Session-Id`) for each 2025-era client. A session is usable only by the credential that opened it,
+ * and closes once that credential no longer holds. Each store change is pushed through the live door: the resource and
+ * prompt lists changed, to every session and `subscriptions/listen` stream, and every URI a session subscribed to.
  */
 export class SkillDoors {
   private readonly store: ConfigStore;
