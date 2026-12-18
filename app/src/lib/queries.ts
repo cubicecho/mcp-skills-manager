@@ -33,8 +33,8 @@ function usePolling(): number | false {
  */
 function cacheNewSkill(queryClient: QueryClient, skill: api.SkillDetail): void {
   queryClient.setQueryData(queryKeys.skill(skill.id), skill);
-  queryClient.invalidateQueries({ queryKey: queryKeys.skillList });
-  queryClient.invalidateQueries({ queryKey: queryKeys.status });
+  void queryClient.invalidateQueries({ queryKey: queryKeys.skillList });
+  void queryClient.invalidateQueries({ queryKey: queryKeys.status });
 }
 
 /**
@@ -61,7 +61,7 @@ function isGoneFile(key: QueryKey, skill: api.SkillDetail): boolean {
  */
 function cacheChangedSkill(queryClient: QueryClient, skill: api.SkillDetail): void {
   queryClient.setQueryData(queryKeys.skill(skill.id), skill);
-  queryClient.invalidateQueries({
+  void queryClient.invalidateQueries({
     queryKey: queryKeys.skills,
     predicate: ({ queryKey }) => {
       const isFresh = queryKey[1] === 'one' && queryKey[2] === skill.id;
@@ -69,7 +69,7 @@ function cacheChangedSkill(queryClient: QueryClient, skill: api.SkillDetail): vo
     },
   });
   // Workspaces name their members.
-  queryClient.invalidateQueries({ queryKey: queryKeys.workspaces });
+  void queryClient.invalidateQueries({ queryKey: queryKeys.workspaces });
 }
 
 /**
@@ -280,7 +280,7 @@ export function useUpdateSettings() {
     mutationFn: (input: UpdateSettingsInput) => api.updateSettings(input),
     onSuccess: (settings) => {
       queryClient.setQueryData(queryKeys.settings, settings);
-      queryClient.invalidateQueries({ queryKey: queryKeys.status });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.status });
     },
   });
 }
@@ -295,7 +295,7 @@ export function useReloadConfig() {
   return useMutation({
     mutationFn: () => api.reloadConfig(),
     onSuccess: () => {
-      queryClient.invalidateQueries();
+      void queryClient.invalidateQueries();
     },
   });
 }
@@ -323,8 +323,8 @@ export function useImportSkill() {
   return useMutation({
     mutationFn: (body: ImportSkillRequest) => api.importSkill(body),
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: queryKeys.skills });
-      queryClient.invalidateQueries({ queryKey: queryKeys.status });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.skills });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.status });
     },
   });
 }
@@ -339,10 +339,10 @@ export function useImportBackup() {
   return useMutation({
     mutationFn: ({ zip, replace }: { zip: Blob; replace: boolean }) => api.importBackup(zip, replace),
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: queryKeys.skills });
-      queryClient.invalidateQueries({ queryKey: queryKeys.workspaces });
-      queryClient.invalidateQueries({ queryKey: queryKeys.settings });
-      queryClient.invalidateQueries({ queryKey: queryKeys.status });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.skills });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.workspaces });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.settings });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.status });
     },
   });
 }
@@ -505,9 +505,9 @@ export function useDeleteSkill() {
   return useMutation({
     mutationFn: (skill: api.SkillBase) => api.deleteSkill(skill),
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: queryKeys.skills });
-      queryClient.invalidateQueries({ queryKey: queryKeys.workspaces });
-      queryClient.invalidateQueries({ queryKey: queryKeys.status });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.skills });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.workspaces });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.status });
     },
   });
 }
@@ -522,8 +522,8 @@ export function useCreateWorkspace() {
   return useMutation({
     mutationFn: (input: CreateWorkspaceInput) => api.createWorkspace(input),
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: queryKeys.workspaces });
-      queryClient.invalidateQueries({ queryKey: queryKeys.status });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.workspaces });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.status });
     },
   });
 }
@@ -556,7 +556,7 @@ export function useUpdateWorkspace() {
     mutationFn: ({ workspace, changes }: { workspace: api.WorkspaceBase; changes: UpdateWorkspaceInput }) =>
       api.updateWorkspace(workspace, changes),
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: queryKeys.workspaces });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.workspaces });
     },
   });
 }
@@ -572,8 +572,8 @@ export function useDeleteWorkspace() {
     mutationFn: (workspace: api.WorkspaceBase) => api.deleteWorkspace(workspace),
     // After a failure too: one that came too late shows what the workspace is now.
     onSettled: () => {
-      queryClient.invalidateQueries({ queryKey: queryKeys.workspaces });
-      queryClient.invalidateQueries({ queryKey: queryKeys.status });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.workspaces });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.status });
     },
   });
 }

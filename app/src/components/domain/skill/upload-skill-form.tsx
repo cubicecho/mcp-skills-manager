@@ -85,7 +85,7 @@ export function UploadSkillForm({
       {
         onSuccess: (skill) => {
           onImported();
-          navigate({ to: '/skills/$name', params: { name: skill.name } });
+          void navigate({ to: '/skills/$name', params: { name: skill.name } });
         },
         onError: (error) => {
           const isStale = failedWith(error, ApiErrorCode.StaleEdit);

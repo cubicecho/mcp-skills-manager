@@ -57,7 +57,7 @@ export function GitSkillForm({
         {
           onSuccess: (skill) => {
             onImported();
-            navigate({ to: '/skills/$name', params: { name: skill.name } });
+            void navigate({ to: '/skills/$name', params: { name: skill.name } });
           },
           onError: toast.apiError,
         },

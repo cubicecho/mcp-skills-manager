@@ -57,10 +57,20 @@
           }
         },
         "noUnusedTemplateLiteral": "off",
-        "noMagicNumbers": "warn"
+        "noMagicNumbers": "warn",
+        "noParameterAssign": "error"
       },
       "suspicious": {
         "noExplicitAny": "error"
+      },
+      "performance": {
+        "noBarrelFile": "error",
+        "noReExportAll": "error"
+      },
+      "nursery": {
+        "useNullishCoalescing": "error",
+        "noFloatingPromises": "error",
+        "noMisusedPromises": "error"
       }
     }
   },
@@ -87,11 +97,29 @@
   },
   "overrides": [
     {
-      "includes": ["**/__tests__/**", "**/*.test.ts", "**/*.test.tsx", "**/*.stories.tsx", "app/src/storybook/**"],
+      "includes": [
+        "**/__tests__/**",
+        "**/*.test.ts",
+        "**/*.test.tsx",
+        "**/*.stories.tsx",
+        "app/src/storybook/**",
+        "bench/**"
+      ],
       "linter": {
         "rules": {
           "style": {
             "noMagicNumbers": "off"
+          }
+        }
+      }
+    },
+    {
+      "includes": ["shared/src/index.ts", "server/src/db/schema.ts"],
+      "linter": {
+        "rules": {
+          "performance": {
+            "noBarrelFile": "off",
+            "noReExportAll": "off"
           }
         }
       }

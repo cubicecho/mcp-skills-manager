@@ -1,4 +1,5 @@
-// Every table, for drizzle-kit and the tests. One table per file under tables/.
+// Every table, for drizzle-kit (its schema entry) and the tests. One table per file under tables/.
+// Biome's barrel rules are off for this file.
 export * from './tables/accounts.ts';
 export * from './tables/apikeys.ts';
 export * from './tables/file-blobs.ts';
