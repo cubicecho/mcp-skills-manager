@@ -24,16 +24,20 @@ export class UsageTracker {
   private readonly db: DB;
   /** Called once new counts are stored. */
   private readonly onWritten: () => void;
+  /** Reads the clock. */
+  private readonly now: () => Date;
 
   /**
    * Sets where the stats are kept; nothing is read until `load`.
    *
    * @param db - The database.
    * @param [onWritten] - Called once new counts are stored.
+   * @param [now] - Reads the clock, for `lastUsedAt`.
    */
-  constructor(db: DB, onWritten: () => void = () => {}) {
+  constructor(db: DB, onWritten: () => void = () => {}, now: () => Date = () => new Date()) {
     this.db = db;
     this.onWritten = onWritten;
+    this.now = now;
   }
 
   /** Replaces the in-memory stats with what the database holds. */
@@ -58,7 +62,7 @@ export class UsageTracker {
    */
   record(name: string): void {
     const prev = this.usage.get(name);
-    this.usage.set(name, { count: (prev?.count ?? 0) + 1, lastUsedAt: new Date().toISOString() });
+    this.usage.set(name, { count: (prev?.count ?? 0) + 1, lastUsedAt: this.now().toISOString() });
     this.scheduleFlush(name);
   }
 

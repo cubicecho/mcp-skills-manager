@@ -109,9 +109,10 @@ export function mayActAsPerson(identity: Identity): boolean {
  * @typeParam T - What it returns.
  * @param db - The database.
  * @param use - What to run with the key.
+ * @param [now] - When the key is made; it expires `commandKeyMinutes` after.
  * @returns What it returned. The key is gone by then.
  */
-export async function withCommandKey<T>(db: DB, use: (key: string) => Promise<T>): Promise<T> {
+export async function withCommandKey<T>(db: DB, use: (key: string) => Promise<T>, now: Date = new Date()): Promise<T> {
   const key = `${KEY_PREFIX}${randomBytes(API_KEY_DEFAULTS.length / 2).toString('hex')}`;
   const [row] = await db
     .insert(apikeys)
@@ -120,7 +121,7 @@ export async function withCommandKey<T>(db: DB, use: (key: string) => Promise<T>
       prefix: KEY_PREFIX,
       key: await defaultKeyHasher(key),
       referenceId: COMMAND_OWNER,
-      expiresAt: new Date(Date.now() + API_KEY_DEFAULTS.commandKeyMinutes * MS_PER_MINUTE),
+      expiresAt: new Date(now.getTime() + API_KEY_DEFAULTS.commandKeyMinutes * MS_PER_MINUTE),
     })
     .returning({ id: apikeys.id });
   try {

@@ -55,10 +55,11 @@ const SCOPE_OPTIONS = [
  * The name a backup downloads as, the way the server names it: the scope and the day.
  *
  * @param scope - What the archive carries.
+ * @param [now] - When it is made.
  * @returns The file name.
  */
-function backupFileName(scope: BackupScope): string {
-  return `mcp-skills-backup-${scope}-${new Date().toISOString().slice(0, 10)}.zip`;
+function backupFileName(scope: BackupScope, now: Date = new Date()): string {
+  return `mcp-skills-backup-${scope}-${now.toISOString().slice(0, 10)}.zip`;
 }
 
 /**

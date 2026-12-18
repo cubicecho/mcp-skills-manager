@@ -26,16 +26,20 @@ export class CredentialWatch {
   private readonly open = new Set<Open>();
   /** Runs while anything is open. */
   private timer: NodeJS.Timeout | undefined;
+  /** Reads the clock, to tell an expired credential. */
+  private readonly now: () => Date;
 
   /**
    * Builds a watch.
    *
    * @param db - The database.
    * @param [overrides] - Settings to change.
+   * @param [now] - Reads the clock.
    */
-  constructor(db: DB, overrides: Partial<CredentialWatchSettings> = {}) {
+  constructor(db: DB, overrides: Partial<CredentialWatchSettings> = {}, now: () => Date = () => new Date()) {
     this.db = db;
     this.intervalMs = { ...CREDENTIAL_WATCH_DEFAULTS, ...overrides }.intervalMs;
+    this.now = now;
   }
 
   /**
@@ -102,7 +106,7 @@ export class CredentialWatch {
    * @returns The ids of those that do.
    */
   private async liveIds(credentials: readonly Credential[]): Promise<Set<string>> {
-    const now = new Date();
+    const now = this.now();
     const idsOf = (kind: Caller) => [...new Set(credentials.filter((one) => one.kind === kind).map((one) => one.id))];
     const isUnexpired = or(isNull(apikeys.expiresAt), gt(apikeys.expiresAt, now));
     const people = await this.db

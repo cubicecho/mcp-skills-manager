@@ -48,8 +48,9 @@ export function createBackupRouter(store: ConfigStore, mayChangeSettings: (req: 
   // The whole archive, for the scope asked.
   router.get('/', async (req, res) => {
     const scope = requireScope(req);
-    const zip = await buildBackupZip(store, scope, SERVER_VERSION);
-    const date = new Date().toISOString().slice(0, 10);
+    const now = new Date();
+    const zip = await buildBackupZip(store, scope, SERVER_VERSION, now);
+    const date = now.toISOString().slice(0, 10);
     res.setHeader('Content-Type', 'application/zip');
     res.setHeader('Content-Disposition', `attachment; filename="mcp-skills-backup-${scope}-${date}.zip"`);
     res.send(zip);

@@ -108,6 +108,12 @@ export interface ConfigStoreOptions {
    * @defaultValue `fetchGitFolder`
    */
   fetchSource?: SkillSourceFetcher;
+  /**
+   * Reads the clock, for the times the store writes.
+   *
+   * @defaultValue the system clock
+   */
+  now?: () => Date;
 }
 
 /**
@@ -264,15 +270,16 @@ function unknownVersion(name: string, version: number): HttpError {
  *
  * @param source - Where the skill was fetched from.
  * @param commit - The commit it was at.
+ * @param now - When it was fetched.
  * @returns The link, without the keys that have no value.
  */
-function syncedSource(source: GitSource, commit: string): SkillSource {
+function syncedSource(source: GitSource, commit: string, now: Date): SkillSource {
   return {
     repo: source.repo,
     ...(source.ref ? { ref: source.ref } : {}),
     ...(source.path ? { path: source.path } : {}),
     commit,
-    syncedAt: new Date().toISOString(),
+    syncedAt: now.toISOString(),
   };
 }
 
@@ -366,6 +373,8 @@ function isSameFiles(a: SkillBundle, b: SkillBundle): boolean {
 export class ConfigStore extends EventEmitter<{ change: [ConfigState]; usage: [] }> {
   /** The database. */
   private readonly db: DB;
+  /** Reads the clock. */
+  private readonly now: () => Date;
 
   /** Settings in force; the schema defaults until the first load. */
   private settings: SettingsFile = settingsFileSchema.parse({});
@@ -395,11 +404,13 @@ export class ConfigStore extends EventEmitter<{ change: [ConfigState]; usage: []
     // tracks concurrent clients and is no leak signal: turn the 10-listener warning off.
     this.setMaxListeners(0);
     this.db = options.db;
-    this.usage = new UsageTracker(options.db, () => {
+    this.now = options.now ?? (() => new Date());
+    const onUsageWritten = () => {
       if (this.isAnnouncing) {
         this.emit('usage');
       }
-    });
+    };
+    this.usage = new UsageTracker(options.db, onUsageWritten, this.now);
     this.sync = new SkillSync(options.fetchSource ?? fetchGitFolder);
   }
 
@@ -743,7 +754,7 @@ export class ConfigStore extends EventEmitter<{ change: [ConfigState]; usage: []
       this.requireFreeName(skill.name);
       const id = await this.db.transaction(async (tx) => {
         const entries = await storeFiles(tx, files);
-        const stored = await skillRecords.insertSkill(tx, { ...skill, entries });
+        const stored = await skillRecords.insertSkill(tx, { ...skill, entries }, this.now());
         if (stored === null) {
           throw takenName(skill.name);
         }
@@ -779,7 +790,7 @@ export class ConfigStore extends EventEmitter<{ change: [ConfigState]; usage: []
         const next = await edit(locked, tx);
         requireStorable(next);
         if (isSameContent(locked.content, next) === false) {
-          await skillRecords.saveContent(tx, locked, next, change);
+          await skillRecords.saveContent(tx, locked, next, change, this.now());
         }
       });
       onCommitted(previous);
@@ -843,11 +854,16 @@ export class ConfigStore extends EventEmitter<{ change: [ConfigState]; usage: []
       }
       const hasFlags = global !== undefined || readOnly !== undefined;
       if (hasFlags) {
-        await skillRecords.saveFlags(tx, row.id, {
-          global: global ?? row.global,
-          readOnly: readOnly ?? row.readOnly,
-          source: this.requireSkill({ id: row.id }).source,
-        });
+        await skillRecords.saveFlags(
+          tx,
+          row.id,
+          {
+            global: global ?? row.global,
+            readOnly: readOnly ?? row.readOnly,
+            source: this.requireSkill({ id: row.id }).source,
+          },
+          this.now(),
+        );
       }
       return {
         ...content,
@@ -1074,7 +1090,7 @@ export class ConfigStore extends EventEmitter<{ change: [ConfigState]; usage: []
       const skill = this.requireSkill(ref);
       const { id } = skill;
       const next = typeof flags === 'function' ? flags(skill) : flags;
-      await this.db.transaction((tx) => skillRecords.saveFlags(tx, id, next));
+      await this.db.transaction((tx) => skillRecords.saveFlags(tx, id, next, this.now()));
       return this.reloadSkill(id);
     });
   }
@@ -1104,7 +1120,7 @@ export class ConfigStore extends EventEmitter<{ change: [ConfigState]; usage: []
           frontmatter,
           global: input.global !== false,
           readOnly: false,
-          source: syncedSource(input.source, fetched.commit),
+          source: syncedSource(input.source, fetched.commit, this.now()),
           change: SkillChange.Imported,
         },
         fetched,
@@ -1171,7 +1187,13 @@ export class ConfigStore extends EventEmitter<{ change: [ConfigState]; usage: []
       const { row } = locked;
       await this.requireFresh(tx, locked, baseVersion, isSameContent);
       const { global, readOnly } = row;
-      await skillRecords.saveFlags(tx, row.id, { global, readOnly, source: syncedSource(source, fetched.commit) });
+      const now = this.now();
+      await skillRecords.saveFlags(
+        tx,
+        row.id,
+        { global, readOnly, source: syncedSource(source, fetched.commit, now) },
+        now,
+      );
       return { description, body, tags, frontmatter, format: 'dir', entries: await storeFiles(tx, fetched) };
     });
   }

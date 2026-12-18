@@ -11,19 +11,23 @@ describe('UsageTracker', () => {
 
   beforeEach(async () => {
     for (const name of ['demo', 'first', 'second']) {
-      await insertSkill(database.db, {
-        name,
-        format: 'file',
-        description: '',
-        body: '',
-        tags: [],
-        frontmatter: {},
-        entries: [],
-        global: true,
-        readOnly: false,
-        source: undefined,
-        change: SkillChange.Created,
-      });
+      await insertSkill(
+        database.db,
+        {
+          name,
+          format: 'file',
+          description: '',
+          body: '',
+          tags: [],
+          frontmatter: {},
+          entries: [],
+          global: true,
+          readOnly: false,
+          source: undefined,
+          change: SkillChange.Created,
+        },
+        new Date(),
+      );
     }
   });
 
@@ -36,8 +40,10 @@ describe('UsageTracker', () => {
 
   it('writes a change still waiting on its timer when closed', async () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
-    const tracker = new UsageTracker(database.db);
+    const usedAt = new Date('2026-12-18T10:00:00.000Z');
+    const tracker = new UsageTracker(database.db, undefined, () => usedAt);
     tracker.record('demo');
+    expect(tracker.get('demo').lastUsedAt).toBe(usedAt.toISOString());
     await tracker.close();
     expect(await storedCount('demo')).toBe(1);
   });

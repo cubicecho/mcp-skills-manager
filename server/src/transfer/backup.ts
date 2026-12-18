@@ -150,14 +150,20 @@ function workspaceConfigOf({ id: _id, version: _version, ...config }: Workspace)
  * @param store - The store to read.
  * @param scope - What it carries: skills alone, skills plus workspaces, or everything.
  * @param serverVersion - The version to record in the manifest.
+ * @param [exportedAt] - When it is made, as the manifest records it.
  * @returns The archive.
  */
-export async function buildBackupZip(store: ConfigStore, scope: BackupScope, serverVersion: string): Promise<Buffer> {
+export async function buildBackupZip(
+  store: ConfigStore,
+  scope: BackupScope,
+  serverVersion: string,
+  exportedAt: Date = new Date(),
+): Promise<Buffer> {
   const manifest: BackupManifest = {
     format: BACKUP_FORMAT,
     version: BACKUP_VERSION,
     scope,
-    exportedAt: new Date().toISOString(),
+    exportedAt: exportedAt.toISOString(),
     serverVersion,
   };
   const entries: Zippable = { [BACKUP_FILES.manifest]: zipText(JSON.stringify(manifest, null, 2)) };

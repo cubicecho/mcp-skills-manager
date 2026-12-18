@@ -151,12 +151,13 @@ function toEntries(files: readonly SkillFile[]) {
  * @param ctx.store - The store, for the counts.
  * @param ctx.port - The port it listens on.
  * @param ctx.startedAt - When it started, in ms since the epoch.
+ * @param [nowMs] - The time to measure the uptime to, in ms since the epoch.
  * @returns The status.
  */
-function statusOf({ store, port, startedAt }: Context) {
+function statusOf({ store, port, startedAt }: Context, nowMs: number = Date.now()) {
   return {
     version: SERVER_VERSION,
-    uptimeSeconds: Math.floor((Date.now() - startedAt) / MS_PER_SECOND),
+    uptimeSeconds: Math.floor((nowMs - startedAt) / MS_PER_SECOND),
     skillCount: store.getSkills().length,
     workspaceCount: store.getWorkspaces().length,
     port,

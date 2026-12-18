@@ -250,14 +250,15 @@ async function setMembers(tx: Transaction, workspaceId: string, members: readonl
  *
  * @param tx - The transaction.
  * @param config - A validated workspace.
+ * @param now - When it is written.
  */
-export async function upsertWorkspace(tx: Transaction, config: WorkspaceConfig): Promise<void> {
+export async function upsertWorkspace(tx: Transaction, config: WorkspaceConfig, now: Date): Promise<void> {
   const { skills, slug, name, enabled, description, skillToolMode } = storedWorkspace(config);
   const values = { name, enabled, description: description ?? null, skillToolMode: skillToolMode ?? null };
   const [stored] = await tx
     .insert(workspaces)
     .values({ slug, ...values })
-    .onConflictDoUpdate({ target: workspaces.slug, set: { ...values, updatedAt: new Date() } })
+    .onConflictDoUpdate({ target: workspaces.slug, set: { ...values, updatedAt: now } })
     .returning({ id: workspaces.id });
   if (stored === undefined) {
     throw new Error(`Saving workspace "${slug}" returned no row`);

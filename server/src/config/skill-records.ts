@@ -28,11 +28,7 @@ export interface LockedSkill {
 export interface NewSkill extends SkillContent, SkillFlags {
   name: string;
   change: SkillChange;
-  /**
-   * When its content was last changed.
-   *
-   * @defaultValue now
-   */
+  /** When its content was last changed; left out, when it is stored. */
   savedAt?: Date;
 }
 
@@ -277,8 +273,9 @@ async function writeEntries(tx: Queries, skillId: string, entries: TreeEntry[]):
  * @param tx - The transaction.
  * @param skillId - The skill.
  * @param source - The link; undefined for none.
+ * @param now - When it is written.
  */
-async function writeSource(tx: Queries, skillId: string, source: SkillSource | undefined): Promise<void> {
+async function writeSource(tx: Queries, skillId: string, source: SkillSource | undefined, now: Date): Promise<void> {
   if (source === undefined) {
     await tx.delete(skillSources).where(eq(skillSources.skillId, skillId));
     return;
@@ -295,7 +292,7 @@ async function writeSource(tx: Queries, skillId: string, source: SkillSource | u
   await tx
     .insert(skillSources)
     .values({ skillId, ...values })
-    .onConflictDoUpdate({ target: skillSources.skillId, set: { ...values, updatedAt: new Date() } });
+    .onConflictDoUpdate({ target: skillSources.skillId, set: { ...values, updatedAt: now } });
 }
 
 /**
@@ -303,12 +300,13 @@ async function writeSource(tx: Queries, skillId: string, source: SkillSource | u
  *
  * @param tx - The transaction.
  * @param skill - The skill.
+ * @param now - When it is stored.
  * @param [isFilling] - Whether it fills the placeholder the migration made for its name: the first import only.
  * @returns Its id, or null, with nothing stored, when the name is taken. Another server may have taken it.
  */
-export async function insertSkill(tx: Queries, skill: NewSkill, isFilling = false): Promise<string | null> {
+export async function insertSkill(tx: Queries, skill: NewSkill, now: Date, isFilling = false): Promise<string | null> {
   const { name, format, description, body, tags, frontmatter, global, readOnly, change } = skill;
-  const savedAt = skill.savedAt ?? new Date();
+  const savedAt = skill.savedAt ?? now;
   const values = {
     format,
     description,
@@ -330,7 +328,7 @@ export async function insertSkill(tx: Queries, skill: NewSkill, isFilling = fals
     return null;
   }
   await writeEntries(tx, stored.id, skill.entries);
-  await writeSource(tx, stored.id, skill.source);
+  await writeSource(tx, stored.id, skill.source, now);
   return stored.id;
 }
 
@@ -341,6 +339,7 @@ export async function insertSkill(tx: Queries, skill: NewSkill, isFilling = fals
  * @param locked - The skill as it is.
  * @param next - What it is to hold.
  * @param change - What makes the new version.
+ * @param now - When it is saved.
  * @param [keptVersions] - How many earlier versions are kept.
  */
 export async function saveContent(
@@ -348,6 +347,7 @@ export async function saveContent(
   locked: LockedSkill,
   next: SkillContent,
   change: SkillChange,
+  now: Date,
   keptVersions = SKILL_VERSION_DEFAULTS.keptPerSkill,
 ): Promise<void> {
   const { row, content } = locked;
@@ -373,7 +373,7 @@ export async function saveContent(
   const { entries, ...document } = next;
   await tx
     .update(skills)
-    .set({ ...document, version: version + 1, change, savedAt: new Date() })
+    .set({ ...document, version: version + 1, change, savedAt: now })
     .where(eq(skills.id, skillId));
   if (isSameTree(oldEntries, entries) === false) {
     await writeEntries(tx, skillId, entries);
@@ -393,10 +393,11 @@ export async function saveContent(
  * @param tx - The transaction.
  * @param skillId - The skill.
  * @param flags - The settings.
+ * @param now - When they are written.
  */
-export async function saveFlags(tx: Queries, skillId: string, flags: SkillFlags): Promise<void> {
+export async function saveFlags(tx: Queries, skillId: string, flags: SkillFlags, now: Date): Promise<void> {
   await tx.update(skills).set({ global: flags.global, readOnly: flags.readOnly }).where(eq(skills.id, skillId));
-  await writeSource(tx, skillId, flags.source);
+  await writeSource(tx, skillId, flags.source, now);
 }
 
 /**
