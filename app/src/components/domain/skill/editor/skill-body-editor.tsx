@@ -155,7 +155,7 @@ export function SkillBodyEditor({
     }
   }, [skill, base, form]);
 
-  // Every tag already in use, so an existing one is picked rather than retyped with a new spelling.
+  // Every tag already in use, offered as the tag field's choices.
   const tagOptions = useMemo(
     () =>
       normalizeTags([...(allSkills ?? []).flatMap((s) => s.tags), ...skill.tags])

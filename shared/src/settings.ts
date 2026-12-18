@@ -86,8 +86,9 @@ export type SettingsFile = z.infer<typeof settingsFileSchema>;
 
 /**
  * Fields an operator may change.
- * Written out rather than derived from the file schema: a `partial()` of it would fill an absent
- * key with the file's default, and a patch must leave what it does not name alone.
+ *
+ * @remarks
+ * Every field is optional with no default, so a patch leaves what it does not name alone.
  */
 export const updateSettingsRequestSchema = z
   .object({

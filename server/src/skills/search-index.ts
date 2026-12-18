@@ -523,9 +523,8 @@ export class SkillSearchIndex {
  * How many times the second hit's score the best must reach to count as clearly the match.
  *
  * @remarks
- * Scores grow with the query's length and the skills' size, so no fixed score tells a match from noise; how far the
- * best stands above the rest does. On the disk-vs-MCP benchmark's tasks the right skill stood 1.5–7.8 times above
- * the next, and on unrelated prompts mostly under 2.
+ * Scores grow with the query's length and the skills' size, so a match is told by how far the best stands above the
+ * next, not by a fixed score.
  */
 export const CLEAR_MATCH_RATIO = 2;
 

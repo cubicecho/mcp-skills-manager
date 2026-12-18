@@ -134,7 +134,7 @@ function indexLine(skill: Skill, mode: SkillToolMode, toolNames: ReadonlyMap<str
  * @returns The catalogue text, with no skill bodies; `No skills.` for an empty list.
  *
  * @remarks
- * It is text rather than JSON, since an agent pays for every character of it.
+ * One line of text per skill.
  */
 export function renderIndex(skills: Skill[], mode: SkillToolMode, toolNames: ReadonlyMap<string, string>): string {
   if (skills.length === 0) {

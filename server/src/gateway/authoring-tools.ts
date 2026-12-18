@@ -61,7 +61,7 @@ export interface AuthoringTool {
     };
     /**
      * What the tool does to the skills store, which a host may use to run calls together, cache them, or ask
-     * before one that deletes. Required, so a new tool says it rather than being taken for a destructive write.
+     * before one that deletes.
      */
     annotations: ToolAnnotations;
   };

@@ -425,8 +425,7 @@ export class ConfigStore extends EventEmitter<{ change: [ConfigState]; usage: []
     // Settings are updated by an UPDATE of their row, so the row must exist. One server makes it, and the
     // others find it: the insert stands down when there is one.
     await records.insertSettings(this.db, this.settings);
-    // Usage stays authoritative in memory, so it is loaded once here rather than in loadAll() (which reruns on every
-    // reload).
+    // Usage is held in memory from here on; a reload does not read it again.
     await this.usage.load();
     if (isSeeding) {
       await this.seedDefaults();

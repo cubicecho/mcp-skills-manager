@@ -398,10 +398,9 @@ function registerResourceHandlers(server: Server, deps: SkillServerDeps): void {
             uri: fileResourceUri(skill.name, file.path),
             name: `${skill.name}/${file.path}`,
             description: `Supporting file for the "${skill.name}" skill.`,
-            // Omit rather than guess when the extension is unknown — the read
-            // path stays consistent by computing mimeType the same way.
+            // Undefined for an unknown extension; a read of the file reports the same type.
             mimeType: fileMimeType(file.path),
-            // Byte size is known from disk metadata, so clients can gauge a file before reading it.
+            // The file's size in bytes, as its skill_files row records it.
             size: file.size,
             annotations: { audience: ['assistant'] },
           });
