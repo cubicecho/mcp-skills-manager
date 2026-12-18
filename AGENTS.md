@@ -89,7 +89,8 @@ finds the tool by listing (`findSkillTools`: bare, or `<server>__search_skills` 
 and sends `load_best` only in `load` mode and only when the tool's schema has it, as older servers refuse it.
 `integrations/claude-code/mcp-skills` packages it as a Claude Code plugin (marketplace: the root
 `.claude-plugin/marketplace.json`): its options reach `hooks/run.mjs` as `CLAUDE_PLUGIN_OPTION_*`, and only the ones set
-become the hook's flags. Check it with `claude plugin validate .`. `integrations/opencode/mcp-skills` is the same for OpenCode: a dependency-free plugin on its `prompt` hook (V1
+become the hook's flags. Check it with `claude plugin validate .`. Its `plugin.json` version is the package's: the
+`version` script (`scripts/sync-plugin-version.mjs`) sets it whenever `npm version` runs, as it does on each release. `integrations/opencode/mcp-skills` is the same for OpenCode: a dependency-free plugin on its `prompt` hook (V1
 `chat.message`) that runs that bin and appends its `additionalContext` to the prompt, so the hook stays the one place
 that searches and words the context.
 A skill authored **via a workspace endpoint** is scoped to that workspace by default: written with a
