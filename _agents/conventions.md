@@ -9,7 +9,6 @@ project.
 
 | Rule | This project instead | Why |
 |---|---|---|
-| P20 | Negates a logic check with `=== false`, never `!`, enforced by the Biome plugin `no-negation.grit` | The rule this repo adopted before P20 changed to `!`. Being removed in issue #61; until then, follow the plugin |
 | P37 (gitignored by default) | `app/src/routeTree.gen.ts`, `server/drizzle/` and `server/src/gateway/__snapshots__/` are in git | Each is read before anything would rebuild it: type checks, boot migrations, test expectations ([map](map.md), Generated and vendored) |
 
 ## Dependencies

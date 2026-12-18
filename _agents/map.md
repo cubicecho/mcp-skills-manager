@@ -12,8 +12,9 @@ flowchart LR
   web[Web app] -->|GraphQL, file routes| server[Server]
   agent[MCP client] -->|HTTP /mcp, /mcp/w/slug| server
   local[Local MCP client] -->|stdio| bin[mcp-skills bin]
-  coder[Claude Code, OpenCode] -->|each prompt| hook[mcp-skills-hook]
+  coder[Claude Code] -->|each prompt| hook[mcp-skills-hook]
   hook -->|search_skills over HTTP| server
+  opencode[OpenCode plugin] -->|each prompt, search_skills over fetch| server
   bin -->|bridge to /mcp, /local| daemon[Local daemon]
   server -->|SQL| pg[(Postgres 18+)]
   daemon -->|SQL| pglite[(PGlite in the data dir)]
@@ -74,7 +75,7 @@ in a folder, with its tests beside it.
 | `app/src/test/` | Fixtures and helpers for the jsdom tests |
 | `site/src/` | The site's pages, layouts, data and assets |
 | `integrations/claude-code/mcp-skills/` | The Claude Code plugin that runs the prompt hook, its options passed on as flags |
-| `integrations/opencode/mcp-skills/` | The OpenCode plugin that runs the prompt hook, with no dependencies |
+| `integrations/opencode/mcp-skills/` | The OpenCode plugin: searches over `fetch` as the prompt hook does, with no dependencies, or runs the hook when given a `command` |
 | `.claude-plugin/` | The Claude Code plugin marketplace this repo is (`marketplace.json`) |
 | `bench/disk-vs-mcp/` | A Python benchmark of skills on disk against skills over MCP, and the reports behind the site's page |
 | `.claude/skills/cubeui/` | Vendored notes on the cubeui components, for agents |
@@ -100,7 +101,7 @@ in a folder, with its tests beside it.
 | `server/src/cli.ts` | The `mcp-skills` bin: stdio bridged to the local daemon, `serve`, `daemon start\|stop\|status`, `export`, `import` |
 | `server/src/skills.ts` | The deployed server's `export` and `import` commands |
 | `server/src/hook.ts` | The `mcp-skills-hook` bin, a `UserPromptSubmit` hook; its own bin because `server/src/cli.ts` loads the whole server first |
-| `integrations/claude-code/mcp-skills/hooks/run.mjs`, `integrations/opencode/mcp-skills/index.js` | The plugins, each running `mcp-skills-hook` |
+| `integrations/claude-code/mcp-skills/hooks/run.mjs`, `integrations/opencode/mcp-skills/index.js` | The plugins: Claude Code's runs `mcp-skills-hook`; OpenCode's searches itself over `fetch` |
 | `app/src/main.tsx` | The web app |
 | `site/eleventy.config.js` | The docs site build |
 | `/mcp`, `/mcp/w/<slug>` | MCP endpoints (`server/src/gateway/routes.ts::createSkillDoor`) |
