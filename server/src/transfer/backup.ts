@@ -12,9 +12,9 @@ import type {
   BackupSkillOutcome,
   BackupWorkspaceOutcome,
   GitSource,
-  SettingsFile,
   SkillFormat,
   SkillSource,
+  UpdateSettingsRequest,
   Workspace,
   WorkspaceConfig,
 } from '@mcp-skills/shared';
@@ -25,7 +25,7 @@ import {
   backupGitInfoSchema,
   backupManifestSchema,
   backupReportSchema,
-  backupSettingsKeys,
+  backupSettingsSchema,
   backupWorkspacesSchema,
   HttpStatus,
   readZipModes,
@@ -572,17 +572,10 @@ async function restoreWorkspaces(store: ConfigStore, configs: WorkspaceConfig[])
  * left to the target's environment, and accounts and keys are never in a backup at all.
  *
  * @param store - Where to restore them.
- * @param raw - What `settings.json` holds, already checked against the settings schema.
+ * @param patch - The keys of `settings.json` an operator may change, as it holds them.
  * @returns What it came to.
  */
-async function restoreSettings(store: ConfigStore, raw: unknown): Promise<BackupSettingsOutcome> {
-  const record = raw as Record<string, unknown>;
-  const patch: Partial<SettingsFile> = {};
-  for (const key of backupSettingsKeys) {
-    if (key in record) {
-      (patch as Record<string, unknown>)[key] = record[key];
-    }
-  }
+async function restoreSettings(store: ConfigStore, patch: UpdateSettingsRequest): Promise<BackupSettingsOutcome> {
   if (Object.keys(patch).length === 0) {
     return { result: 'skipped', detail: 'it carries no setting an operator may change' };
   }
@@ -663,10 +656,10 @@ export async function restoreBackupZip(
     workspaceConfigs = parsed.data;
   }
 
-  let settingsRaw: unknown;
+  let settingsPatch: UpdateSettingsRequest | undefined;
   const settingsEntry = files[BACKUP_FILES.settings];
   if (settingsEntry !== undefined) {
-    settingsRaw = parseJson(settingsEntry, BACKUP_FILES.settings);
+    const settingsRaw = parseJson(settingsEntry, BACKUP_FILES.settings);
     const checked = settingsFileSchema.safeParse(settingsRaw);
     if (checked.success === false) {
       throw new HttpError(
@@ -674,6 +667,7 @@ export async function restoreBackupZip(
         `Its settings.json is no settings: ${checked.error.issues[0]?.message ?? ''}`,
       );
     }
+    settingsPatch = backupSettingsSchema.parse(settingsRaw);
   }
 
   const { found, skipped } = groupZipSkills(files, readZipModes(new Uint8Array(zip)));
@@ -690,9 +684,9 @@ export async function restoreBackupZip(
   if (workspaceConfigs !== undefined) {
     report.workspaces = await restoreWorkspaces(store, workspaceConfigs);
   }
-  if (settingsEntry !== undefined) {
+  if (settingsPatch !== undefined) {
     report.settings = mayChangeSettings
-      ? await restoreSettings(store, settingsRaw)
+      ? await restoreSettings(store, settingsPatch)
       : { result: 'skipped', detail: PEOPLE_ONLY };
   }
   return report;

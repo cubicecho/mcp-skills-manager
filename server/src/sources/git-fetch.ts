@@ -6,7 +6,7 @@ import { promisify } from 'node:util';
 import type { GitSource } from '@mcp-skills/shared';
 import { HttpStatus, MS_PER_SECOND, SKILL_FILE_DEFAULTS } from '@mcp-skills/shared';
 import { EnvVar, GIT_DEFAULTS } from '../core/defaults.ts';
-import { HttpError } from '../core/errors.ts';
+import { HttpError, isErrnoError } from '../core/errors.ts';
 
 const execFileAsync = promisify(execFile);
 
@@ -57,8 +57,8 @@ async function git(args: string[], options: GitFetchOptions): Promise<string> {
  * @returns The error to throw; a 500 when git is not installed, a 504 when it ran out of time.
  */
 function gitError(err: unknown, status: number, message: string): HttpError {
-  const failure = err as { code?: unknown; stderr?: unknown; killed?: unknown };
-  if (failure.code === 'ENOENT') {
+  const isObject = typeof err === 'object' && err !== null;
+  if (isErrnoError(err, 'ENOENT')) {
     return new HttpError(
       HttpStatus.InternalServerError,
       'git is not installed on the server',
@@ -66,7 +66,7 @@ function gitError(err: unknown, status: number, message: string): HttpError {
     );
   }
   // execFile kills a git that outlives the timeout; the caller's message would blame the repo or the folder.
-  if (failure.killed === true) {
+  if (isObject && 'killed' in err && err.killed === true) {
     return new HttpError(
       HttpStatus.GatewayTimeout,
       `${message}: git gave no answer within ${GIT_DEFAULTS.timeoutMs / MS_PER_SECOND} seconds`,
@@ -74,7 +74,7 @@ function gitError(err: unknown, status: number, message: string): HttpError {
       { cause: err },
     );
   }
-  const stderr = typeof failure.stderr === 'string' ? failure.stderr.trim() : '';
+  const stderr = isObject && 'stderr' in err && typeof err.stderr === 'string' ? err.stderr.trim() : '';
   return new HttpError(status, message, stderr.slice(-GIT_DEFAULTS.stderrTailLength) || undefined, { cause: err });
 }
 

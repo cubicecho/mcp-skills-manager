@@ -128,7 +128,8 @@ const JOINED_NAME_RE = /(?:--?)?[\p{L}\p{N}]+(?:[_./:-][\p{L}\p{N}]+)+|--[\p{L}\
 /** How the heading of a section is joined to the headings it sits under, in the indexed `heading` field. */
 const TRAIL_SEPARATOR = ' › ';
 
-const defaultTokenize = MiniSearch.getDefault('tokenize') as (text: string) => string[];
+/** MiniSearch's own tokenizer, which splits text into words. */
+const defaultTokenize: (text: string) => string[] = MiniSearch.getDefault('tokenize');
 
 /**
  * Splits text into tokens: MiniSearch's words, then every joined name whole.
@@ -176,8 +177,7 @@ function queryTerm(token: string): string | null {
  * @returns The terms, stop words dropped.
  */
 function queryTerms(query: string): string[] {
-  const tokenize = MiniSearch.getDefault('tokenize') as (text: string) => string[];
-  const terms = tokenize(query)
+  const terms = defaultTokenize(query)
     .map(queryTerm)
     .filter((term): term is string => typeof term === 'string' && term.length > 0);
   return [...new Set(terms)];

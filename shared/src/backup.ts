@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { type UpdateSettingsRequest, updateSettingsRequestSchema } from './settings.ts';
+import { updateSettingsRequestSchema } from './settings.ts';
 import { skillSourceSchema } from './skill-source.ts';
 import { workspaceConfigSchema } from './workspace.ts';
 
@@ -78,10 +78,12 @@ export type BackupGitInfo = z.infer<typeof backupGitInfoSchema>;
 export const backupWorkspacesSchema = z.array(workspaceConfigSchema);
 
 /**
- * The setting keys a restore applies, taken from what an operator may change, so a backup
- * never carries `port` onto a target where its environment decides.
+ * The settings a restore applies: the keys of `settings.json` an operator may change, the rest dropped.
+ *
+ * @remarks
+ * A backup never carries `port` onto a target, where its environment decides.
  */
-export const backupSettingsKeys = Object.keys(updateSettingsRequestSchema.shape) as (keyof UpdateSettingsRequest)[];
+export const backupSettingsSchema = z.object(updateSettingsRequestSchema.shape);
 
 /** What one skill's restore came to. */
 export const backupSkillOutcomeSchema = z.object({

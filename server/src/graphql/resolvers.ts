@@ -36,9 +36,9 @@ interface Call<Args> {
  * @returns The resolver.
  */
 export function field<Args = Record<string, never>>(answer: (call: Call<Args>) => unknown): Resolver {
-  return async (parent, args, ctx, info) => {
+  return async (parent, args: Args, ctx, info) => {
     try {
-      return await answer({ parent: parent ?? {}, args: args as Args, ctx, info });
+      return await answer({ parent: parent ?? {}, args, ctx, info });
     } catch (error) {
       throw asGraphQLError(error);
     }
@@ -238,7 +238,7 @@ export const mutations: Readonly<Record<string, Resolver>> = {
   }),
   syncSkill: field<{ id: string }>(async ({ args, ctx }) => {
     const { skill, changed } = await ctx.actions.syncSkill(skillRef(args));
-    return { changed, skillName: skill.name };
+    return { changed, id: skill.id };
   }),
   writeSkillFile: field<{ id: string; input: Input }>(async (call) => {
     const skill = await call.ctx.actions.writeFile(skillRef(call.args), withoutNulls(call.args.input));
@@ -290,8 +290,10 @@ export const mutations: Readonly<Record<string, Resolver>> = {
 
 /** Reads the skill a sync answered with. */
 export const syncedSkill: Resolver = field(({ parent, ctx, info }) => {
-  const { skillName } = parent as { skillName: string };
-  return selectedRow({ ctx, info }, 'skills', ctx.store.requireSkill(skillName).id);
+  if (parent.id === undefined) {
+    throw new Error('A sync answered with no skill');
+  }
+  return selectedRow({ ctx, info }, 'skills', parent.id);
 });
 
 /**
