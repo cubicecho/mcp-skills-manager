@@ -1,5 +1,5 @@
-import { slugSchema } from '@mcp-skills/shared';
 import { useState } from 'react';
+import { validateSkillId } from '@/components/domain/skill/import-status';
 import { PathPromptDialog } from '@/components/domain/skill/path-prompt-dialog';
 import { Button } from '@/components/ui/button';
 import { Pencil } from '@/components/ui/icons';
@@ -36,10 +36,7 @@ export function RenameButton({
             label: 'Skill id',
             initial: skill.name,
             submitLabel: 'Rename',
-            validate: (value) =>
-              slugSchema.safeParse(value).success
-                ? undefined
-                : 'Must be a lowercase slug (letters, digits, dots, dashes, underscores).',
+            validate: (value) => validateSkillId({ value }),
             onSubmit: async (next) => {
               const result = await reported(
                 update.mutateAsync({ name: next, baseVersion: skill.version }),

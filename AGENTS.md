@@ -160,7 +160,7 @@ A monorepo of npm workspaces; its packages and folders are in the [map](_agents/
 - [Decisions](_agents/decisions/): why things are the way they are.
 - [Conventions](_agents/conventions.md): where this project differs from the shared coding standards. These override
   them.
-- [Traps](_agents/traps.md): read before changing GraphQL subscriptions, logging, or how names are sorted.
+- [Traps](_agents/traps.md): read before changing GraphQL subscriptions or logging.
 
 ## Commands
 
@@ -199,7 +199,7 @@ npm run db:up / db:down  # a local Postgres (docker-compose.dev.yml)
 
 | Choice | Why |
 | --- | --- |
-| **Biome** | Single formatter+linter on the org config: `useImportType`, `noUnusedImports`, `useBlockStatements`, `noMagicNumbers`, kebab-case filenames, and `raw-error-log.grit` (log an error only through `loggableError`). Negate with `!`, never `=== false` (`coding-standards` P20). Vendored cubeui files are excluded |
+| **Biome** | Single formatter+linter on the org config: `useImportType`, `noUnusedImports`, `useBlockStatements`, `noMagicNumbers`, kebab-case filenames, `raw-error-log.grit` (log an error only through `loggableError`), and `name-order.grit` (sort with `byText` or `byName` from `shared/src/order.ts`; no `localeCompare`, no bare `sort()`, outside tests). Negate with `!`, never `=== false` (`coding-standards` P20). Vendored cubeui files are excluded |
 | **Express 5 + `@cubicecho/mcp-host` (MCP SDK 2)** | `/mcp` is served through two mcp-host doors from one factory (`SkillDoors` in `gateway/skill-doors.ts`, closed on shutdown): a stateless one, serving 2026-07-28 requests per request (`server/discover` among them) and 2025-era ones without sessions, and a live one with `legacy: 'sessions'`, which keeps a session per 2025-era client. mcp-host fixes how 2025 clients are served when a door is built, so the router picks the live door per request while `httpLiveUpdates` is on (always on the daemon). A session is usable only by the credential that opened it and closes with it. A store change is pushed through the live door: list changes by `notify` to sessions and `subscriptions/listen` streams, `resources/updated` to each session that subscribed through `sessions.server(id)`. Import SDK names from mcp-host; the app lists no `@modelcontextprotocol/server` or `/node`, which mcp-host installs as its peers. The CLI entry (`server/src/cli.ts`) bridges stdio to a local daemon's `/mcp` through `@cubicecho/mcp-daemon`. One `McpServer` per request or session, its handlers low-level ones on `.server`. Tests run on both eras with `BOTH_ERAS` from `@cubicecho/mcp-host/testing`; `@modelcontextprotocol/client` is for the tests and the prompt hook |
 | **Drizzle `1.0.0-rc.5`** | Everything that is kept. Two entry points, never a fallback between them: `index.ts` (Docker) requires `DATABASE_URL` — a Postgres 18+ URL (`db/postgres.ts`), or `local` for the embedded PGlite under `DATA_DIR` (`db/pglite.ts`, imported only on that branch); `cli.ts` (the bin) opens PGlite in `DATA_DIR/pg` and ignores `DATABASE_URL`, since an agent may run in a project that sets its own. PGlite is pinned: its Postgres major must equal compose's, as it holds users' data. Boot refuses a database with migrations it does not know |
 | **graphql-yoga 6 + @vantreeseba/drizzle-graphql** | `/graphql`: reads generated from the tables, no generated write; every mutation is hand-written in `server/src/graphql/resolvers.ts` |
@@ -266,12 +266,13 @@ dir holds only its database and session secret.
 
 **Frontmatter parses leniently** (`.passthrough()`), so unknown keys survive round-trips.
 
-**Skill names are slugs:** `^[a-z0-9][a-z0-9._-]*$`, max 64. Names double as
-tool names (dots sanitized to `_` for the MCP tool name; when two served skills
-sanitize to one name the later is numbered `<tool>__2` — `skillToolNames` in
-`server/src/skills/skill-view.ts`) and resource URIs
-(`skill://<name>`). A skill read from files is named by its frontmatter `name` when
-that is a valid slug, else by its file or folder; one with neither is skipped with a
+**Skill names are valid tool names:** `^[a-z0-9][a-z0-9_-]*$`, max 64 (`skillNameSchema` in
+`shared/src/skill-name.ts`), since a skill's name is its MCP tool name as it stands, and its resource URI
+(`skill://<name>`). A workspace's slug may also hold dots (`slugSchema`): it is only a URL. A name that comes in with a
+skill (files, git, a backup, an older command) is read with `importedSkillNameSchema`, which turns dots into `_`; a
+title becomes a name through `skillNameFromTitle`, where they become `-`; a name typed or sent with a dot is refused.
+A skill read from files is named by its frontmatter `name` when
+that is a slug, else by its file or folder; one with neither is skipped with a
 warning, and of two with one name the first (sorted) is kept — never crash the import.
 
 **Frontend:** shadcn/ui primitives in `app/src/components/ui/` (no app logic

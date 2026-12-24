@@ -1,4 +1,4 @@
-import { slugSchema } from '@mcp-skills/shared';
+import { SKILL_NAME_RULE, skillNameSchema } from '@mcp-skills/shared';
 
 /** What the new-skill dialog needs from a tab's form to draw, and guard, the submit button it owns. */
 export interface ImportStatus {
@@ -18,10 +18,8 @@ export const IDLE_IMPORT: ImportStatus = { ready: false, pending: false, dirty: 
  *
  * @param field - The field's state.
  * @param field.value - The id as typed.
- * @returns The error to show, or `undefined` for a valid slug.
+ * @returns The error to show, or `undefined` for a valid id.
  */
 export function validateSkillId({ value }: { value: string }): string | undefined {
-  return slugSchema.safeParse(value).success
-    ? undefined
-    : 'Must be a lowercase slug (letters, digits, dots, dashes, underscores).';
+  return skillNameSchema.safeParse(value).success ? undefined : `Must be ${SKILL_NAME_RULE}.`;
 }

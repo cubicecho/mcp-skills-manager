@@ -125,6 +125,37 @@ describe('export and import', () => {
     expect(lines.join('\n')).not.toContain('s3cret');
   });
 
+  it('imports dotted names with underscores, keeping the first of two that then share one', async () => {
+    await mkdir(path.join(dir, 'code.review'), { recursive: true });
+    await writeFile(path.join(dir, 'code.review/SKILL.md'), 'by folder');
+    await writeFile(path.join(dir, 'commit.messages.md'), '---\nname: commit.messages\n---\n\ndotted\n');
+    await writeFile(path.join(dir, 'commit_messages.md'), 'underscored');
+    await run(storeVault(temp.store), 'import');
+    expect(temp.store.getSkills().map((skill) => skill.name)).toEqual([
+      'code_review',
+      'commit_messages',
+      'getting-started',
+      'guide',
+    ]);
+    const skipped = lines.filter((line) => line.includes('already provides the name "commit_messages"'));
+    expect(skipped).toHaveLength(1);
+  });
+
+  it('says when a declared name was changed', async () => {
+    await mkdir(dir);
+    await writeFile(path.join(dir, 'a.md'), '---\nname: a.b\n---\n\nb\n');
+    expect(await run(storeVault(temp.store), 'import')).toBe(0);
+    expect(lines).toContain('a_b: without the value of "name" as it is written');
+    expect(await run(storeVault(temp.store), 'import')).toBe(0);
+    expect(lines.at(-1)).toContain('1 unchanged');
+  });
+
+  it('takes a dotted name from an older command', async () => {
+    const bundle = { name: 'a.b', format: 'file' as const, document: 'body', files: [], folders: [] };
+    expect(await httpVault(`${base}/api/transfer`, apiKey).load(bundle, false)).toBe('added');
+    expect(temp.store.getSkill('a_b')?.body).toBe('body');
+  });
+
   it('never leaves a skill in both layouts', async () => {
     await mkdir(dir);
     await writeFile(path.join(dir, 'guide.md'), 'someone else’s');

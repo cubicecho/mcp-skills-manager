@@ -12,18 +12,18 @@ import type {
 } from '@mcp-skills/shared';
 import {
   ApiErrorCode,
+  byName,
   HttpStatus,
   normalizeTags,
   SkillChange,
   settingsFileSchema,
-  slugSchema,
+  skillNameSchema,
   workspaceConfigSchema,
 } from '@mcp-skills/shared';
 import { type Zippable, zipSync } from 'fflate';
 import { STORE_DEFAULTS } from '../core/defaults.ts';
 import { HttpError } from '../core/errors.ts';
 import type { DB, Transaction } from '../db/database.ts';
-import { byName } from '../skills/skill-name.ts';
 import { fetchGitFolder, type SkillSourceFetcher } from '../sources/git-fetch.ts';
 import { SkillSync } from '../sources/skill-sync.ts';
 import * as records from './records.ts';
@@ -358,7 +358,9 @@ function isSameFiles(a: SkillBundle, b: SkillBundle): boolean {
     return isUntold || file.executable === other.executable;
   };
   const hasSameFiles = a.files.length === b.files.length && a.files.every(isSame);
-  return hasSameFiles && [...a.folders].sort().join('\n') === [...b.folders].sort().join('\n');
+  return (
+    hasSameFiles && a.folders.length === b.folders.length && a.folders.every((folder) => b.folders.includes(folder))
+  );
 }
 
 /**
@@ -724,7 +726,7 @@ export class ConfigStore extends EventEmitter<{ change: [ConfigState]; usage: []
   }): Promise<Skill> {
     return this.addSkill(
       {
-        name: slugSchema.parse(input.name),
+        name: skillNameSchema.parse(input.name),
         format: input.format ?? 'file',
         description: input.description,
         body: savedBody(input.body),
@@ -837,7 +839,7 @@ export class ConfigStore extends EventEmitter<{ change: [ConfigState]; usage: []
    */
   async updateSkill(ref: SkillRef, patch: UpdateSkillRequest): Promise<Skill> {
     const { baseVersion, global, readOnly } = patch;
-    const rename = patch.name === undefined ? undefined : slugSchema.parse(patch.name);
+    const rename = patch.name === undefined ? undefined : skillNameSchema.parse(patch.name);
     const edit = async (locked: LockedSkill, tx: Transaction): Promise<SkillContent> => {
       const { content, row } = locked;
       await this.requireFresh(tx, locked, baseVersion, (base, current) => isFreshDocument(patch, base, current));
@@ -960,7 +962,7 @@ export class ConfigStore extends EventEmitter<{ change: [ConfigState]; usage: []
     /** The version of it the caller saw. */
     baseVersion?: number;
   }): Promise<Skill> {
-    const name = slugSchema.parse(input.name);
+    const name = skillNameSchema.parse(input.name);
     const bundle = uploadedBundle({ ...input, name });
     const existing = this.skills.get(name);
     const { replacedId, baseVersion } = input;
@@ -1022,7 +1024,7 @@ export class ConfigStore extends EventEmitter<{ change: [ConfigState]; usage: []
    * @returns What it came to; `differs` when there is such a skill and it is not to be replaced.
    */
   async loadBundle(bundle: SkillBundle, isReplacing: boolean): Promise<LoadResult> {
-    const name = slugSchema.parse(bundle.name);
+    const name = skillNameSchema.parse(bundle.name);
     const existing = this.getSkill(name);
     if (existing === undefined) {
       await this.addBundle(bundle, SkillChange.Imported);

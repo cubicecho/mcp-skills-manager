@@ -3,7 +3,7 @@ import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import type { GitSource } from '@mcp-skills/shared';
-import { HttpStatus, slugify, slugSchema } from '@mcp-skills/shared';
+import { HttpStatus, importedSkillNameSchema, slugify } from '@mcp-skills/shared';
 import { type ParsedDocument, parseDocument } from '../config/skill-content.ts';
 import { readSkillFiles, type SkillBundle } from '../config/skill-dir.ts';
 import { SKILL_FILE } from '../config/skill-layout.ts';
@@ -80,14 +80,14 @@ export class SkillSync {
    *
    * @param source - Where the folder was fetched from.
    * @param fetched - The skill there.
-   * @returns The name, a valid slug. Throws HttpError 400 when neither the declared name nor the derived one is.
+   * @returns The name, a valid one. Throws HttpError 400 when neither the declared name nor the derived one is.
    */
   sourceSkillName(source: GitSource, fetched: FetchedSkill): string {
     if (fetched.document.name !== undefined) {
       return fetched.document.name;
     }
     const basename = (source.path ?? source.repo.replace(/\.git$/, '')).split(/[/:]/).pop() ?? '';
-    const derived = slugSchema.safeParse(slugify(basename));
+    const derived = importedSkillNameSchema.safeParse(slugify(basename));
     if (!derived.success) {
       throw new HttpError(
         HttpStatus.BadRequest,

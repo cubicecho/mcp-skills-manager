@@ -314,8 +314,9 @@ supporting files (`reference.md`, scripts, templates). Supporting files are
 listed on the skill and referenced in the rendered tool output so the agent
 knows they exist.
 
-The frontmatter `name` must be a slug: lowercase letters, digits, `.`, `_`, `-`
-(max 64 chars). `description` is surfaced as the MCP tool/resource description.
+The frontmatter `name` holds lowercase letters, digits, `_` and `-`, starts with a
+letter or digit (max 64 chars), and is also the MCP tool name. A dot in the name of a skill
+brought in from files, a git repo or a backup becomes `_`. `description` is surfaced as the MCP tool/resource description.
 An optional `tags` key (a comma-separated string or a YAML list) organises
 skills and feeds the `search_skills` filter. `readonly: true` stops agents from
 modifying the skill over MCP (people and scripts still can).
@@ -598,6 +599,19 @@ alone. **Other accounts on the same computer can reach it too**: on a shared one
 trusts the network with `SECURE_LOCAL_NET=true`.
 
 ### Upgrading
+
+#### From 5.x to 6
+
+A skill's name may no longer hold a dot, so that it is always a valid tool name. The first start renames the skills that
+have one: `commit.messages` becomes `commit_messages`, or `commit_messages__2` when that is taken. Versions, files, usage
+and workspaces follow. What changes for you:
+
+- `load_skill` calls, `skill://` addresses, scripts and skill texts that use a dotted name must use the new one. Texts
+  are not rewritten.
+- In per-skill mode, a tool that was numbered because two names collided may have another number.
+- Folders, git repos and backups with dotted names still import, under the new names. Of two that then share one, the
+  first is kept and the other is reported as skipped.
+- Workspace addresses may still hold dots.
 
 #### From 4.x to 5
 

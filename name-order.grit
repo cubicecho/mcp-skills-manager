@@ -1,0 +1,18 @@
+language js(typescript)
+
+or {
+    or { `$value.localeCompare($...)`, `$value?.localeCompare($...)` } as $call where {
+        register_diagnostic(
+            span = $call,
+            message = "Compare text with byText, or named things with byName, from @mcp-skills/shared. Two orders give two answers to which skill keeps a name.",
+            severity = "error"
+        )
+    },
+    or { `$value.sort()`, `$value?.sort()`, `$value.toSorted()`, `$value?.toSorted()` } as $call where {
+        register_diagnostic(
+            span = $call,
+            message = "Give the sort an order: byText for text, byName for named things, from @mcp-skills/shared. A bare sort uses code-unit order, which is not the order of names.",
+            severity = "error"
+        )
+    }
+}

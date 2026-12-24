@@ -276,6 +276,15 @@ describe('a backup’s git links', () => {
     expect(temp.store.requireSkill('upstream').source?.repo).toBe(REPO);
   });
 
+  it('links a skill whose folder has a dot in its name under the converted one', async () => {
+    const entries = entriesOf(await buildBackupZip(temp.store, 'skills', SERVER_VERSION));
+    const { 'upstream/git-info.json': link, ...rest } = entries;
+    const zip = Buffer.from(zipSync({ ...rest, 'up.stream/git-info.json': link ?? new Uint8Array() }));
+    const report = await restoreBackupZip(temp.store, zip, KEEPING);
+    expect(report.skills).toContainEqual({ name: 'up_stream', result: 'added' });
+    expect(temp.store.requireSkill('up_stream').source?.repo).toBe(REPO);
+  });
+
   it('fails one skill whose repo is unreachable, and the rest go on', async () => {
     const zip = await buildBackupZip(temp.store, 'all', SERVER_VERSION);
     await temp.store.deleteSkill('upstream');
@@ -384,6 +393,30 @@ describe('an archive that is no backup', () => {
     expect(byName.get('second')).toMatchObject({ result: 'skipped' });
     expect(byName.get('both')).toMatchObject({ result: 'skipped' });
     expect(backupImportFailed(report)).toBe(false);
+  });
+
+  it('restores a backup whose names hold dots, its workspaces following the new names', async () => {
+    const zip = zipOf({
+      [BACKUP_FILES.manifest]: manifestOf(),
+      'a.b.md': '---\nname: a.b\n---\n\ndotted\n',
+      'a_b.md': '---\nname: a_b\n---\n\nunderscored\n',
+      'code.review/SKILL.md': 'by folder',
+      [BACKUP_FILES.workspaces]: JSON.stringify([
+        { name: 'Release', slug: 'v1.2', skills: ['code.review', 'a.b', 'a_b'] },
+      ]),
+    });
+    const report = await restoreBackupZip(temp.store, zip, KEEPING);
+    expect(report.skills.filter((skill) => skill.result === 'added').map((skill) => skill.name)).toEqual([
+      'a_b',
+      'code_review',
+    ]);
+    expect(report.skills.filter((skill) => skill.result === 'skipped')).toEqual([
+      { name: expect.any(String), result: 'skipped', detail: expect.stringContaining('provides the name "a_b"') },
+    ]);
+    expect(temp.store.getWorkspace('v1.2')?.skills).toEqual(['code_review', 'a_b']);
+    expect((await restoreBackupZip(temp.store, zip, KEEPING)).workspaces).toEqual([
+      { slug: 'v1.2', result: 'unchanged' },
+    ]);
   });
 
   it('takes a lone .md as a file skill', async () => {

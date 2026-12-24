@@ -37,15 +37,3 @@ so a trap can no longer happen, remove its entry.
 - **Where:** `server/src/core/errors.ts::loggableError`, `server/src/auth/log.ts` · Biome's
   `raw-error-log.grit` refuses a raw `errorMessage(err)` in a log call · The CI `boot` job fails
   when a secret it made appears in the log (`.github/workflows/ci.yml`)
-
-## Two orders for names give two answers to which skill keeps a name
-
-- **Symptom:** of two skills whose names differ only in `.`, `-` or `_`, one keeps the bare tool or
-  prompt name in one place and the other elsewhere.
-- **Cause:** names were sorted in code-unit order in one place and with `localeCompare` in
-  another (`86b0b65`).
-- **Avoid it by:** ordering skills, tool names, prompt names and file paths on the server only with
-  `server/src/skills/skill-name.ts::byName` (or its `ORDER_LOCALE`). A bare `sort()` is safe only
-  where the order decides nothing, such as comparing two sets.
-- **Where:** `server/src/skills/skill-name.ts::byName`, `server/src/skills/skill-view.ts::skillToolNames`,
-  `server/src/gateway/skill-prompts.ts::listPromptRefs` · Tracked as: #75

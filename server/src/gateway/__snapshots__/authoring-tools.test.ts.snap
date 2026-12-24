@@ -34,7 +34,7 @@ exports[`MCP authoring tools > advertises the same tool definitions on the root 
           "type": "boolean",
         },
         "name": {
-          "description": "Skill slug: lowercase alphanumerics, dots, dashes, underscores.",
+          "description": "Skill slug: lowercase letters, digits, dashes, underscores; must start with a letter or digit.",
           "type": "string",
         },
         "tags": {
@@ -181,7 +181,7 @@ exports[`MCP authoring tools > advertises the same tool definitions on the root 
           "type": "string",
         },
         "new_name": {
-          "description": "New slug (lowercase alphanumerics, dots, dashes, underscores).",
+          "description": "New slug (lowercase letters, digits, dashes, underscores; must start with a letter or digit).",
           "type": "string",
         },
         "skill_id": {
@@ -477,7 +477,7 @@ exports[`MCP authoring tools > advertises the same tool definitions on the root 
           "type": "boolean",
         },
         "name": {
-          "description": "Skill slug: lowercase alphanumerics, dots, dashes, underscores.",
+          "description": "Skill slug: lowercase letters, digits, dashes, underscores; must start with a letter or digit.",
           "type": "string",
         },
         "tags": {
@@ -624,7 +624,7 @@ exports[`MCP authoring tools > advertises the same tool definitions on the root 
           "type": "string",
         },
         "new_name": {
-          "description": "New slug (lowercase alphanumerics, dots, dashes, underscores).",
+          "description": "New slug (lowercase letters, digits, dashes, underscores; must start with a letter or digit).",
           "type": "string",
         },
         "skill_id": {

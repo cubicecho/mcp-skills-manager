@@ -43,14 +43,14 @@ function parseBaseVersion(baseVersion: unknown): number | undefined {
  *
  * @param request - The parsed request, carrying an optional name and title.
  * @param action - Verb used in the error message.
- * @returns A valid skill slug. Throws 400 when the request yields none.
+ * @returns A valid skill name. Throws 400 when the request yields none.
  */
 function requireSkillName(request: { name?: string; title?: string }, action: 'create' | 'import'): string {
   const name = resolveSkillName(request.name, request.title);
   if (!name) {
     throw new HttpError(HttpStatus.BadRequest, `A "name" or "title" is required to ${action} a skill`);
   }
-  // An explicit name was checked at the request boundary, and a slugified title is a slug by construction.
+  // An explicit name was checked at the request boundary, and one derived from a title is valid by construction.
   return name;
 }
 

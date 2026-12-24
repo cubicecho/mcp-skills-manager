@@ -1,3 +1,4 @@
+import { byName, byText } from '@mcp-skills/shared';
 import type { SkillSummary } from '@/lib/api';
 
 /** The scope filter's choices, with the label each shows. */
@@ -71,12 +72,12 @@ export function filterAndSort(skills: SkillSummary[], filters: SkillListFilters)
   });
   return matched.sort((a, b) => {
     if (sort === 'updated') {
-      return b.updatedAt.localeCompare(a.updatedAt);
+      return byText(b.updatedAt, a.updatedAt);
     }
     if (sort === 'used') {
-      return b.usage.count - a.usage.count || a.name.localeCompare(b.name);
+      return b.usage.count - a.usage.count || byName(a, b);
     }
-    return a.name.localeCompare(b.name);
+    return byName(a, b);
   });
 }
 
@@ -87,5 +88,5 @@ export function filterAndSort(skills: SkillSummary[], filters: SkillListFilters)
  * @returns Each tag once, sorted, so the filter dropdown keeps a stable order.
  */
 export function collectTags(skills: SkillSummary[]): string[] {
-  return [...new Set(skills.flatMap((skill) => skill.tags))].sort((a, b) => a.localeCompare(b));
+  return [...new Set(skills.flatMap((skill) => skill.tags))].sort(byText);
 }

@@ -4,9 +4,8 @@ import { existsSync } from 'node:fs';
 import { mkdir, readdir, readFile, stat } from 'node:fs/promises';
 import path from 'node:path';
 import type { SkillFormat } from '@mcp-skills/shared';
-import { slugSchema } from '@mcp-skills/shared';
+import { byName, importedSkillNameSchema } from '@mcp-skills/shared';
 import { errorMessage, isErrnoError } from '../core/errors.ts';
-import { byName } from '../skills/skill-name.ts';
 import { writeBufferAtomic } from './atomic-file.ts';
 import { parseDocument, requireStorable } from './skill-content.ts';
 import { isBinary, toPosix, walkEntries } from './skill-files.ts';
@@ -164,9 +163,9 @@ async function readBundle(
   const basename = skillFolder({ path: relPath, format });
   const parsed = parseDocument(document);
   requireStorable(parsed);
-  const name = parsed.name ?? basename;
-  if (slugSchema.safeParse(name).success === false) {
-    throw new Error(`name "${name}" is not a valid slug (set a valid \`name\` in its frontmatter)`);
+  const name = parsed.name ?? importedSkillNameSchema.safeParse(basename).data;
+  if (name === undefined) {
+    throw new Error(`name "${basename}" is not a valid slug (set a valid \`name\` in its frontmatter)`);
   }
   const { omitted, ...rest } =
     format === 'dir'

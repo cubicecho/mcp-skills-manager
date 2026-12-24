@@ -1,12 +1,18 @@
 import type { Tool, ToolAnnotations } from '@cubicecho/mcp-host';
 import type { AuthoringToolName, Skill } from '@mcp-skills/shared';
-import { fileEncodingSchema, skillFormatSchema, skillRelPathSchema, slugSchema } from '@mcp-skills/shared';
+import {
+  fileEncodingSchema,
+  SKILL_NAME_RULE,
+  skillFormatSchema,
+  skillNameSchema,
+  skillRelPathSchema,
+} from '@mcp-skills/shared';
 import { z } from 'zod';
 import type { ConfigStore, SkillRef } from '../config/store.ts';
 import { errorDetailMessage, HttpError } from '../core/errors.ts';
 import { applyReplacements, type Replacement } from '../skills/replacements.ts';
 import { resolveSkillName } from '../skills/skill-name.ts';
-import { bundledFiles, skillToolName, skillToolNames } from '../skills/skill-view.ts';
+import { bundledFiles } from '../skills/skill-view.ts';
 import { READ_ONLY_HINTS } from './meta-tools.ts';
 import { versionNote } from './skill-render.ts';
 
@@ -156,11 +162,10 @@ function parseArgs<T>(schema: z.ZodType<T>, args: Record<string, unknown>): T {
  *
  * @param skill - The skill just authored.
  * @param workspaceSlug - The workspace whose endpoint authored it, if any.
- * @param toolName - The tool the endpoint serves the skill under.
  * @returns Two sentences: where the skill is visible, then how to load it.
  */
-function whereVisible(skill: Skill, workspaceSlug: string | undefined, toolName: string): string {
-  const load = `Load it by calling the tool named "${toolName}".`;
+function whereVisible(skill: Skill, workspaceSlug: string | undefined): string {
+  const load = `Load it by calling the tool named "${skill.name}".`;
   const parts = [
     skill.global ? 'served globally on the root /mcp endpoint' : 'hidden from the root /mcp endpoint (global:false)',
   ];
@@ -185,7 +190,7 @@ function fileSummary(skill: Skill): string {
 }
 
 const createArgs = z.object({
-  name: slugSchema.optional(),
+  name: skillNameSchema.optional(),
   title: z.string().optional(),
   description: z.string().optional(),
   body: z.string().optional(),
@@ -250,15 +255,6 @@ export function buildAuthoringTools(deps: AuthoringDeps): AuthoringTool[] {
     const workspace = store.getWorkspace(workspaceSlug);
     return workspace ? store.getSkillsForWorkspace(workspace) : [];
   };
-
-  /**
-   * Names the tool this endpoint serves a skill under, which is numbered when another skill holds the bare name.
-   *
-   * @param skill - The skill just authored; one the endpoint does not serve gets its bare tool name.
-   * @returns The tool name.
-   */
-  const toolNameOf = (skill: Skill): string =>
-    skillToolNames(servedSkills()).get(skill.name) ?? skillToolName(skill.name);
 
   /**
    * Refuses, on a workspace endpoint, a skill that workspace does not serve: the endpoint authors its own set only.
@@ -448,7 +444,7 @@ export function buildAuthoringTools(deps: AuthoringDeps): AuthoringTool[] {
         inputSchema: {
           type: 'object',
           properties: {
-            name: { ...JSON_STRING, description: 'Skill slug: lowercase alphanumerics, dots, dashes, underscores.' },
+            name: { ...JSON_STRING, description: `Skill slug: ${SKILL_NAME_RULE}.` },
             title: {
               ...JSON_STRING,
               description: 'Free-form title; a slug is derived from it when `name` is omitted.',
@@ -478,7 +474,7 @@ export function buildAuthoringTools(deps: AuthoringDeps): AuthoringTool[] {
       },
       args: createArgs,
       run: async (input) => {
-        // An explicit name was checked with the arguments, and a slugified title is a slug by construction.
+        // An explicit name was checked with the arguments, and one derived from a title is valid by construction.
         const name = resolveSkillName(input.name, input.title);
         if (!name) {
           throw new Error('Provide a "name" or a "title" to create a skill');
@@ -498,7 +494,7 @@ export function buildAuthoringTools(deps: AuthoringDeps): AuthoringTool[] {
         if (workspaceSlug) {
           await guard(() => store.addSkillToWorkspace(workspaceSlug, name));
         }
-        return `Created skill "${skill.name}" (${skill.format}; ${versionNote(skill)}). ${whereVisible(skill, workspaceSlug, toolNameOf(skill))}`;
+        return `Created skill "${skill.name}" (${skill.format}; ${versionNote(skill)}). ${whereVisible(skill, workspaceSlug)}`;
       },
     }),
     skillTool({
@@ -547,7 +543,7 @@ export function buildAuthoringTools(deps: AuthoringDeps): AuthoringTool[] {
             baseVersion: input.base_version,
           }),
         );
-        return `Updated skill "${skill.name}" (${versionNote(skill)}). ${whereVisible(skill, workspaceSlug, toolNameOf(skill))} ${fileSummary(skill)}`;
+        return `Updated skill "${skill.name}" (${versionNote(skill)}). ${whereVisible(skill, workspaceSlug)} ${fileSummary(skill)}`;
       },
     }),
     skillTool({
@@ -619,7 +615,7 @@ export function buildAuthoringTools(deps: AuthoringDeps): AuthoringTool[] {
           type: 'object',
           properties: {
             name: { ...JSON_STRING, description: 'Current slug of the skill.' },
-            new_name: { ...JSON_STRING, description: 'New slug (lowercase alphanumerics, dots, dashes, underscores).' },
+            new_name: { ...JSON_STRING, description: `New slug (${SKILL_NAME_RULE}).` },
           },
           required: ['name', 'new_name'],
           additionalProperties: false,
@@ -629,13 +625,13 @@ export function buildAuthoringTools(deps: AuthoringDeps): AuthoringTool[] {
       args: renameArgs,
       target: { skill: (input) => input.name, access: 'write' },
       run: async (input, ref) => {
-        const target = slugSchema.safeParse(input.new_name);
+        const target = skillNameSchema.safeParse(input.new_name);
         if (!target.success) {
-          throw new Error(`Invalid skill name "${input.new_name}"`);
+          throw new Error(`Invalid skill name "${input.new_name}": ${SKILL_NAME_RULE}`);
         }
         // The store points every workspace that listed the skill at its new name.
         const skill = await guard(() => store.renameSkill(ref, target.data));
-        return `Renamed skill "${input.name}" to "${skill.name}". ${whereVisible(skill, workspaceSlug, toolNameOf(skill))}`;
+        return `Renamed skill "${input.name}" to "${skill.name}". ${whereVisible(skill, workspaceSlug)}`;
       },
     }),
     skillTool({

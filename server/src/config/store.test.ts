@@ -627,6 +627,14 @@ describe('ConfigStore git-linked skills', () => {
     });
   });
 
+  it('turns the dots of an upstream name into underscores, declared or taken from the folder', async () => {
+    upstream.files['SKILL.md'] = '---\nname: commit.messages\n---\n\nv1\n';
+    expect((await temp.store.importSkillFromSource({ source })).name).toBe('commit_messages');
+    upstream.files['SKILL.md'] = 'no frontmatter\n';
+    const skill = await temp.store.importSkillFromSource({ source: { ...source, path: 'skills/Fancy.Skill' } });
+    expect(skill.name).toBe('fancy_skill');
+  });
+
   it('syncs to the newest copy, dropping stale files and reporting whether anything moved', async () => {
     await temp.store.importSkillFromSource({ source });
     expect((await temp.store.syncSkill('demo')).changed).toBe(false);

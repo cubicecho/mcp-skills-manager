@@ -5,6 +5,7 @@ import {
   type BackupReport,
   type BackupScope,
   backupReportSchema,
+  byName,
   fileEncodingSchema,
   type GitSource,
   HttpStatus,
@@ -243,7 +244,7 @@ export async function updateSettings(input: UpdateSettingsInput) {
  */
 export async function listSkills(): Promise<SkillSummary[]> {
   const rows = await readAll(PAGE_DEFAULTS.skills, async (page) => (await execute(SkillsDocument, page)).skills);
-  return rows.map(toSummary).sort((a, b) => a.name.localeCompare(b.name));
+  return rows.map(toSummary).sort(byName);
 }
 
 /**
@@ -480,7 +481,7 @@ export async function listWorkspaces() {
         .sort((a, b) => a.position - b.position)
         .flatMap(({ skill }) => skill ?? []),
     }))
-    .sort((a, b) => a.name.localeCompare(b.name));
+    .sort(byName);
 }
 
 /** A workspace with its skills, in order. */

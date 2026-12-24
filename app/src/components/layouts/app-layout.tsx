@@ -1,3 +1,4 @@
+import { byName } from '@mcp-skills/shared';
 import { createLink, useLocation, useMatchRoute, useRouter } from '@tanstack/react-router';
 import { useEffect, useState } from 'react';
 import { BookMarked } from '@/components/app-icons';
@@ -143,7 +144,7 @@ function SkillNav() {
   const matchRoute = useMatchRoute();
   const skills = useSkills();
   const [newOpen, setNewOpen] = useState(false);
-  const list = [...(skills.data ?? [])].sort((a, b) => a.name.localeCompare(b.name));
+  const list = [...(skills.data ?? [])].sort(byName);
 
   return (
     <>

@@ -64,7 +64,7 @@ in a folder, with its tests beside it.
 | `server/src/test/` | Test helpers: a temp store, a test database, a fake OIDC provider, sign-in, tool results |
 | `server/src/test/fixtures/` | An old data dir the bin's tests start on |
 | `server/drizzle/` | The committed migrations, applied on boot |
-| `shared/src/` | One schema module per concept (skill, workspace, settings, skill source, prompt, backup, slug), request bodies (`api.ts`) and limits (`defaults.ts`) |
+| `shared/src/` | One schema module per concept (skill, skill name, workspace, settings, skill source, prompt, backup, slug), request bodies (`api.ts`), limits (`defaults.ts`) and the one order names and text are sorted in (`order.ts`) |
 | `app/src/routes/` | One file per page, TanStack Router's file-based routes |
 | `app/src/components/domain/` | The app's own components, by concept: `auth/`, `backup/`, `skill/`, `skill/editor/`, `workspace/` |
 | `app/src/components/layouts/` | The app's page frame and the sign-in gate |

@@ -1,4 +1,4 @@
-import { HttpStatus } from '@mcp-skills/shared';
+import { HttpStatus, SKILL_NAME_RULE } from '@mcp-skills/shared';
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import { expect, userEvent, waitFor, within } from 'storybook/test';
 import { skillRow } from '@/storybook/fixtures';
@@ -40,8 +40,8 @@ export const Renames: Story = {
 
 export const RefusesWhatIsNoSlug: Story = {
   play: async ({ canvasElement }) => {
-    const body = await rename(canvasElement, 'Not A Slug');
-    await expect(await body.findByText(/Must be a lowercase slug/)).toBeVisible();
+    const body = await rename(canvasElement, 'commit.messages');
+    await expect(await body.findByText(`Must be ${SKILL_NAME_RULE}.`)).toBeVisible();
     await expect(apiRequest).not.toHaveBeenCalled();
   },
 };

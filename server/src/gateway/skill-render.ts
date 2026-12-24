@@ -1,4 +1,4 @@
-import type { Skill, SkillToolMode } from '@mcp-skills/shared';
+import type { Skill } from '@mcp-skills/shared';
 import { normalizeTags } from '@mcp-skills/shared';
 import type { Passage, SkillHit } from '../skills/search-index.ts';
 import { BODY_PATH } from '../skills/search-index.ts';
@@ -99,21 +99,16 @@ const DATE_CHARS = '2026-01-01'.length;
  * Renders one catalogue line: the metadata an agent needs to decide whether to load a skill, never the body.
  *
  * @param skill - The skill the line is for.
- * @param mode - How the endpoint advertises skills; a per-skill tool name is only shown under `per-skill`.
- * @param toolNames - Tool name by skill name, for every skill the endpoint serves.
  * @returns The line, as `name [#tags] (notes): description`.
  */
-function indexLine(skill: Skill, mode: SkillToolMode, toolNames: ReadonlyMap<string, string>): string {
+function indexLine(skill: Skill): string {
   const tags = skill.tags.length > 0 ? ` [${skill.tags.map((tag) => `#${tag}`).join(' ')}]` : '';
-  const toolName = toolNames.get(skill.name) ?? skill.name;
-  const loadsUnderAnotherName = mode === 'per-skill' && toolName !== skill.name;
   // Flagged so an agent knows up front that the authoring tools will refuse this skill — because a
   // human marked it read-only, or because its content is owned by a git source.
   const authoringIsRefused = skill.readOnly || skill.source !== undefined;
   const files = bundledFiles(skill).map((file) => file.path);
   const meta = skillMeta(skill);
   const notes = [
-    ...(loadsUnderAnotherName ? [`tool ${toolName}`] : []),
     ...(authoringIsRefused ? ['read-only'] : []),
     ...(files.length > 0 ? [`files: ${files.join(', ')}`] : []),
     ...(meta.allowedTools ? [`allowed tools: ${meta.allowedTools.join(', ')}`] : []),
@@ -129,18 +124,16 @@ function indexLine(skill: Skill, mode: SkillToolMode, toolNames: ReadonlyMap<str
  * Renders the catalogue the index and search tools answer with: a line that counts the skills, then one per skill.
  *
  * @param skills - The skills to list.
- * @param mode - How the endpoint advertises skills; a per-skill tool name is only shown under `per-skill`.
- * @param toolNames - Tool name by skill name, for every skill the endpoint serves.
  * @returns The catalogue text, with no skill bodies; `No skills.` for an empty list.
  *
  * @remarks
  * One line of text per skill.
  */
-export function renderIndex(skills: Skill[], mode: SkillToolMode, toolNames: ReadonlyMap<string, string>): string {
+export function renderIndex(skills: Skill[]): string {
   if (skills.length === 0) {
     return 'No skills.';
   }
-  return [`skills: ${skills.length}`, ...skills.map((skill) => indexLine(skill, mode, toolNames))].join('\n');
+  return [`skills: ${skills.length}`, ...skills.map(indexLine)].join('\n');
 }
 
 /**
@@ -158,20 +151,14 @@ function passageLocation(passage: Passage): string {
  * Renders what `search_skills` answers with: the catalogue lines of the hits, each followed by where it matched.
  *
  * @param hits - The hits, in the order to list them.
- * @param mode - How the endpoint advertises skills; a per-skill tool name is only shown under `per-skill`.
- * @param toolNames - Tool name by skill name, for every skill the endpoint serves.
  * @returns The catalogue text, with an indented `↳ location` line per passage; `No skills.` for no hits.
  */
-export function renderSearchHits(
-  hits: SkillHit[],
-  mode: SkillToolMode,
-  toolNames: ReadonlyMap<string, string>,
-): string {
+export function renderSearchHits(hits: SkillHit[]): string {
   if (hits.length === 0) {
     return 'No skills.';
   }
   const lines = hits.flatMap((hit) => [
-    indexLine(hit.skill, mode, toolNames),
+    indexLine(hit.skill),
     ...hit.passages.map((passage) => `  ↳ ${passageLocation(passage)}`),
   ]);
   return [`skills: ${hits.length}`, ...lines].join('\n');

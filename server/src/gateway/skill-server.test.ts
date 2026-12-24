@@ -27,7 +27,7 @@ function skill(overrides: Partial<Skill> & Pick<Skill, 'name'>): Skill {
 }
 
 const SKILLS: Skill[] = [
-  skill({ name: 'commit.messages', description: 'Write conventional commit messages.' }),
+  skill({ name: 'commit_messages', description: 'Write conventional commit messages.' }),
   skill({
     name: 'pdf-forms',
     description: 'Fill and inspect PDF forms.',
@@ -57,29 +57,6 @@ async function connect(getSkills: () => Skill[], opts: ConnectOpts = {}): Promis
   return client;
 }
 
-describe('skills whose names share one tool name', () => {
-  const TWINS: Skill[] = [
-    skill({ name: 'a.b', body: 'dotted body' }),
-    skill({ name: 'a_b', body: 'underscored body' }),
-  ];
-
-  it('advertises each under its own tool name and loads the right one', async () => {
-    const client = await connect(() => TWINS);
-    const names = (await client.listTools()).tools.map((tool) => tool.name);
-    expect(names.filter((name) => name.startsWith('a_b'))).toEqual(['a_b__2', 'a_b']);
-    expect(firstText(await client.callTool({ name: 'a_b' }))).toBe('underscored body');
-    expect(firstText(await client.callTool({ name: 'a_b__2' }))).toBe('dotted body');
-  });
-
-  it('names the qualified tool in the catalogue, also when a search returns only that skill', async () => {
-    const client = await connect(() => TWINS);
-    expect(firstText(await client.callTool({ name: 'list_skills' }))).toContain('a.b (tool a_b__2;');
-    const found = firstText(await client.callTool({ name: 'search_skills', arguments: { query: 'dotted' } }));
-    expect(found).toContain('skills: 1');
-    expect(found).toContain('a.b (tool a_b__2;');
-  });
-});
-
 describe('skill-server index tool', () => {
   let client: Client;
   beforeEach(async () => {
@@ -99,7 +76,7 @@ describe('skill-server index tool', () => {
     expect(text).toBe(
       [
         'skills: 2',
-        `commit.messages (tool commit_messages; version 1; id ${ID}; changed 2026-01-01): Write conventional commit messages.`,
+        `commit_messages (version 1; id ${ID}; changed 2026-01-01): Write conventional commit messages.`,
         `pdf-forms (files: reference.md, scripts/fill.py; version 1; id ${ID}; changed 2026-01-01): Fill and inspect PDF forms.`,
       ].join('\n'),
     );
@@ -118,7 +95,7 @@ describe('skill-server index tool', () => {
 
   it('loads a skill body via the tool name from the catalogue', async () => {
     const text = firstText(await client.callTool({ name: 'commit_messages' }));
-    expect(text).toContain('# commit.messages');
+    expect(text).toContain('# commit_messages');
   });
 
   it('reflects the live skill list on each call', async () => {
@@ -134,14 +111,14 @@ describe('skill-server usage callback', () => {
     const loaded: string[] = [];
     const perSkill = await connect(() => SKILLS, { onSkillLoaded: (name) => loaded.push(name) });
     await perSkill.callTool({ name: 'commit_messages' });
-    expect(loaded).toEqual(['commit.messages']);
+    expect(loaded).toEqual(['commit_messages']);
 
     const loader = await connect(() => SKILLS, {
       getSkillToolMode: () => 'loader',
       onSkillLoaded: (name) => loaded.push(name),
     });
     await loader.callTool({ name: 'load_skill', arguments: { name: 'pdf-forms' } });
-    expect(loaded).toEqual(['commit.messages', 'pdf-forms']);
+    expect(loaded).toEqual(['commit_messages', 'pdf-forms']);
   });
 
   it('does not fire onSkillLoaded for the catalogue tool', async () => {
@@ -154,7 +131,7 @@ describe('skill-server usage callback', () => {
 
 describe('skill-server search tool', () => {
   const TAGGED: Skill[] = [
-    skill({ name: 'commit.messages', description: 'Write conventional commit messages.', tags: ['git'] }),
+    skill({ name: 'commit_messages', description: 'Write conventional commit messages.', tags: ['git'] }),
     skill({ name: 'pdf-forms', description: 'Fill and inspect PDF forms.', tags: ['documents'] }),
     skill({ name: 'grep-guide', description: 'Search code effectively.', body: '# grep-guide\n\nuse ripgrep' }),
   ];
@@ -179,7 +156,7 @@ describe('skill-server search tool', () => {
 
   it('matches the query across name, description, tags, and body', async () => {
     expect(names(firstText(await client.callTool({ name: 'search_skills', arguments: { query: 'commit' } })))).toEqual([
-      'commit.messages',
+      'commit_messages',
     ]);
     // Body-only hit: "ripgrep" appears in grep-guide's body, nowhere in its metadata.
     expect(names(firstText(await client.callTool({ name: 'search_skills', arguments: { query: 'ripgrep' } })))).toEqual(
@@ -189,7 +166,7 @@ describe('skill-server search tool', () => {
 
   it('ranks rather than requiring every term, putting a skill that holds them all first', async () => {
     const both = firstText(await client.callTool({ name: 'search_skills', arguments: { query: 'pdf commit' } }));
-    expect(names(both).sort()).toEqual(['commit.messages', 'pdf-forms']);
+    expect(names(both).sort()).toEqual(['commit_messages', 'pdf-forms']);
     const ranked = firstText(
       await client.callTool({ name: 'search_skills', arguments: { query: 'inspect pdf forms' } }),
     );
@@ -214,7 +191,7 @@ describe('skill-server search tool', () => {
 
   it('filters by tag, case-insensitively, independent of the query', async () => {
     const byTag = firstText(await client.callTool({ name: 'search_skills', arguments: { tags: ['GIT'] } }));
-    expect(names(byTag)).toEqual(['commit.messages']);
+    expect(names(byTag)).toEqual(['commit_messages']);
   });
 
   it('names the supporting file and heading a hit matched in, and searches inside one skill', async () => {
@@ -243,7 +220,7 @@ describe('skill-server search tool', () => {
 
   it('returns the whole catalogue when given no query or tags (mirrors list_skills)', async () => {
     const all = firstText(await client.callTool({ name: 'search_skills', arguments: {} }));
-    expect(names(all)).toEqual(['commit.messages', 'pdf-forms', 'grep-guide']);
+    expect(names(all)).toEqual(['commit_messages', 'pdf-forms', 'grep-guide']);
   });
 });
 
@@ -316,25 +293,17 @@ describe('skill-server loader mode', () => {
 
   it('leaves the per-skill tool name out of the catalogue, since load_skill takes the name', async () => {
     expect(firstText(await client.callTool({ name: 'list_skills' }))).toContain(
-      `\ncommit.messages (version 1; id ${ID}; changed `,
+      `\ncommit_messages (version 1; id ${ID}; changed `,
     );
   });
 
   it('loads any skill body by name through load_skill', async () => {
-    const text = firstText(await client.callTool({ name: 'load_skill', arguments: { name: 'commit.messages' } }));
-    expect(text).toContain('# commit.messages');
+    const text = firstText(await client.callTool({ name: 'load_skill', arguments: { name: 'commit_messages' } }));
+    expect(text).toContain('# commit_messages');
   });
 
   it('errors on an unknown skill name', async () => {
     await expect(client.callTool({ name: 'load_skill', arguments: { name: 'nope' } })).rejects.toThrow(/Unknown skill/);
-  });
-
-  it('resolves only by the real skill name, not the sanitized tool name', async () => {
-    // `commit.messages` sanitizes to `commit_messages`; the loader must not accept
-    // the tool-name form (ambiguous across distinct slugs) — only the listed name.
-    await expect(client.callTool({ name: 'load_skill', arguments: { name: 'commit_messages' } })).rejects.toThrow(
-      /Unknown skill/,
-    );
   });
 
   it('refuses wrong-typed arguments rather than reading them as absent', async () => {
@@ -412,7 +381,7 @@ describe('skill-server resources', () => {
     });
     const { resources } = await client.listResources();
     const uris = resources.map((r) => r.uri);
-    expect(uris).toContain('skill://commit.messages');
+    expect(uris).toContain('skill://commit_messages');
     expect(uris).toContain('skill://pdf-forms');
     // Bundled files (not sub-directories) become their own resources.
     expect(uris).toContain('skill://pdf-forms/reference.md');
@@ -423,7 +392,7 @@ describe('skill-server resources', () => {
   it('does not advertise file resources when no file reader is provided', async () => {
     const client = await connect(() => SKILLS);
     const uris = (await client.listResources()).resources.map((r) => r.uri);
-    expect(uris).toEqual(['skill://commit.messages', 'skill://pdf-forms']);
+    expect(uris).toEqual(['skill://commit_messages', 'skill://pdf-forms']);
   });
 
   it('reads a bundled file resource through readSupportingFile', async () => {
@@ -828,10 +797,10 @@ describe('skill-server live-update capabilities', () => {
     const client = await connect(() => SKILLS, { announcesChanges: true, subscriptions });
     expect(client.getServerCapabilities()?.resources).toEqual({ listChanged: true, subscribe: true });
 
-    await client.subscribeResource({ uri: 'skill://commit.messages' });
+    await client.subscribeResource({ uri: 'skill://commit_messages' });
     await client.subscribeResource({ uri: 'skill://other' });
-    expect([...subscriptions]).toEqual(['skill://commit.messages', 'skill://other']);
-    await client.unsubscribeResource({ uri: 'skill://commit.messages' });
+    expect([...subscriptions]).toEqual(['skill://commit_messages', 'skill://other']);
+    await client.unsubscribeResource({ uri: 'skill://commit_messages' });
     expect([...subscriptions]).toEqual(['skill://other']);
   });
 });

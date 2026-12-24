@@ -1,4 +1,4 @@
-import { ApiErrorCode, normalizeTags } from '@mcp-skills/shared';
+import { ApiErrorCode, byText, normalizeTags } from '@mcp-skills/shared';
 import { useStore } from '@tanstack/react-form';
 import { type Ref, useEffect, useImperativeHandle, useMemo, useState } from 'react';
 import { ComboboxField, InputField, useAppForm } from '@/components/app-form';
@@ -159,7 +159,7 @@ export function SkillBodyEditor({
   const tagOptions = useMemo(
     () =>
       normalizeTags([...(allSkills ?? []).flatMap((s) => s.tags), ...skill.tags])
-        .sort((a, b) => a.localeCompare(b))
+        .sort(byText)
         .map((tag) => ({ value: tag, label: tag })),
     [allSkills, skill.tags],
   );

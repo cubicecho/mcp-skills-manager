@@ -440,7 +440,7 @@ describe('MCP authoring tools', () => {
     const invalid = await client.callTool({ name: 'create_skill', arguments: { name: 'Not A Slug' } });
     expect((invalid as { isError?: boolean }).isError).toBe(true);
     expect(firstText(invalid)).toMatchInlineSnapshot(
-      `"name: lowercase alphanumerics, dots, dashes, underscores; must start alphanumeric"`,
+      `"name: lowercase letters, digits, dashes, underscores; must start with a letter or digit"`,
     );
     const derived = await client.callTool({ name: 'create_skill', arguments: { title: 'My First Skill!' } });
     expect(firstText(derived)).toContain('Created skill "my-first-skill"');
@@ -454,8 +454,23 @@ describe('MCP authoring tools', () => {
       arguments: { name: 'getting-started', new_name: 'Not A Slug' },
     });
     expect((res as { isError?: boolean }).isError).toBe(true);
-    expect(firstText(res)).toMatchInlineSnapshot(`"Invalid skill name "Not A Slug""`);
+    expect(firstText(res)).toMatchInlineSnapshot(
+      `"Invalid skill name "Not A Slug": lowercase letters, digits, dashes, underscores; must start with a letter or digit"`,
+    );
     expect(temp.store.getSkill('getting-started')).toBeDefined();
+  });
+
+  it('refuses a dot in a name, and makes one of a title without it', async () => {
+    const client = await connect(temp.store);
+    const created = await client.callTool({ name: 'create_skill', arguments: { name: 'commit.messages' } });
+    expect((created as { isError?: boolean }).isError).toBe(true);
+    const renamed = await client.callTool({
+      name: 'rename_skill',
+      arguments: { name: 'getting-started', new_name: 'getting.started' },
+    });
+    expect((renamed as { isError?: boolean }).isError).toBe(true);
+    await client.callTool({ name: 'create_skill', arguments: { title: 'Node.js tips' } });
+    expect(temp.store.getSkills().map((s) => s.name)).toEqual(['getting-started', 'node-js-tips']);
   });
 
   it('refuses to rename a skill into the active workspace when it was not a member', async () => {

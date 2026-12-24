@@ -107,7 +107,7 @@ exports[`skill-server advertised tools with authoring on > pins every tool defin
           "type": "boolean",
         },
         "name": {
-          "description": "Skill slug: lowercase alphanumerics, dots, dashes, underscores.",
+          "description": "Skill slug: lowercase letters, digits, dashes, underscores; must start with a letter or digit.",
           "type": "string",
         },
         "tags": {
@@ -254,7 +254,7 @@ exports[`skill-server advertised tools with authoring on > pins every tool defin
           "type": "string",
         },
         "new_name": {
-          "description": "New slug (lowercase alphanumerics, dots, dashes, underscores).",
+          "description": "New slug (lowercase letters, digits, dashes, underscores; must start with a letter or digit).",
           "type": "string",
         },
         "skill_id": {
@@ -523,7 +523,7 @@ exports[`skill-server advertised tools with authoring on > pins every tool defin
       "openWorldHint": false,
       "readOnlyHint": true,
     },
-    "description": "List every skill available from this endpoint, one per line and without loading any skill bodies: \`name [#tags] (notes): description\`. The notes give its supporting files, \`read-only\` when the authoring tools will refuse it, and when it last changed. Call this first to decide which skill(s) to load, then call the tool named after each to fetch its full contents (its notes say \`tool …\` where that name differs from the skill’s).",
+    "description": "List every skill available from this endpoint, one per line and without loading any skill bodies: \`name [#tags] (notes): description\`. The notes give its supporting files, \`read-only\` when the authoring tools will refuse it, and when it last changed. Call this first to decide which skill(s) to load, then call the tool named after each to fetch its full contents.",
     "inputSchema": {
       "additionalProperties": false,
       "properties": {},
@@ -602,7 +602,7 @@ exports[`skill-server advertised tools with authoring on > pins every tool defin
           "type": "boolean",
         },
         "name": {
-          "description": "Skill slug: lowercase alphanumerics, dots, dashes, underscores.",
+          "description": "Skill slug: lowercase letters, digits, dashes, underscores; must start with a letter or digit.",
           "type": "string",
         },
         "tags": {
@@ -749,7 +749,7 @@ exports[`skill-server advertised tools with authoring on > pins every tool defin
           "type": "string",
         },
         "new_name": {
-          "description": "New slug (lowercase alphanumerics, dots, dashes, underscores).",
+          "description": "New slug (lowercase letters, digits, dashes, underscores; must start with a letter or digit).",
           "type": "string",
         },
         "skill_id": {
@@ -1044,7 +1044,7 @@ exports[`skill-server advertised tools with authoring on > pins the authoring to
       "openWorldHint": false,
       "readOnlyHint": true,
     },
-    "description": "List every skill available from this endpoint, one per line and without loading any skill bodies: \`name [#tags] (notes): description\`. The notes give its supporting files, \`read-only\` when the authoring tools will refuse it, and when it last changed. Call this first to decide which skill(s) to load, then call the tool named after each to fetch its full contents (its notes say \`tool …\` where that name differs from the skill’s).",
+    "description": "List every skill available from this endpoint, one per line and without loading any skill bodies: \`name [#tags] (notes): description\`. The notes give its supporting files, \`read-only\` when the authoring tools will refuse it, and when it last changed. Call this first to decide which skill(s) to load, then call the tool named after each to fetch its full contents.",
     "inputSchema": {
       "additionalProperties": false,
       "properties": {},
@@ -1123,7 +1123,7 @@ exports[`skill-server advertised tools with authoring on > pins the authoring to
           "type": "boolean",
         },
         "name": {
-          "description": "Skill slug: lowercase alphanumerics, dots, dashes, underscores.",
+          "description": "Skill slug: lowercase letters, digits, dashes, underscores; must start with a letter or digit.",
           "type": "string",
         },
         "tags": {
@@ -1270,7 +1270,7 @@ exports[`skill-server advertised tools with authoring on > pins the authoring to
           "type": "string",
         },
         "new_name": {
-          "description": "New slug (lowercase alphanumerics, dots, dashes, underscores).",
+          "description": "New slug (lowercase letters, digits, dashes, underscores; must start with a letter or digit).",
           "type": "string",
         },
         "skill_id": {

@@ -73,7 +73,7 @@ export const TYPE_DEFS = `
   }
 
   input CreateSkillInput {
-    "A slug. Left out, \`title\` makes it."
+    "Lowercase letters, digits, dashes and underscores. Left out, \`title\` makes it."
     name: String
     title: String
     description: String

@@ -27,10 +27,11 @@ import {
   backupReportSchema,
   backupSettingsSchema,
   backupWorkspacesSchema,
+  byName,
   HttpStatus,
+  importedSkillNameSchema,
   readZipModes,
   settingsFileSchema,
-  slugSchema,
 } from '@mcp-skills/shared';
 import { type UnzipFileInfo, unzipSync, type Zippable, zipSync } from 'fflate';
 import { PEOPLE_ONLY } from '../auth/middleware.ts';
@@ -43,7 +44,6 @@ import type { ConfigStore, WorkspacePatch } from '../config/store.ts';
 import { ZIP_EXECUTABLE_MODE, ZIP_FILE_MODE, ZIP_MODE_SHIFT, ZIP_OS_UNIX } from '../config/store.ts';
 import { BACKUP_DEFAULTS, type BackupSettings, type TransferSettings } from '../core/defaults.ts';
 import { errorMessage, HttpError } from '../core/errors.ts';
-import { byName } from '../skills/skill-name.ts';
 import { callWithinLimit, ServerUnreachableError } from './vault.ts';
 
 /** How a backup is restored. */
@@ -64,7 +64,7 @@ interface SkippedEntry {
 interface ZipSkill {
   /** The entry it came from — the folder or the lone file — for reports. */
   entry: string;
-  /** The name to restore it under, already a valid slug. */
+  /** The name to restore it under, already a valid one. */
   name: string;
 }
 
@@ -263,9 +263,9 @@ function skillFromDocument(
   try {
     const parsed = parseDocument(document);
     requireStorable(parsed);
-    const name = parsed.name ?? fallbackName;
-    if (slugSchema.safeParse(name).success === false) {
-      return { reason: `name "${name}" is not a valid slug (set a valid \`name\` in its frontmatter)` };
+    const name = parsed.name ?? importedSkillNameSchema.safeParse(fallbackName).data;
+    if (name === undefined) {
+      return { reason: `name "${fallbackName}" is not a valid slug (set a valid \`name\` in its frontmatter)` };
     }
     return { bundle: { name, format, document, files: [], folders: [] } };
   } catch (error) {
@@ -350,11 +350,12 @@ function groupZipSkills(
         skipped.push({ entry: top, reason: link.reason });
         continue;
       }
-      if (slugSchema.safeParse(top).success === false) {
+      const name = importedSkillNameSchema.safeParse(top).data;
+      if (name === undefined) {
         skipped.push({ entry: top, reason: `name "${top}" is not a valid slug` });
         continue;
       }
-      found.push({ entry: top, name: top, gitInfo: link.gitInfo });
+      found.push({ entry: top, name, gitInfo: link.gitInfo });
       continue;
     }
     if (folder.document === undefined) {
@@ -502,12 +503,12 @@ async function restoreGitSkill(
 /**
  * Tells whether two lists hold the same names, in any order.
  *
- * @param a - One list.
+ * @param a - One list, each name once.
  * @param b - The other.
  * @returns True when they hold the same names.
  */
 function sameNames(a: readonly string[], b: readonly string[]): boolean {
-  return a.length === b.length && [...a].sort().join('\u0000') === [...b].sort().join('\u0000');
+  return a.length === b.length && a.every((name) => b.includes(name));
 }
 
 /**
@@ -520,7 +521,7 @@ function sameNames(a: readonly string[], b: readonly string[]): boolean {
  * @returns True when restoring would change nothing.
  */
 function isSameWorkspace(existing: Workspace, config: WorkspaceConfig, store: ConfigStore): boolean {
-  const kept = config.skills.filter((name) => store.getSkill(name) !== undefined);
+  const kept = [...new Set(config.skills)].filter((name) => store.getSkill(name) !== undefined);
   return (
     existing.name === config.name &&
     existing.enabled === config.enabled &&
