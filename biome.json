@@ -5,7 +5,20 @@
     "clientKind": "git",
     "useIgnoreFile": true
   },
-  "plugins": ["./raw-error-log.grit"],
+  "plugins": [
+    "./raw-error-log.grit",
+    {
+      "path": "./name-order.grit",
+      "includes": [
+        "**/server/src/**",
+        "**/shared/src/**",
+        "**/app/src/**",
+        "!**/shared/src/order.ts",
+        "!**/*.test.ts",
+        "!**/*.test.tsx"
+      ]
+    }
+  ],
   "formatter": {
     "enabled": true,
     "indentStyle": "space",
