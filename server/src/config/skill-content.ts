@@ -74,7 +74,7 @@ function hasNonFinite(value: unknown): boolean {
  */
 function unkeptKeys(frontmatter: SkillFrontmatter, source: SkillSource | undefined): string[] {
   const { name, readonly } = frontmatter;
-  const isNameLost = name !== undefined && skillNameSchema.safeParse(name).success === false;
+  const isNameLost = name !== undefined && !skillNameSchema.safeParse(name).success;
   const isReadonlyLost =
     typeof readonly === 'string' &&
     isReadOnlyFlag(readonly) === false &&
