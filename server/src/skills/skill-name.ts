@@ -20,21 +20,3 @@ export function resolveSkillName(name: string | undefined, title: string | undef
   }
   return slugify(title) || undefined;
 }
-
-/** The locale names and paths are compared in, fixed so the order is the same on every machine. */
-export const ORDER_LOCALE = 'en';
-
-/**
- * Orders two named things by name.
- *
- * @param a - The first.
- * @param b - The second.
- * @returns Negative, zero or positive, as `Array.prototype.sort` wants.
- *
- * @remarks
- * This is the one order skills are listed and loaded in, and so the order that decides which of two skills keeps
- * a shared tool or prompt name.
- */
-export function byName(a: { name: string }, b: { name: string }): number {
-  return a.name.localeCompare(b.name, ORDER_LOCALE);
-}

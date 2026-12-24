@@ -27,6 +27,7 @@ import {
   backupReportSchema,
   backupSettingsSchema,
   backupWorkspacesSchema,
+  byName,
   HttpStatus,
   readZipModes,
   settingsFileSchema,
@@ -43,7 +44,6 @@ import type { ConfigStore, WorkspacePatch } from '../config/store.ts';
 import { ZIP_EXECUTABLE_MODE, ZIP_FILE_MODE, ZIP_MODE_SHIFT, ZIP_OS_UNIX } from '../config/store.ts';
 import { BACKUP_DEFAULTS, type BackupSettings, type TransferSettings } from '../core/defaults.ts';
 import { errorMessage, HttpError } from '../core/errors.ts';
-import { byName } from '../skills/skill-name.ts';
 import { callWithinLimit, ServerUnreachableError } from './vault.ts';
 
 /** How a backup is restored. */
@@ -502,12 +502,12 @@ async function restoreGitSkill(
 /**
  * Tells whether two lists hold the same names, in any order.
  *
- * @param a - One list.
+ * @param a - One list, each name once.
  * @param b - The other.
  * @returns True when they hold the same names.
  */
 function sameNames(a: readonly string[], b: readonly string[]): boolean {
-  return a.length === b.length && [...a].sort().join('\u0000') === [...b].sort().join('\u0000');
+  return a.length === b.length && a.every((name) => b.includes(name));
 }
 
 /**

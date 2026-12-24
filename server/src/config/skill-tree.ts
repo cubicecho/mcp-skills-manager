@@ -1,9 +1,8 @@
 // A skill's supporting files as a flat list of entries. A folder is listed on its own only when it was made on its own;
 // any other is implied by the files under it.
 import type { SkillFile } from '@mcp-skills/shared';
-import { HttpStatus } from '@mcp-skills/shared';
+import { byText, HttpStatus } from '@mcp-skills/shared';
 import { HttpError } from '../core/errors.ts';
-import { ORDER_LOCALE } from '../skills/skill-name.ts';
 
 /** The bytes of a file, as stored. */
 export interface StoredBlob {
@@ -73,7 +72,7 @@ export function listEntries(entries: readonly TreeEntry[]): SkillFile[] {
       listed.set(path, { path, type: 'file', size: blob.size, ...(executable ? { executable } : {}) });
     }
   }
-  return [...listed.values()].sort((a, b) => a.path.localeCompare(b.path, ORDER_LOCALE));
+  return [...listed.values()].sort((a, b) => byText(a.path, b.path));
 }
 
 /**

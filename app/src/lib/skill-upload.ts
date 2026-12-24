@@ -1,5 +1,5 @@
 import type { SkillFileContent, SkillFormat } from '@mcp-skills/shared';
-import { readZipModes, slugify } from '@mcp-skills/shared';
+import { byText, readZipModes, slugify } from '@mcp-skills/shared';
 import { unzipSync } from 'fflate';
 import type { PickedFile } from '@/components/ui/file-picker-base';
 
@@ -141,7 +141,7 @@ function normalizeDirectory(rawFiles: RawFile[], fallbackName: string): Normaliz
       format: 'dir',
       defaultName,
       files: [],
-      paths: stripped.map((f) => f.path).sort(),
+      paths: stripped.map((f) => f.path).sort(byText),
       error: 'No SKILL.md found. A directory skill needs a SKILL.md at its root (or a single Markdown file).',
     };
   }
@@ -149,7 +149,7 @@ function normalizeDirectory(rawFiles: RawFile[], fallbackName: string): Normaliz
     format: 'dir',
     defaultName,
     files: withSkillMd.map(toContent),
-    paths: withSkillMd.map((f) => f.path).sort(),
+    paths: withSkillMd.map((f) => f.path).sort(byText),
   };
 }
 

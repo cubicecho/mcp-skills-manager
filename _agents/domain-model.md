@@ -108,7 +108,7 @@ adding a skill to it takes no version. Owner: `server/src/config/store.ts::Confi
 | No authoring tool shall set or clear the read-only flag, or link, relink or unlink a skill. | `server/src/gateway/authoring-tools.ts` (no such tool; `sync_skill` checks `requireSyncable`) |
 | A skill authored through a workspace endpoint shall be `global: false` and a member of that workspace, unless the call says otherwise. | `server/src/gateway/authoring-tools.ts` |
 | The root `/mcp` shall serve only skills with `global` true. | `server/src/config/store.ts::ConfigStore` (`getGlobalSkills`) |
-| When two served skills have a prompt of one name, the first by sorted name shall keep it and later ones shall be `<skill>__<name>`. | `server/src/gateway/skill-prompts.ts::listPromptRefs`, ordered by `server/src/skills/skill-name.ts::byName` |
+| When two served skills have a prompt of one name, the first by sorted name shall keep it and later ones shall be `<skill>__<name>`. | `server/src/gateway/skill-prompts.ts::listPromptRefs`, ordered by `shared/src/order.ts::byName` |
 | When two served skills sanitize to one tool name, the later shall be numbered `<tool>__2`. | `server/src/skills/skill-view.ts::skillToolNames` |
 | A git repo URL shall be https or SSH, with no embedded credentials. | `shared/src/skill-source.ts::gitSourceSchema` |
 | Every `/graphql` root field shall have a permission rule of its own. | `server/src/graphql/permissions.test.ts` |

@@ -1,5 +1,5 @@
 import type { Skill, SkillFile } from '@mcp-skills/shared';
-import { byName } from './skill-name.ts';
+import { byName } from '@mcp-skills/shared';
 
 /**
  * Derives the MCP tool name a skill is served under.

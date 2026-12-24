@@ -12,6 +12,7 @@ import type {
 } from '@mcp-skills/shared';
 import {
   ApiErrorCode,
+  byName,
   HttpStatus,
   normalizeTags,
   SkillChange,
@@ -23,7 +24,6 @@ import { type Zippable, zipSync } from 'fflate';
 import { STORE_DEFAULTS } from '../core/defaults.ts';
 import { HttpError } from '../core/errors.ts';
 import type { DB, Transaction } from '../db/database.ts';
-import { byName } from '../skills/skill-name.ts';
 import { fetchGitFolder, type SkillSourceFetcher } from '../sources/git-fetch.ts';
 import { SkillSync } from '../sources/skill-sync.ts';
 import * as records from './records.ts';
@@ -358,7 +358,9 @@ function isSameFiles(a: SkillBundle, b: SkillBundle): boolean {
     return isUntold || file.executable === other.executable;
   };
   const hasSameFiles = a.files.length === b.files.length && a.files.every(isSame);
-  return hasSameFiles && [...a.folders].sort().join('\n') === [...b.folders].sort().join('\n');
+  return (
+    hasSameFiles && a.folders.length === b.folders.length && a.folders.every((folder) => b.folders.includes(folder))
+  );
 }
 
 /**

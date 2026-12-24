@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { mkdir, readFile, rm, rmdir, stat } from 'node:fs/promises';
 import path from 'node:path';
+import { byText } from '@mcp-skills/shared';
 import { z } from 'zod';
 import { writeBufferAtomic, writeTextAtomic } from '../config/atomic-file.ts';
 import { type BundleFile, EXECUTABLE_MODE, isExecutable, layOut, type SkillBundle } from '../config/skill-dir.ts';
@@ -196,7 +197,7 @@ export async function mirrorSkills(dir: string, source: MirrorSource): Promise<M
   const next: Record<string, ExportedSkill> = {};
   const toWrite = new Map<string, Omit<BundleFile, 'path'>>();
   const toMake: string[] = [];
-  for (const id of [...source.stamps.keys()].sort()) {
+  for (const id of [...source.stamps.keys()].sort(byText)) {
     const stamp = source.stamps.get(id) ?? '';
     const exported = before[id];
     if (exported?.stamp === stamp && isAllThere(dir, exported)) {
@@ -207,8 +208,8 @@ export async function mirrorSkills(dir: string, source: MirrorSource): Promise<M
     if (bundle === null) {
       continue;
     }
-    const files = [...layOut(bundle)].sort(([a], [b]) => a.localeCompare(b));
-    const folders = bundle.folders.map((folder) => `${bundle.name}/${folder}`).sort();
+    const files = [...layOut(bundle)].sort(([a], [b]) => byText(a, b));
+    const folders = bundle.folders.map((folder) => `${bundle.name}/${folder}`).sort(byText);
     next[id] = { stamp, files: Object.fromEntries(files.map(([rel, file]) => [rel, sha256(file.content)])), folders };
     for (const [rel, file] of files) {
       toWrite.set(rel, file);

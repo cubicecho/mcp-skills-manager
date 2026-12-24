@@ -1,4 +1,5 @@
 import type { Skill, SkillFileRead } from '@mcp-skills/shared';
+import { byName } from '@mcp-skills/shared';
 import type { SearchResult } from 'minisearch';
 import MiniSearch from 'minisearch';
 import { loggableError } from '../core/errors.ts';
@@ -255,7 +256,7 @@ function snippetOf(text: string, terms: string[]): string {
 
 /** Orders hits best first, then by name so equal scores come out the same way every time. */
 function byScore(a: { score: number; name: string }, b: { score: number; name: string }): number {
-  return b.score - a.score || a.name.localeCompare(b.name);
+  return b.score - a.score || byName(a, b);
 }
 
 /**
@@ -319,9 +320,9 @@ export class SkillSearchIndex {
     }
 
     await this.refresh();
-    const byName = new Map(candidates.map((skill) => [skill.name, skill]));
+    const candidatesByName = new Map(candidates.map((skill) => [skill.name, skill]));
     const results =
-      terms.length > 0 ? this.mini.search(options.query, { filter: (r) => byName.has(this.skillOf(r)) }) : [];
+      terms.length > 0 ? this.mini.search(options.query, { filter: (r) => candidatesByName.has(this.skillOf(r)) }) : [];
 
     const perSkill = new Map<string, { meta: number; sections: SearchResult[]; terms: Set<string> }>();
     for (const result of results) {

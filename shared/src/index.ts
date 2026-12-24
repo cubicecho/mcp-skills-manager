@@ -3,6 +3,7 @@
 export * from './api.ts';
 export * from './backup.ts';
 export * from './defaults.ts';
+export * from './order.ts';
 export * from './settings.ts';
 export * from './skill.ts';
 export * from './skill-prompt.ts';

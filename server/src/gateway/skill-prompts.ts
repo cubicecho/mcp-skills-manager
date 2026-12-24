@@ -1,7 +1,6 @@
 import type { PromptArgument, Skill } from '@mcp-skills/shared';
-import { promptFrontmatterSchema, promptNameSchema, SKILL_PROMPTS_DIR } from '@mcp-skills/shared';
+import { byName, promptFrontmatterSchema, promptNameSchema, SKILL_PROMPTS_DIR } from '@mcp-skills/shared';
 import { parseMarkdown } from '../skills/markdown.ts';
-import { byName } from '../skills/skill-name.ts';
 import { bundledFiles } from '../skills/skill-view.ts';
 
 /**
