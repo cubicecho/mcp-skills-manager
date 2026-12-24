@@ -185,6 +185,7 @@
         "app/src/components/empty-state.tsx",
         "app/src/components/field-row.tsx",
         "app/src/components/file-tree.tsx",
+        "app/src/components/filter-bar.tsx",
         "app/src/components/form-field.tsx",
         "app/src/components/header-content-footer.tsx",
         "app/src/components/list-item.tsx",
