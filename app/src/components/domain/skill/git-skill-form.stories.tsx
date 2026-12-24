@@ -1,3 +1,4 @@
+import { SKILL_NAME_RULE } from '@mcp-skills/shared';
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import { expect, fn, userEvent, waitFor, within } from 'storybook/test';
 import { SOURCE_ROW, skillRow } from '@/storybook/fixtures';
@@ -42,6 +43,6 @@ export const RefusesAnIdThatIsNoSlug: Story = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     await userEvent.type(await canvas.findByRole('textbox', { name: /^Skill id/ }), 'No Slug');
-    await expect(await canvas.findByText(/Must be a lowercase slug/)).toBeVisible();
+    await expect(await canvas.findByText(`Must be ${SKILL_NAME_RULE}.`)).toBeVisible();
   },
 };

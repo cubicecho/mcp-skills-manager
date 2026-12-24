@@ -1,4 +1,4 @@
-import { ApiErrorCode } from '@mcp-skills/shared';
+import { ApiErrorCode, SKILL_NAME_RULE } from '@mcp-skills/shared';
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -84,7 +84,7 @@ describe('UploadSkillForm', () => {
     await userEvent.type(await screen.findByLabelText(/^Skill id/), ' Nope');
     await userEvent.click(screen.getByRole('button', { name: 'Import skill' }));
 
-    expect(screen.getByText(/Must be a lowercase slug/)).toBeInTheDocument();
+    expect(screen.getByText(`Must be ${SKILL_NAME_RULE}.`)).toBeInTheDocument();
     await waitFor(() => expect(onStatusChange).toHaveBeenLastCalledWith({ ready: false, pending: false, dirty: true }));
     expect(mutate).not.toHaveBeenCalled();
   });
