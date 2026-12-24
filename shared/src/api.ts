@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { API_KEY_REQUEST_DEFAULTS, SKILL_FILE_DEFAULTS } from './defaults.ts';
 import { skillToolModeSchema } from './settings.ts';
 import { fileEncodingSchema, skillFormatSchema, skillRelPathSchema, skillSchema } from './skill.ts';
+import { skillNameSchema } from './skill-name.ts';
 import { gitSourceSchema } from './skill-source.ts';
 import { slugSchema } from './slug.ts';
 import { workspaceNameSchema } from './workspace.ts';
@@ -23,7 +24,7 @@ export type SkillUsage = z.infer<typeof skillUsageSchema>;
 /** Creates a skill. */
 export const createSkillRequestSchema = z.object({
   /** Id / route filter value; derived from `title` when omitted. */
-  name: slugSchema.optional(),
+  name: skillNameSchema.optional(),
   /** Free-form title used to derive `name` when it is not given. */
   title: z.string().optional(),
   /** One-line summary, written to frontmatter. */
@@ -60,7 +61,7 @@ export type SkillFileContent = z.infer<typeof skillFileContentSchema>;
  * single Markdown file written verbatim as `<name>.md`.
  */
 export const importSkillRequestSchema = z.object({
-  name: slugSchema.optional(),
+  name: skillNameSchema.optional(),
   title: z.string().optional(),
   format: skillFormatSchema,
   files: z.array(skillFileContentSchema).min(1).max(SKILL_FILE_DEFAULTS.maxPerSkill),
@@ -82,7 +83,7 @@ export type UploadedSkill = z.infer<typeof uploadedSkillSchema>;
 /** Creates a skill linked to a folder in a git repo, fetching it right away. */
 export const importGitSkillRequestSchema = gitSourceSchema.extend({
   /** Id for the new skill; the upstream frontmatter `name` (else the folder name) when omitted. */
-  name: slugSchema.optional(),
+  name: skillNameSchema.optional(),
   /** Serve on the root `/mcp` aggregate. Omit for the default (true); false → workspace-scoped only. */
   global: z.boolean().optional(),
 });
@@ -130,7 +131,7 @@ export const moveSkillPathRequestSchema = z.object({
 /** Changes a skill. */
 export const updateSkillRequestSchema = z.object({
   /** Rename the skill. */
-  name: slugSchema.optional(),
+  name: skillNameSchema.optional(),
   description: z.string().optional(),
   body: z.string().optional(),
   /** Toggle whether the skill is served on the root `/mcp` aggregate. */
@@ -151,7 +152,7 @@ export const createWorkspaceRequestSchema = z.object({
   slug: slugSchema.optional(),
   enabled: z.boolean().optional(),
   description: z.string().optional(),
-  skills: z.array(slugSchema).optional(),
+  skills: z.array(skillNameSchema).optional(),
   /** The members by id, instead of `skills`. A skill deleted since is left out. */
   skillIds: z.array(z.uuid()).optional(),
   /** Override the global skill-tool mode for this workspace's endpoint (omit to inherit). */
@@ -164,7 +165,7 @@ export const updateWorkspaceRequestSchema = z.object({
   enabled: z.boolean().optional(),
   description: z.string().optional(),
   /** Full replacement of the member list when provided. */
-  skills: z.array(slugSchema).optional(),
+  skills: z.array(skillNameSchema).optional(),
   /** The same by id, instead of `skills`: a later skill of the same name is not meant. One deleted since is left out. */
   skillIds: z.array(z.uuid()).optional(),
   /** The version the edit was based on. It is refused when the workspace has changed since. */

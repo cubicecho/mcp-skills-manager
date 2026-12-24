@@ -297,9 +297,10 @@ description: Write clear, conventional git commit messages.
           skill as a <code>.zip</code>.</p>
 
         <h3 id="frontmatter">Frontmatter</h3>
-        <p>The <code>name</code> must be a slug: lowercase letters, digits, <code>.</code>, <code>_</code>,
-          <code>-</code> (max 64 chars). It doubles as the MCP tool name (dots sanitized to <code>_</code>) and the
-          resource URI (<code>skill://&lt;name&gt;</code>). <code>description</code> is surfaced as the MCP
+        <p>The <code>name</code> holds lowercase letters, digits, <code>_</code> and <code>-</code>, and starts with a
+          letter or digit (max 64 chars). It is also the MCP tool name and the resource URI
+          (<code>skill://&lt;name&gt;</code>). A dot in the name of a skill brought in from files, a git repo or a backup
+          becomes <code>_</code>. <code>description</code> is surfaced as the MCP
           tool/resource description. An optional <code>tags</code> key (a comma-separated string or a YAML list)
           organises skills and feeds the <code>search_skills</code> filter. <code>readonly: true</code> stops agents
           from modifying the skill over MCP (people and scripts still can). Unknown frontmatter keys are

@@ -87,6 +87,11 @@ describe('normalizeUploadFile', () => {
     expect(upload.paths).toEqual(['docs/a.md', 'SKILL.md']);
   });
 
+  it('turns the dots of a file name into underscores', () => {
+    expect(normalizeUploadFile(picked('commit.messages.md', '# Skill')).defaultName).toBe('commit_messages');
+    expect(normalizeUploadFile(pickedZip('code.review.zip', { 'SKILL.md': '#' })).defaultName).toBe('code_review');
+  });
+
   it('takes the only root Markdown file of a zip as its SKILL.md', () => {
     const upload = normalizeUploadFile(pickedZip('skill.zip', { 'readme.MD': '# Skill', 'docs/a.md': 'a' }));
     expect(upload.paths).toEqual(['docs/a.md', 'SKILL.md']);

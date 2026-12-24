@@ -1,5 +1,5 @@
 import type { SkillFileContent, SkillFormat } from '@mcp-skills/shared';
-import { byText, readZipModes, slugify } from '@mcp-skills/shared';
+import { byText, readZipModes, skillNameFromSlug, slugify } from '@mcp-skills/shared';
 import { unzipSync } from 'fflate';
 import type { PickedFile } from '@/components/ui/file-picker-base';
 
@@ -135,7 +135,7 @@ function normalizeDirectory(rawFiles: RawFile[], fallbackName: string): Normaliz
   const nonEmpty = rawFiles.filter((f) => f.path && f.path.endsWith('/') === false);
   const { root, files: stripped } = stripCommonRoot(nonEmpty);
   const withSkillMd = ensureSkillMd(stripped);
-  const defaultName = slugify(root ?? fallbackName);
+  const defaultName = skillNameFromSlug(slugify(root ?? fallbackName));
   if (!withSkillMd) {
     return {
       format: 'dir',
@@ -202,7 +202,7 @@ export function normalizeUploadFile(file: PickedFile): NormalizedUpload {
   if (lower.endsWith('.md') || lower.endsWith('.markdown')) {
     return {
       format: 'file',
-      defaultName: slugify(stripExtension(stripExtension(file.name, '.markdown'), '.md')),
+      defaultName: skillNameFromSlug(slugify(stripExtension(stripExtension(file.name, '.markdown'), '.md'))),
       files: [toContent({ path: 'SKILL.md', bytes: toRawFile(file).bytes })],
       paths: [file.name],
     };

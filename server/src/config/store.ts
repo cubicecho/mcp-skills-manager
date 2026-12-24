@@ -17,7 +17,7 @@ import {
   normalizeTags,
   SkillChange,
   settingsFileSchema,
-  slugSchema,
+  skillNameSchema,
   workspaceConfigSchema,
 } from '@mcp-skills/shared';
 import { type Zippable, zipSync } from 'fflate';
@@ -726,7 +726,7 @@ export class ConfigStore extends EventEmitter<{ change: [ConfigState]; usage: []
   }): Promise<Skill> {
     return this.addSkill(
       {
-        name: slugSchema.parse(input.name),
+        name: skillNameSchema.parse(input.name),
         format: input.format ?? 'file',
         description: input.description,
         body: savedBody(input.body),
@@ -839,7 +839,7 @@ export class ConfigStore extends EventEmitter<{ change: [ConfigState]; usage: []
    */
   async updateSkill(ref: SkillRef, patch: UpdateSkillRequest): Promise<Skill> {
     const { baseVersion, global, readOnly } = patch;
-    const rename = patch.name === undefined ? undefined : slugSchema.parse(patch.name);
+    const rename = patch.name === undefined ? undefined : skillNameSchema.parse(patch.name);
     const edit = async (locked: LockedSkill, tx: Transaction): Promise<SkillContent> => {
       const { content, row } = locked;
       await this.requireFresh(tx, locked, baseVersion, (base, current) => isFreshDocument(patch, base, current));
@@ -962,7 +962,7 @@ export class ConfigStore extends EventEmitter<{ change: [ConfigState]; usage: []
     /** The version of it the caller saw. */
     baseVersion?: number;
   }): Promise<Skill> {
-    const name = slugSchema.parse(input.name);
+    const name = skillNameSchema.parse(input.name);
     const bundle = uploadedBundle({ ...input, name });
     const existing = this.skills.get(name);
     const { replacedId, baseVersion } = input;
@@ -1024,7 +1024,7 @@ export class ConfigStore extends EventEmitter<{ change: [ConfigState]; usage: []
    * @returns What it came to; `differs` when there is such a skill and it is not to be replaced.
    */
   async loadBundle(bundle: SkillBundle, isReplacing: boolean): Promise<LoadResult> {
-    const name = slugSchema.parse(bundle.name);
+    const name = skillNameSchema.parse(bundle.name);
     const existing = this.getSkill(name);
     if (existing === undefined) {
       await this.addBundle(bundle, SkillChange.Imported);

@@ -4,8 +4,8 @@ import { z } from 'zod';
 export const SLUG_MAX_LENGTH = 64;
 
 /**
- * A slug names a skill or a workspace. A skill's slug doubles as its id, tool/resource name and filename stem; a
- * workspace's as its route segment (/mcp/w/<slug>) and config filename.
+ * A slug names a workspace, as its route segment (/mcp/w/<slug>). A skill's name is a slug without dots:
+ * `skillNameSchema`.
  */
 export const slugSchema = z
   .string()

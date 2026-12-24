@@ -41,9 +41,7 @@ export const READ_ONLY_HINTS: ToolAnnotations = { readOnlyHint: true, openWorldH
 /** How an agent loads a skill it found in the catalogue, by how the endpoint advertises skills. */
 const HOW_TO_LOAD: Record<SkillToolMode, string> = {
   loader: 'call `load_skill` with the name of each to fetch its full contents.',
-  'per-skill':
-    'call the tool named after each to fetch its full contents (its notes say `tool …` where that name ' +
-    'differs from the skill’s).',
+  'per-skill': 'call the tool named after each to fetch its full contents.',
 };
 
 /**

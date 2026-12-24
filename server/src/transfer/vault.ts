@@ -1,20 +1,20 @@
 // Where the export and import commands read and write skills: a running server, or the store itself.
-import { HttpStatus, skillFormatSchema, slugSchema } from '@mcp-skills/shared';
+import { HttpStatus, importedSkillNameSchema, skillFormatSchema } from '@mcp-skills/shared';
 import { z } from 'zod';
 import type { SkillBundle } from '../config/skill-dir.ts';
 import type { ConfigStore, LoadResult } from '../config/store.ts';
 import { TRANSFER_DEFAULTS, type TransferSettings } from '../core/defaults.ts';
 
-/** A bundle as JSON, its files base64. */
+/** A bundle as JSON, its files base64. An older server or command may still name it with dots. */
 export const bundleSchema = z.object({
-  name: slugSchema,
+  name: importedSkillNameSchema,
   format: skillFormatSchema,
   document: z.string(),
   files: z.array(z.object({ path: z.string(), content: z.string(), executable: z.boolean().optional() })),
   folders: z.array(z.string()),
 });
 
-const listSchema = z.array(z.object({ id: z.uuid(), name: slugSchema }));
+const listSchema = z.array(z.object({ id: z.uuid(), name: importedSkillNameSchema }));
 const loadResultSchema = z.object({ result: z.enum(['added', 'replaced', 'unchanged', 'differs']) });
 const errorSchema = z.object({ error: z.string() });
 

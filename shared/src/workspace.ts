@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { LENGTH_DEFAULTS } from './defaults.ts';
 import { skillToolModeSchema } from './settings.ts';
+import { skillNameSchema } from './skill-name.ts';
 import { slugSchema } from './slug.ts';
 
 /**
@@ -24,7 +25,7 @@ export const workspaceConfigSchema = z
     enabled: z.boolean().default(true),
     description: z.string().optional(),
     /** Skill names included in this workspace. Skills that no longer exist are ignored at serve time. */
-    skills: z.array(slugSchema).default([]),
+    skills: z.array(skillNameSchema).default([]),
     /**
      * Override how this workspace's endpoint advertises skills as tools. Omitted
      * → inherit the global `settings.skillToolMode`. Lets a large workspace opt

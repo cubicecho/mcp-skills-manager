@@ -10,7 +10,7 @@ import { z } from 'zod';
 import { errorMessage } from '../core/errors.ts';
 import { SERVER_VERSION } from '../core/version.ts';
 import { clearMatch, SkillSearchIndex } from '../skills/search-index.ts';
-import { bundledFiles, skillToolNames } from '../skills/skill-view.ts';
+import { bundledFiles } from '../skills/skill-view.ts';
 import type { AuthoringDeps, AuthoringTool } from './authoring-tools.ts';
 import { buildAuthoringTools, issueSummary } from './authoring-tools.ts';
 import {
@@ -271,12 +271,6 @@ function parseToolArgs<T>(toolName: string, schema: z.ZodType<T>, args: unknown)
  * @param deps - The endpoint's skill source and optional authoring access.
  */
 function registerToolHandlers(server: Server, deps: SkillServerDeps): void {
-  const findByToolName = (name: string): Skill | undefined => {
-    const skills = deps.getSkills();
-    const toolNames = skillToolNames(skills);
-    return skills.find((skill) => toolNames.get(skill.name) === name);
-  };
-
   // A shared index when the endpoint hands one over (built once per store, so a stateless request does not
   // re-read every file); otherwise this server's own, over what it serves.
   const searchIndex =
@@ -321,12 +315,10 @@ function registerToolHandlers(server: Server, deps: SkillServerDeps): void {
 
     // per-skill mode: one no-arg tool per skill.
     const reserved = reservedNames();
-    const toolNames = skillToolNames(skills);
     const skillTools = skills
-      .map((skill) => ({ skill, name: toolNames.get(skill.name) ?? skill.name }))
       .filter(({ name }) => reserved.has(name) === false)
-      .map(({ skill, name }) => ({
-        name,
+      .map((skill) => ({
+        name: skill.name,
         description: skill.description || `Load the "${skill.name}" skill.`,
         inputSchema: NO_ARGS_SCHEMA,
         annotations: READ_ONLY_HINTS,
@@ -342,8 +334,7 @@ function registerToolHandlers(server: Server, deps: SkillServerDeps): void {
 
   const callTool = async (req: ToolCallRequest): Promise<CallToolResult> => {
     if (req.params.name === INDEX_TOOL_NAME) {
-      const skills = deps.getSkills();
-      return textResult(renderIndex(skills, skillToolMode(), skillToolNames(skills)));
+      return textResult(renderIndex(deps.getSkills()));
     }
     if (req.params.name === SEARCH_TOOL_NAME) {
       const args = parseToolArgs(SEARCH_TOOL_NAME, searchArgsSchema, req.params.arguments);
@@ -368,7 +359,7 @@ function registerToolHandlers(server: Server, deps: SkillServerDeps): void {
       // Whether the best stands clear needs the second best, whatever the limit.
       const ranked = await searchIndex.search(skills, { ...args, limit: Math.max(args.limit, 2) });
       const hits = ranked.slice(0, args.limit);
-      const listed = textResult(renderSearchHits(hits, skillToolMode(), skillToolNames(skills)));
+      const listed = textResult(renderSearchHits(hits));
       const best = isLoadWanted && args.query.trim().length > 0 ? clearMatch(ranked) : undefined;
       if (best === undefined) {
         return listed;
@@ -377,8 +368,6 @@ function registerToolHandlers(server: Server, deps: SkillServerDeps): void {
     }
     if (skillToolMode() === 'loader' && req.params.name === LOAD_TOOL_NAME) {
       const { name: wanted } = parseToolArgs(LOAD_TOOL_NAME, loadArgsSchema, req.params.arguments);
-      // Resolved by the skill's real name only, the field `list_skills` advertises: a sanitized tool name
-      // would be ambiguous (`commit.messages` and `commit_messages` collide).
       const skill = findByName(deps.getSkills(), wanted);
       if (!skill) {
         throw new ProtocolError(
@@ -399,7 +388,7 @@ function registerToolHandlers(server: Server, deps: SkillServerDeps): void {
       }
     }
     // Loader mode advertises no per-skill tools, so it answers none.
-    const skill = skillToolMode() === 'loader' ? undefined : findByToolName(req.params.name);
+    const skill = skillToolMode() === 'loader' ? undefined : findByName(deps.getSkills(), req.params.name);
     if (!skill) {
       throw new ProtocolError(ProtocolErrorCode.InvalidParams, `Unknown skill tool "${req.params.name}"`);
     }

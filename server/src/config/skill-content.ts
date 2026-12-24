@@ -1,6 +1,13 @@
 // A skill's document (SKILL.md, or the flat `.md`) as the columns a skill row holds, and back.
 import type { SkillFormat, SkillFrontmatter, SkillSource } from '@mcp-skills/shared';
-import { HttpStatus, isReadOnlyFlag, normalizeTags, skillSourceSchema, slugSchema } from '@mcp-skills/shared';
+import {
+  HttpStatus,
+  importedSkillNameSchema,
+  isReadOnlyFlag,
+  normalizeTags,
+  skillNameSchema,
+  skillSourceSchema,
+} from '@mcp-skills/shared';
 import { HttpError } from '../core/errors.ts';
 import { localFlags, parseMarkdown, serializeMarkdown } from '../skills/markdown.ts';
 import type { TreeEntry } from './skill-tree.ts';
@@ -33,7 +40,7 @@ export interface SkillContent extends SkillDocument {
 
 /** A document taken apart. */
 export interface ParsedDocument extends SkillDocument, SkillFlags {
-  /** The name it declares; undefined when it declares none, or no slug. */
+  /** The name it declares, its dots made underscores; undefined when it declares none, or no slug. */
   name: string | undefined;
   /** Frontmatter keys whose value is not kept as written, being of a type or form the key does not take. */
   mistyped: string[];
@@ -67,7 +74,7 @@ function hasNonFinite(value: unknown): boolean {
  */
 function unkeptKeys(frontmatter: SkillFrontmatter, source: SkillSource | undefined): string[] {
   const { name, readonly } = frontmatter;
-  const isNameLost = name !== undefined && slugSchema.safeParse(name).success === false;
+  const isNameLost = name !== undefined && skillNameSchema.safeParse(name).success === false;
   const isReadonlyLost =
     typeof readonly === 'string' &&
     isReadOnlyFlag(readonly) === false &&
@@ -100,7 +107,7 @@ export function parseDocument(raw: string): ParsedDocument {
   });
   return {
     mistyped: [...mistyped, ...unkeptKeys(frontmatter, source)],
-    name: slugSchema.safeParse(frontmatter.name).data,
+    name: importedSkillNameSchema.safeParse(frontmatter.name).data,
     description: frontmatter.description ?? '',
     body,
     tags: normalizeTags(frontmatter.tags),

@@ -1,5 +1,5 @@
 import type { SkillFormat } from '@mcp-skills/shared';
-import { slugify } from '@mcp-skills/shared';
+import { skillNameFromTitle } from '@mcp-skills/shared';
 import { useNavigate } from '@tanstack/react-router';
 import { useState } from 'react';
 import { InputField, TextareaField, useAppForm } from '@/components/app-form';
@@ -32,14 +32,14 @@ const CREATE_DEFAULTS: { title: string; description: string; format: SkillFormat
 };
 
 /**
- * Checks that a title slugifies to a usable skill id.
+ * Checks that a title yields a usable skill id.
  *
  * @param field - The field's state.
  * @param field.value - The title as typed.
  * @returns The error to show, or `undefined` when the title yields an id.
  */
 export function validateSkillTitle({ value }: { value: string }): string | undefined {
-  return slugify(value) ? undefined : 'Enter a title with at least one letter or digit.';
+  return skillNameFromTitle(value) ? undefined : 'Enter a title with at least one letter or digit.';
 }
 
 /**
@@ -64,7 +64,7 @@ export function NewSkillDialog({
   const form = useAppForm({
     defaultValues: CREATE_DEFAULTS,
     onSubmit: async ({ value }) => {
-      const name = slugify(value.title);
+      const name = skillNameFromTitle(value.title);
       try {
         const skill = await create.mutateAsync({
           title: value.title,
@@ -104,7 +104,7 @@ export function NewSkillDialog({
             </TabsList>
             <TabsContent value="create">
               <FormElement id={CREATE_SKILL_FORM_ID} className="gap-4 py-4" onSubmit={() => void form.handleSubmit()}>
-                <form.Subscribe selector={(state) => slugify(state.values.title)}>
+                <form.Subscribe selector={(state) => skillNameFromTitle(state.values.title)}>
                   {(name) => (
                     <>
                       <InputField

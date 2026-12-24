@@ -266,12 +266,13 @@ dir holds only its database and session secret.
 
 **Frontmatter parses leniently** (`.passthrough()`), so unknown keys survive round-trips.
 
-**Skill names are slugs:** `^[a-z0-9][a-z0-9._-]*$`, max 64. Names double as
-tool names (dots sanitized to `_` for the MCP tool name; when two served skills
-sanitize to one name the later is numbered `<tool>__2` — `skillToolNames` in
-`server/src/skills/skill-view.ts`) and resource URIs
-(`skill://<name>`). A skill read from files is named by its frontmatter `name` when
-that is a valid slug, else by its file or folder; one with neither is skipped with a
+**Skill names are valid tool names:** `^[a-z0-9][a-z0-9_-]*$`, max 64 (`skillNameSchema` in
+`shared/src/skill-name.ts`), since a skill's name is its MCP tool name as it stands, and its resource URI
+(`skill://<name>`). A workspace's slug may also hold dots (`slugSchema`): it is only a URL. A name that comes in with a
+skill (files, git, a backup, an older command) is read with `importedSkillNameSchema`, which turns dots into `_`; a
+title becomes a name through `skillNameFromTitle`, where they become `-`; a name typed or sent with a dot is refused.
+A skill read from files is named by its frontmatter `name` when
+that is a slug, else by its file or folder; one with neither is skipped with a
 warning, and of two with one name the first (sorted) is kept — never crash the import.
 
 **Frontend:** shadcn/ui primitives in `app/src/components/ui/` (no app logic

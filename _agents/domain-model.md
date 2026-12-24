@@ -101,7 +101,9 @@ adding a skill to it takes no version. Owner: `server/src/config/store.ts::Confi
 | If an edit names a base version and the part it changes differs from that version's, then the store shall refuse it with 409 `stale_edit`. | `server/src/config/store.ts::ConfigStore` (`requireFresh`) |
 | If a write that must make a file finds its path taken, then the store shall refuse it with 409 `path_exists`. | `server/src/config/store.ts::ConfigStore` (`writeSupportingFile`, `mustBeNew`) |
 | If a workspace edit or delete names a version that is not the present one, then the store shall refuse it. | `server/src/config/store.ts::ConfigStore` (`lockFresh`) |
-| The system shall accept only slugs (`^[a-z0-9][a-z0-9._-]*$`, at most 64) as skill and workspace names. | `shared/src/slug.ts::slugSchema` |
+| The system shall accept only valid tool names (`^[a-z0-9][a-z0-9_-]*$`, at most 64) as skill names. | `shared/src/skill-name.ts::skillNameSchema` |
+| When a skill is brought in under a slug with dots, the system shall name it with underscores in their place. | `shared/src/skill-name.ts::importedSkillNameSchema` |
+| The system shall accept only slugs (`^[a-z0-9][a-z0-9._-]*$`, at most 64) as workspace addresses. | `shared/src/slug.ts::slugSchema` |
 | While a skill is linked to git, the operator's content actions shall answer 409. | `server/src/api/actions.ts` (`requireUnlinked`) |
 | If an authoring tool would change a read-only or linked skill, or anything in its folder, then it shall refuse. | `server/src/gateway/authoring-tools.ts` (`requireWritable`) |
 | If a workspace endpoint's authoring tool names a skill the workspace does not serve, then it shall refuse. | `server/src/gateway/authoring-tools.ts` (`requireServed`) |
@@ -109,7 +111,6 @@ adding a skill to it takes no version. Owner: `server/src/config/store.ts::Confi
 | A skill authored through a workspace endpoint shall be `global: false` and a member of that workspace, unless the call says otherwise. | `server/src/gateway/authoring-tools.ts` |
 | The root `/mcp` shall serve only skills with `global` true. | `server/src/config/store.ts::ConfigStore` (`getGlobalSkills`) |
 | When two served skills have a prompt of one name, the first by sorted name shall keep it and later ones shall be `<skill>__<name>`. | `server/src/gateway/skill-prompts.ts::listPromptRefs`, ordered by `shared/src/order.ts::byName` |
-| When two served skills sanitize to one tool name, the later shall be numbered `<tool>__2`. | `server/src/skills/skill-view.ts::skillToolNames` |
 | A git repo URL shall be https or SSH, with no embedded credentials. | `shared/src/skill-source.ts::gitSourceSchema` |
 | Every `/graphql` root field shall have a permission rule of its own. | `server/src/graphql/permissions.test.ts` |
 | The sign-in tables shall never be generated into GraphQL. | `server/src/graphql/build-schema.ts` (`PRIVATE_TABLES`) |
@@ -128,10 +129,10 @@ A Markdown document (instructions, a playbook, a reference) that agents load. It
 description, optional tags and a body. Owner: `shared/src/skill.ts::skillSchema`; stored as a
 `skills` row (`server/src/db/tables/skills.ts`).
 
-#### Skill name (slug)
+#### Skill name
 
-The lowercase name a skill or workspace is known by, which is also its tool name and its address.
-Owner: `shared/src/slug.ts::slugSchema`.
+The lowercase name a skill is known by, which is also its tool name and its address: letters, digits,
+`-` and `_`. Owner: `shared/src/skill-name.ts::skillNameSchema`.
 
 #### Format (flat file, directory)
 
@@ -209,7 +210,8 @@ Owner: `server/src/gateway/endpoint.ts::endpointDeps`, `server/src/gateway/skill
 #### Workspace
 
 A named set of skills served at its own endpoint, `/mcp/w/<slug>`, which can be turned off without
-deleting it. Owner: `shared/src/workspace.ts::workspaceConfigSchema`; `workspaces` and
+deleting it. Its slug may hold dots, unlike a skill name. Owner:
+`shared/src/workspace.ts::workspaceConfigSchema`, `shared/src/slug.ts::slugSchema`; `workspaces` and
 `workspace_skills` (`server/src/db/tables/`).
 
 #### Tool mode (per-skill, loader)

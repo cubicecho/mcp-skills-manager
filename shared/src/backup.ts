@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { updateSettingsRequestSchema } from './settings.ts';
+import { importedSkillNameSchema } from './skill-name.ts';
 import { skillSourceSchema } from './skill-source.ts';
 import { workspaceConfigSchema } from './workspace.ts';
 
@@ -74,8 +75,13 @@ export const backupGitInfoSchema = z.object({
 /** A git-linked skill's `git-info.json`. */
 export type BackupGitInfo = z.infer<typeof backupGitInfoSchema>;
 
-/** The `workspaces.json` a backup carries: every workspace as its config, without id or version. */
-export const backupWorkspacesSchema = z.array(workspaceConfigSchema);
+/**
+ * The `workspaces.json` a backup carries: every workspace as its config, without id or version. Its skills are named
+ * as a restore names them.
+ */
+export const backupWorkspacesSchema = z.array(
+  workspaceConfigSchema.extend({ skills: z.array(importedSkillNameSchema).default([]) }),
+);
 
 /**
  * The settings a restore applies: the keys of `settings.json` an operator may change, the rest dropped.

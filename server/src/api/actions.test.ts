@@ -105,9 +105,19 @@ describe('the operator’s actions', () => {
     it('refuses a name that is no slug', async () => {
       await expectInvalid(
         actions.createSkill({ name: 'Not A Slug' }),
-        'lowercase alphanumerics, dots, dashes, underscores; must start alphanumeric',
+        'lowercase letters, digits, dashes, underscores; must start with a letter or digit',
       );
       expect(temp.store.getSkills()).toHaveLength(1);
+    });
+
+    it('refuses a name with a dot, wherever one is given', async () => {
+      const rule = 'lowercase letters, digits, dashes, underscores; must start with a letter or digit';
+      const files = [{ path: 'x.md', content: '# New' }];
+      await expectInvalid(actions.createSkill({ name: 'commit.messages' }), rule);
+      await expectInvalid(actions.updateSkill('getting-started', { name: 'commit.messages' }), rule);
+      await expectInvalid(actions.importSkill({ name: 'commit.messages', format: 'file', files }), rule);
+      await expectInvalid(actions.importGitSkill({ name: 'commit.messages', repo: 'https://example.com/a.git' }), rule);
+      expect(temp.store.getSkills().map((skill) => skill.name)).toEqual(['getting-started']);
     });
 
     it('refuses a name that is taken', async () => {
@@ -361,6 +371,12 @@ describe('the operator’s actions', () => {
       expect(await actions.updateWorkspace('examples', { skills: [] })).toMatchObject({ slug: 'examples', skills: [] });
       expect(await actions.updateWorkspace('examples', { name: 'Starter Kit' })).toMatchObject({ slug: 'starter-kit' });
       expect(temp.store.getWorkspace('examples')).toBeUndefined();
+    });
+
+    it('takes a slug with a dot, which a skill may not have', async () => {
+      const made = await actions.createWorkspace({ name: 'Release', slug: 'v1.2', skills: ['getting-started'] });
+      expect(made).toMatchObject({ slug: 'v1.2', skills: ['getting-started'] });
+      expect(await actions.updateWorkspace('v1.2', { enabled: false })).toMatchObject({ slug: 'v1.2', enabled: false });
     });
 
     it('sets a skill-tool mode of its own, and clears it with null', async () => {

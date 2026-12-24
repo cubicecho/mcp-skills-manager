@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { LENGTH_DEFAULTS } from './defaults.ts';
+import { skillNameSchema } from './skill-name.ts';
 import { skillSourceSchema } from './skill-source.ts';
-import { slugSchema } from './slug.ts';
 
 /**
  * Schemas describing a skill: a Markdown document (with optional YAML
@@ -148,7 +148,7 @@ export const skillSchema = z.object({
   /** What stays the same when it is renamed, and what a later skill of the same name does not have. */
   id: z.uuid(),
   /** Id / filename stem / route filter value. */
-  name: slugSchema,
+  name: skillNameSchema,
   /** One-line summary from frontmatter; surfaced as the MCP tool/resource description. */
   description: z.string().default(''),
   /** Markdown body with the frontmatter block stripped. */

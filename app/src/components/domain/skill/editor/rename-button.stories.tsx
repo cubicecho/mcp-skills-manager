@@ -40,8 +40,10 @@ export const Renames: Story = {
 
 export const RefusesWhatIsNoSlug: Story = {
   play: async ({ canvasElement }) => {
-    const body = await rename(canvasElement, 'Not A Slug');
-    await expect(await body.findByText(/Must be a lowercase slug/)).toBeVisible();
+    const body = await rename(canvasElement, 'commit.messages');
+    await expect(
+      await body.findByText('Must be a lowercase slug (letters, digits, dashes, underscores).'),
+    ).toBeVisible();
     await expect(apiRequest).not.toHaveBeenCalled();
   },
 };
