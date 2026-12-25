@@ -635,6 +635,14 @@ describe('ConfigStore git-linked skills', () => {
     expect(skill.name).toBe('fancy_skill');
   });
 
+  it('drops the dots an upstream folder name ends in', async () => {
+    upstream.files['SKILL.md'] = 'no frontmatter\n';
+
+    const skill = await temp.store.importSkillFromSource({ source: { ...source, path: 'skills/a.b.' } });
+
+    expect(skill.name).toBe('a_b');
+  });
+
   it('syncs to the newest copy, dropping stale files and reporting whether anything moved', async () => {
     await temp.store.importSkillFromSource({ source });
     expect((await temp.store.syncSkill('demo')).changed).toBe(false);
