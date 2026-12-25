@@ -31,6 +31,8 @@ export const Route = createFileRoute('/skills/$name')({
 function SkillPage() {
   const { name } = Route.useParams();
   const { file, edit } = Route.useSearch();
+  // biome-ignore lint/plugin: useSearch keeps values validateSearch left out, and only true itself counts.
+  const isEditRequested = edit === true;
   const navigate = useNavigate();
   const { skill, error, reopen } = useOpenSkill(name);
 
@@ -108,7 +110,7 @@ function SkillPage() {
           key={skill.id}
           skill={skill}
           selected={file}
-          startEditing={edit ?? false}
+          startEditing={isEditRequested}
           onSelect={select}
           onEditStarted={dropEdit}
         />
