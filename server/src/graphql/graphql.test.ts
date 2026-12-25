@@ -485,7 +485,7 @@ describe('the GraphQL API', () => {
     await newSkill();
     const reader = response.body?.getReader();
     let text = '';
-    while (text.includes('"stateChanged"') === false) {
+    while (!text.includes('"stateChanged"')) {
       const chunk = await reader?.read();
       text += new TextDecoder().decode(chunk?.value);
     }

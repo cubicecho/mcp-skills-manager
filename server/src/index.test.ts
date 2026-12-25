@@ -35,7 +35,7 @@ describe('the deployed server', { timeout: PROCESS_TEST_TIMEOUT_MS }, () => {
     ['SECURE_LOCAL_NET lets anyone in', { SECURE_LOCAL_NET: 'true', APP_URL: 'https://skills.example.com' }],
     ['TRUST_PROXY=true would let any client', { TRUST_PROXY: 'true' }],
   ])('refuses to start, saying why: %s', async (reason, given: Record<string, string>) => {
-    const needsSecret = reason.startsWith('BETTER_AUTH_SECRET') === false;
+    const needsSecret = !reason.startsWith('BETTER_AUTH_SECRET');
     const env = {
       PATH: process.env.PATH,
       DATABASE_URL: 'postgres://nobody:pw@127.0.0.1:9/none',
@@ -68,7 +68,7 @@ describe('the deployed server', { timeout: PROCESS_TEST_TIMEOUT_MS }, () => {
 
   it('loads PGlite only for a local run: the bin, the tests and DATABASE_URL=local', async () => {
     const files = (await readdir(SRC, { recursive: true })).filter((file) => file.endsWith('.ts'));
-    const sources = files.filter((file) => /\.test\.ts$|^test\//.test(file) === false);
+    const sources = files.filter((file) => !/\.test\.ts$|^test\//.test(file));
     const importers: string[] = [];
     for (const file of sources) {
       if (/['"](@electric-sql|.*\/pglite\.ts)/.test(await readFile(path.join(SRC, file), 'utf8'))) {

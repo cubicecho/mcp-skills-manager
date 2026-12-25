@@ -56,7 +56,7 @@ describe('AutoExport', () => {
 
   /** The skills in the folder, by entry. */
   const exported = async (): Promise<string[]> =>
-    existsSync(dir) ? (await readdir(dir)).filter((entry) => entry.startsWith('.') === false).sort() : [];
+    existsSync(dir) ? (await readdir(dir)).filter((entry) => !entry.startsWith('.')).sort() : [];
 
   it('writes the folder at the start', async () => {
     await temp.store.createSkill({ name: 'note', description: 'd', body: 'b' });

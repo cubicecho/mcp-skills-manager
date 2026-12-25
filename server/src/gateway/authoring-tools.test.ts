@@ -55,7 +55,7 @@ function mutatingAttempts(skill: string, passage: string, file: string): Attempt
     { name: 'move_skill_file', arguments: { skill, from: file, to: 'moved.md' } },
     { name: 'delete_skill_file', arguments: { skill, path: file } },
   ];
-  const mutating = authoringToolNameSchema.options.filter((name) => NON_MUTATING_TOOLS.includes(name) === false);
+  const mutating = authoringToolNameSchema.options.filter((name) => !NON_MUTATING_TOOLS.includes(name));
   expect([...new Set(attempts.map((attempt) => attempt.name))].sort()).toEqual([...mutating].sort());
   return attempts;
 }

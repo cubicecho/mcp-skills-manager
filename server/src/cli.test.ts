@@ -201,7 +201,7 @@ describe('the mcp-skills bin', { timeout: PROCESS_TEST_TIMEOUT_MS }, () => {
     expect(local.log()).toContain('only this computer reaches this server');
     expect((await fetch(`http://127.0.0.1:${local.port}/healthz`)).status).toBe(200);
     const others = Object.values(networkInterfaces()).flatMap((list) => list ?? []);
-    const lan = others.find((address) => address.family === 'IPv4' && address.internal === false)?.address;
+    const lan = others.find((address) => address.family === 'IPv4' && !address.internal)?.address;
     if (lan !== undefined) {
       await expect(fetch(`http://${lan}:${local.port}/healthz`)).rejects.toThrow('fetch failed');
     }
