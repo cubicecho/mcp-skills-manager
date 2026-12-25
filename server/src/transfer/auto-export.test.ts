@@ -120,7 +120,7 @@ describe('AutoExport', () => {
     await rm(dir);
 
     await vi.waitFor(async () => expect(await exported()).toContain('note.md'));
-    expect(lines).toContain(`[export] ${dir} is up to date again`);
+    await vi.waitFor(() => expect(lines).toContain(`[export] ${dir} is up to date again`));
   });
 
   it('leaves the folder to the server holding the lock, and takes over when it stops', async () => {
