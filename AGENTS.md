@@ -268,9 +268,10 @@ dir holds only its database and session secret.
 
 **Skill names are valid tool names:** `^[a-z0-9][a-z0-9_-]*$`, max 64 (`skillNameSchema` in
 `shared/src/skill-name.ts`), since a skill's name is its MCP tool name as it stands, and its resource URI
-(`skill://<name>`). A workspace's slug may also hold dots (`slugSchema`): it is only a URL. A name that comes in with a
-skill (files, git, a backup, an older command) is read with `importedSkillNameSchema`, which turns dots into `_`; a
-title becomes a name through `skillNameFromTitle`, where they become `-`; a name typed or sent with a dot is refused.
+(`skill://<name>`). A workspace's slug follows the same rule (`slugSchema`). A name that comes in with a
+skill (files, git, a backup, an older command) is read with `importedSkillNameSchema`, which turns dots into `_`, as a
+restore does with a workspace's slug (`importedSlugSchema`, numbered when it is taken); a title or a workspace's name
+goes through `skillNameFromTitle` or `slugify`, where they become `-`; a name or slug typed or sent with a dot is refused.
 A skill read from files is named by its frontmatter `name` when
 that is a slug, else by its file or folder; one with neither is skipped with a
 warning, and of two with one name the first (sorted) is kept — never crash the import.
