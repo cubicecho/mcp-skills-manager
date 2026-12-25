@@ -3,7 +3,7 @@ import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import type { GitSource } from '@mcp-skills/shared';
-import { HttpStatus, importedSkillNameSchema, slugify } from '@mcp-skills/shared';
+import { HttpStatus, skillNameFromImport, skillNameSchema } from '@mcp-skills/shared';
 import { type ParsedDocument, parseDocument } from '../config/skill-content.ts';
 import { readSkillFiles, type SkillBundle } from '../config/skill-dir.ts';
 import { SKILL_FILE } from '../config/skill-layout.ts';
@@ -87,7 +87,7 @@ export class SkillSync {
       return fetched.document.name;
     }
     const basename = (source.path ?? source.repo.replace(/\.git$/, '')).split(/[/:]/).pop() ?? '';
-    const derived = importedSkillNameSchema.safeParse(slugify(basename));
+    const derived = skillNameSchema.safeParse(skillNameFromImport(basename));
     if (!derived.success) {
       throw new HttpError(
         HttpStatus.BadRequest,

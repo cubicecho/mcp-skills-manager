@@ -413,9 +413,43 @@ describe('an archive that is no backup', () => {
     expect(report.skills.filter((skill) => skill.result === 'skipped')).toEqual([
       { name: expect.any(String), result: 'skipped', detail: expect.stringContaining('provides the name "a_b"') },
     ]);
-    expect(temp.store.getWorkspace('v1.2')?.skills).toEqual(['code_review', 'a_b']);
+    expect(temp.store.getWorkspace('v1_2')?.skills).toEqual(['code_review', 'a_b']);
     expect((await restoreBackupZip(temp.store, zip, KEEPING)).workspaces).toEqual([
-      { slug: 'v1.2', result: 'unchanged' },
+      { slug: 'v1_2', result: 'unchanged' },
+    ]);
+  });
+
+  it('restores every workspace whose slugs come to the same, numbered as the migration numbers them', async () => {
+    const slugs = ['a_b.c', 'a.b_c', 'a_b_c', 'a.b.c'];
+    const zip = zipOf({
+      [BACKUP_FILES.manifest]: manifestOf(),
+      [BACKUP_FILES.workspaces]: JSON.stringify(slugs.map((slug) => ({ name: slug, slug }))),
+    });
+
+    await restoreBackupZip(temp.store, zip, KEEPING);
+    const again = await restoreBackupZip(temp.store, zip, KEEPING);
+
+    const nameOf = (slug: string) => temp.store.getWorkspace(slug)?.name;
+    expect(nameOf('a_b_c')).toBe('a_b_c');
+    expect(nameOf('a_b_c__2')).toBe('a.b.c');
+    expect(nameOf('a_b_c__3')).toBe('a.b_c');
+    expect(nameOf('a_b_c__4')).toBe('a_b.c');
+    expect(again.workspaces?.map(({ result }) => result)).toEqual(slugs.map(() => 'unchanged'));
+  });
+
+  it('keeps a numbered slug within 64 characters', async () => {
+    const tail = 'x'.repeat(62);
+    const slugs = [`a.${tail}`, `a_${tail}`];
+    const zip = zipOf({
+      [BACKUP_FILES.manifest]: manifestOf(),
+      [BACKUP_FILES.workspaces]: JSON.stringify(slugs.map((slug) => ({ name: 'Long', slug }))),
+    });
+
+    const report = await restoreBackupZip(temp.store, zip, KEEPING);
+
+    expect(report.workspaces).toEqual([
+      { slug: `a_${'x'.repeat(59)}__2`, result: 'created' },
+      { slug: `a_${tail}`, result: 'created' },
     ]);
   });
 

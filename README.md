@@ -523,6 +523,8 @@ A workspace is a named list of skills:
 ```
 
 It is served at `/mcp/w/backend` (HTTP) and via `--workspace backend` (stdio).
+The `slug` holds lowercase letters, digits, `_` and `-`, and starts with a letter or digit
+(max 64 chars). It is made from the name unless one is given.
 Disabled workspaces return 404. An optional `skillToolMode` (`per-skill` or
 `loader`) overrides the global default for this workspace only. Manage workspaces
 from the **Workspaces** page in the web UI or over the API.
@@ -600,6 +602,19 @@ trusts the network with `SECURE_LOCAL_NET=true`.
 
 ### Upgrading
 
+#### From 6.x to 7
+
+A workspace's address may no longer hold a dot: it follows the rule of a skill's name. The first start renames the ones
+that have one: `/mcp/w/team.docs` becomes `/mcp/w/team_docs`, or `/mcp/w/team_docs__2` when that is taken. Skills, settings
+and versions stay as they are. Back up the database first: 6.x does not start on one that 7 has opened. What changes for
+you:
+
+- Clients set up with a dotted address (`/mcp/w/team.docs`, `--workspace team.docs`) must be given the new one. The old
+  address answers 404 from the first start on.
+- An API call that makes a workspace with a dot in its `slug` is refused. A slug made from a name turns dots into `-`:
+  `Node.js` is served at `/mcp/w/node-js`.
+- Backups with dotted addresses still restore, onto the workspaces the first start renamed.
+
 #### From 5.x to 6
 
 A skill's name may no longer hold a dot, so that it is always a valid tool name. The first start renames the skills that
@@ -611,7 +626,7 @@ and workspaces follow. What changes for you:
 - In per-skill mode, a tool that was numbered because two names collided may have another number.
 - Folders, git repos and backups with dotted names still import, under the new names. Of two that then share one, the
   first is kept and the other is reported as skipped.
-- Workspace addresses may still hold dots.
+- Workspace addresses keep their dots until [version 7](#from-6x-to-7).
 
 #### From 4.x to 5
 

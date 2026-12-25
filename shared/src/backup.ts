@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { updateSettingsRequestSchema } from './settings.ts';
 import { importedSkillNameSchema } from './skill-name.ts';
 import { skillSourceSchema } from './skill-source.ts';
+import { importedSlugSchema } from './slug.ts';
 import { workspaceConfigSchema } from './workspace.ts';
 
 /**
@@ -76,11 +77,16 @@ export const backupGitInfoSchema = z.object({
 export type BackupGitInfo = z.infer<typeof backupGitInfoSchema>;
 
 /**
- * The `workspaces.json` a backup carries: every workspace as its config, without id or version. Its skills are named
- * as a restore names them.
+ * The `workspaces.json` a backup carries: every workspace as its config, without id or version.
+ *
+ * @remarks
+ * Its skills are named as a restore names them; its slug may still hold dots, which the restore takes out.
  */
 export const backupWorkspacesSchema = z.array(
-  workspaceConfigSchema.extend({ skills: z.array(importedSkillNameSchema).default([]) }),
+  workspaceConfigSchema.extend({
+    slug: importedSlugSchema,
+    skills: z.array(importedSkillNameSchema).default([]),
+  }),
 );
 
 /**

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { importedSkillNameSchema, skillNameFromTitle, skillNameSchema } from './skill-name.ts';
+import { importedSkillNameSchema, skillNameFromImport, skillNameFromTitle, skillNameSchema } from './skill-name.ts';
 
 describe('skillNameSchema', () => {
   it('accepts lowercase letters, digits, dashes and underscores', () => {
@@ -30,6 +30,17 @@ describe('skillNameFromTitle', () => {
     ['...', ''],
   ])('names %j %j', (title, name) => {
     expect(skillNameFromTitle(title)).toBe(name);
+  });
+});
+
+describe('skillNameFromImport', () => {
+  it.each([
+    ['Commit.Messages', 'commit_messages'],
+    ['a.b.', 'a_b'],
+    ['My Notes', 'my-notes'],
+    ['...', ''],
+  ])('names %j %j', (text, name) => {
+    expect(skillNameFromImport(text)).toBe(name);
   });
 });
 

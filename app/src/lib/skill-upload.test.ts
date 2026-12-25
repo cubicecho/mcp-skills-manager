@@ -92,6 +92,10 @@ describe('normalizeUploadFile', () => {
     expect(normalizeUploadFile(pickedZip('code.review.zip', { 'SKILL.md': '#' })).defaultName).toBe('code_review');
   });
 
+  it('drops the dots a file name ends in', () => {
+    expect(normalizeUploadFile(picked('a.b..md', '# Skill')).defaultName).toBe('a_b');
+  });
+
   it('takes the only root Markdown file of a zip as its SKILL.md', () => {
     const upload = normalizeUploadFile(pickedZip('skill.zip', { 'readme.MD': '# Skill', 'docs/a.md': 'a' }));
     expect(upload.paths).toEqual(['docs/a.md', 'SKILL.md']);
