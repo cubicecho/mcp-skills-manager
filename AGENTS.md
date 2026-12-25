@@ -160,7 +160,7 @@ A monorepo of npm workspaces; its packages and folders are in the [map](_agents/
 - [Decisions](_agents/decisions/): why things are the way they are.
 - [Conventions](_agents/conventions.md): where this project differs from the shared coding standards. These override
   them.
-- [Traps](_agents/traps.md): read before changing GraphQL subscriptions or logging.
+- [Traps](_agents/traps.md): read before changing GraphQL subscriptions, logging or a route's search.
 
 ## Commands
 
