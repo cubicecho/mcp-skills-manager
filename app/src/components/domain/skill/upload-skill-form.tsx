@@ -14,7 +14,7 @@ import { FileText, Folder } from '@/components/ui/icons';
 import { failedWith, isNotFound, type SkillDetail } from '@/lib/api';
 import { formatCount, joinStats } from '@/lib/format';
 import { useFindSkill, useImportSkill } from '@/lib/queries';
-import { type NormalizedUpload, normalizeUploadFile, normalizeUploadFolder } from '@/lib/skill-upload';
+import { type NormalizedUpload, normalizeUploadFile, normalizeUploadFolder, SKILL_FILE } from '@/lib/skill-upload';
 import { useToasts } from '@/lib/toast';
 import { IDLE_IMPORT, type ImportStatus, validateSkillId } from './import-status';
 
@@ -124,6 +124,8 @@ export function UploadSkillForm({
     }
   };
 
+  const previewed = upload?.paths.map((path) => ({ path, type: 'file' as const })) ?? [];
+
   return (
     <FormElement id={UPLOAD_SKILL_FORM_ID} className="gap-4 py-4" onSubmit={() => void form.handleSubmit()}>
       <p className="text-sm text-muted-foreground">
@@ -189,7 +191,9 @@ export function UploadSkillForm({
             </span>
             <FileTree
               label="Files in the upload"
-              entries={upload.paths.map((path) => ({ path, type: 'file' as const }))}
+              // The tree sorts its entries, folders first; a pinned file is drawn above them.
+              pinned={previewed.filter((file) => file.path === SKILL_FILE)}
+              entries={previewed.filter((file) => file.path !== SKILL_FILE)}
               className="max-h-40 overflow-y-auto rounded-md border p-1"
             />
           </div>

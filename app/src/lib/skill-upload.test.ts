@@ -73,7 +73,7 @@ describe('normalizeUploadFile', () => {
     );
     expect(upload.format).toBe('dir');
     expect(upload.defaultName).toBe('my-skill');
-    expect(upload.paths).toEqual(['docs/a.md', 'SKILL.md']);
+    expect(upload.paths).toEqual(['SKILL.md', 'docs/a.md']);
     expect(upload.files.map((file) => [file.path, decode(file.content)])).toEqual([
       ['SKILL.md', '# Skill'],
       ['docs/a.md', 'a'],
@@ -84,7 +84,14 @@ describe('normalizeUploadFile', () => {
   it('names a zip with no shared folder after the archive', () => {
     const upload = normalizeUploadFile(pickedZip('My Notes.ZIP', { 'SKILL.md': '# Skill', 'docs/a.md': 'a' }));
     expect(upload.defaultName).toBe('my-notes');
-    expect(upload.paths).toEqual(['docs/a.md', 'SKILL.md']);
+    expect(upload.paths).toEqual(['SKILL.md', 'docs/a.md']);
+  });
+
+  it('lists the root SKILL.md first, then the other files by name', () => {
+    const upload = normalizeUploadFile(
+      pickedZip('skill.zip', { 'z.md': 'z', 'docs/SKILL.md': 'nested', 'SKILL.md': '# Skill', 'a.md': 'a' }),
+    );
+    expect(upload.paths).toEqual(['SKILL.md', 'a.md', 'docs/SKILL.md', 'z.md']);
   });
 
   it('turns the dots of a file name into underscores', () => {
@@ -94,7 +101,7 @@ describe('normalizeUploadFile', () => {
 
   it('takes the only root Markdown file of a zip as its SKILL.md', () => {
     const upload = normalizeUploadFile(pickedZip('skill.zip', { 'readme.MD': '# Skill', 'docs/a.md': 'a' }));
-    expect(upload.paths).toEqual(['docs/a.md', 'SKILL.md']);
+    expect(upload.paths).toEqual(['SKILL.md', 'docs/a.md']);
     expect(upload.error).toBeUndefined();
   });
 
@@ -147,7 +154,7 @@ describe('normalizeUploadFolder', () => {
     const upload = normalizeUploadFolder([picked('My Skill/SKILL.md', '# Skill'), picked('My Skill/assets/logo.svg')]);
     expect(upload.format).toBe('dir');
     expect(upload.defaultName).toBe('my-skill');
-    expect(upload.paths).toEqual(['assets/logo.svg', 'SKILL.md']);
+    expect(upload.paths).toEqual(['SKILL.md', 'assets/logo.svg']);
     expect(upload.error).toBeUndefined();
   });
 

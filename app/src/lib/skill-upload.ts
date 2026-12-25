@@ -3,6 +3,9 @@ import { byText, readZipModes, skillNameFromSlug, slugify } from '@mcp-skills/sh
 import { unzipSync } from 'fflate';
 import type { PickedFile } from '@/components/ui/file-picker-base';
 
+/** File name of a directory skill's own document; the server's copy is `SKILL_FILE` in `config/skill-layout.ts`. */
+export const SKILL_FILE = 'SKILL.md';
+
 /**
  * A skill upload as normalized on the client. An `.md` file, a picked folder,
  * or a `.zip` archive are all reduced to a `format` plus a flat list of files
@@ -14,7 +17,7 @@ export interface NormalizedUpload {
   defaultName: string;
   /** The files to import, base64-encoded; empty when `error` is set. */
   files: SkillFileContent[];
-  /** Relative paths, for preview. */
+  /** Relative paths, for preview: a directory skill's own `SKILL.md` first, then the rest by name. */
   paths: string[];
   /** Set when the upload could not be normalized (e.g. a directory with no SKILL.md). */
   error?: string;
@@ -82,13 +85,13 @@ function stripCommonRoot(files: RawFile[]): { root: string | null; files: RawFil
  * @returns The files with a `SKILL.md` among them, or null when none can be told to be it.
  */
 function ensureSkillMd(files: RawFile[]): RawFile[] | null {
-  if (files.some((f) => f.path === 'SKILL.md')) {
+  if (files.some((f) => f.path === SKILL_FILE)) {
     return files;
   }
   const rootMarkdown = files.filter((f) => f.path.includes('/') === false && f.path.toLowerCase().endsWith('.md'));
   if (rootMarkdown.length === 1) {
     const chosen = rootMarkdown[0];
-    return files.map((f) => (f === chosen ? { ...f, path: 'SKILL.md' } : f));
+    return files.map((f) => (f === chosen ? { ...f, path: SKILL_FILE } : f));
   }
   return null;
 }
@@ -145,11 +148,12 @@ function normalizeDirectory(rawFiles: RawFile[], fallbackName: string): Normaliz
       error: 'No SKILL.md found. A directory skill needs a SKILL.md at its root (or a single Markdown file).',
     };
   }
+  const supportingPaths = withSkillMd.map((f) => f.path).filter((path) => path !== SKILL_FILE);
   return {
     format: 'dir',
     defaultName,
     files: withSkillMd.map(toContent),
-    paths: withSkillMd.map((f) => f.path).sort(byText),
+    paths: [SKILL_FILE, ...supportingPaths.sort(byText)],
   };
 }
 
@@ -162,7 +166,7 @@ function normalizeDirectory(rawFiles: RawFile[], fallbackName: string): Normaliz
  */
 function meaningfulModes(bytes: Uint8Array): Map<string, boolean> {
   const modes = readZipModes(bytes);
-  const isMarkdownExecutable = [...modes].some(([name, executable]) => executable && name.endsWith('SKILL.md'));
+  const isMarkdownExecutable = [...modes].some(([name, executable]) => executable && name.endsWith(SKILL_FILE));
   return isMarkdownExecutable ? new Map() : modes;
 }
 
@@ -203,7 +207,7 @@ export function normalizeUploadFile(file: PickedFile): NormalizedUpload {
     return {
       format: 'file',
       defaultName: skillNameFromSlug(slugify(stripExtension(stripExtension(file.name, '.markdown'), '.md'))),
-      files: [toContent({ path: 'SKILL.md', bytes: toRawFile(file).bytes })],
+      files: [toContent({ path: SKILL_FILE, bytes: toRawFile(file).bytes })],
       paths: [file.name],
     };
   }
