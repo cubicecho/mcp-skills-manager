@@ -53,7 +53,7 @@ function compare(before: ConfigState, after: ConfigState): StateChange {
 export function watchChanges(store: ConfigStore, signal?: AbortSignal): AsyncGenerator<StateChange, void> {
   let last = store.snapshot();
   let pending: StateChange | null = null;
-  let isDone = signal?.aborted === true;
+  let isDone = signal?.aborted ?? false;
   let wake = (): void => {};
   const announce = (change: StateChange): void => {
     const { skills, workspaces, settings, usage } = pending ?? NO_CHANGE;

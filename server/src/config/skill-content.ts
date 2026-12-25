@@ -114,7 +114,7 @@ export function parseDocument(raw: string): ParsedDocument {
     tags: normalizeTags(frontmatter.tags),
     frontmatter: Object.fromEntries(rest),
     // Only an explicit `global: false` hides a skill from the root aggregate.
-    global: frontmatter.global !== false,
+    global: frontmatter.global ?? true,
     readOnly: isReadOnlyFlag(frontmatter.readonly),
     source,
   };

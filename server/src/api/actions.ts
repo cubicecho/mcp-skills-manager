@@ -139,7 +139,7 @@ export function createActions(store: ConfigStore): Actions {
     importSkill: async (request) => {
       const { files, format, replace, skillId, baseVersion, ...named } = importSkillRequestSchema.parse(request);
       const name = requireSkillName(named, 'import');
-      const isReplacing = replace === true;
+      const isReplacing = replace ?? false;
       const existing = store.getSkill(name);
       if (isReplacing && existing !== undefined) {
         requireUnlinked({ id: existing.id });

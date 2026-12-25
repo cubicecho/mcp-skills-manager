@@ -243,7 +243,7 @@ export async function mirrorSkills(dir: string, source: MirrorSource): Promise<M
       continue;
     }
     await mkdir(path.dirname(full), { recursive: true });
-    await writeBufferAtomic(full, file.content, file.executable === true ? EXECUTABLE_MODE : undefined);
+    await writeBufferAtomic(full, file.content, file.executable ? EXECUTABLE_MODE : undefined);
     report.written.push(rel);
   }
   for (const folder of toMake) {

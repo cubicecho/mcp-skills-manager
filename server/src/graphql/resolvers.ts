@@ -140,7 +140,7 @@ function toEntries(files: readonly SkillFile[]) {
     path,
     isFolder: type === 'dir',
     size,
-    executable: executable === true,
+    executable: executable ?? false,
   }));
 }
 

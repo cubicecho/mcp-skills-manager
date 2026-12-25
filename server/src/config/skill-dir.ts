@@ -314,7 +314,7 @@ export async function writeBundle(dir: string, bundle: SkillBundle, isReplacing:
   for (const [rel, { content, executable }] of files) {
     const full = path.join(dir, rel);
     await mkdir(path.dirname(full), { recursive: true });
-    await writeBufferAtomic(full, content, executable === true ? EXECUTABLE_MODE : undefined);
+    await writeBufferAtomic(full, content, executable ? EXECUTABLE_MODE : undefined);
   }
   for (const folder of bundle.folders) {
     await mkdir(path.join(dir, bundle.name, folder), { recursive: true });

@@ -170,7 +170,7 @@ export async function buildBackupZip(
     }
     const bundle = await store.readBundle({ id: skill.id });
     for (const [rel, { content, executable }] of layOut(bundle)) {
-      entries[rel] = [content, zipModeOptions(executable === true)];
+      entries[rel] = [content, zipModeOptions(executable ?? false)];
     }
   }
   if (scope !== 'skills') {
@@ -279,7 +279,7 @@ function supportFiles(folder: ZipFolder, modes: Map<string, boolean>): BundleFil
   return folder.files.map(({ entry, rel, bytes }) => ({
     path: rel,
     content: Buffer.from(bytes),
-    ...(modes.has(entry) ? { executable: modes.get(entry) === true } : {}),
+    ...(modes.has(entry) ? { executable: modes.get(entry) ?? false } : {}),
   }));
 }
 
@@ -461,7 +461,7 @@ async function restoreGitSkill(
   if (existing === undefined) {
     try {
       const made = await store.importSkillFromSource({ name: skill.name, source: link, global: gitInfo.global });
-      if (gitInfo.readOnly === true) {
+      if (gitInfo.readOnly) {
         await store.updateSkill({ id: made.id }, { readOnly: true });
       }
       return { name: skill.name, result: 'added' };

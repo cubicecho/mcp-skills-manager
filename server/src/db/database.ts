@@ -65,7 +65,7 @@ export async function requireKnownMigrations(db: DB, migrationsFolder = MIGRATIO
   const [table] = await db
     .select({ isThere: sql<boolean>`to_regclass(${MIGRATIONS_TABLE}) is not null` })
     .from(sql`(select 1) as one`);
-  if (table?.isThere !== true) {
+  if (!table?.isThere) {
     return;
   }
   const applied = await db.select({ name: sql<string | null>`name` }).from(sql.raw(MIGRATIONS_TABLE));

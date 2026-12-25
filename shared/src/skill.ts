@@ -101,6 +101,7 @@ export function isReadOnlyFlag(input: unknown): boolean {
   if (typeof input === 'string') {
     return ['true', 'yes', 'on'].includes(input.trim().toLowerCase());
   }
+  // biome-ignore lint/plugin: the value is unknown, and only true itself counts.
   return input === true;
 }
 

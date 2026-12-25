@@ -66,7 +66,9 @@ function gitError(err: unknown, status: number, message: string): HttpError {
     );
   }
   // execFile kills a git that outlives the timeout; the caller's message would blame the repo or the folder.
-  if (isObject && 'killed' in err && err.killed === true) {
+  // biome-ignore lint/plugin: the value is unknown, and only true itself counts.
+  const isKilled = isObject && 'killed' in err && err.killed === true;
+  if (isKilled) {
     return new HttpError(
       HttpStatus.GatewayTimeout,
       `${message}: git gave no answer within ${GIT_DEFAULTS.timeoutMs / MS_PER_SECOND} seconds`,

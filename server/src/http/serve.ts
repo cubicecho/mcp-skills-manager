@@ -68,7 +68,7 @@ export async function startServer(options: StartServerOptions): Promise<StartedS
   const startedAt = new Date();
   const { database, log, trustProxy } = options;
   const { access, secret, pinned } = options.signIn;
-  const isDaemon = options.isDaemon === true;
+  const isDaemon = options.isDaemon ?? false;
   const store = new ConfigStore({ db: database.db });
   await store.init();
 
@@ -136,7 +136,7 @@ export async function startServer(options: StartServerOptions): Promise<StartedS
   for (const line of signInLines({
     access,
     appUrl,
-    secretIsEphemeral: options.signIn.secretIsEphemeral === true,
+    secretIsEphemeral: options.signIn.secretIsEphemeral ?? false,
     providers: providers.length,
     isClaimed: await hasUsers(database.db),
   })) {

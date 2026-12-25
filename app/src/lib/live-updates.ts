@@ -115,7 +115,7 @@ async function readStream(handlers: ChangeHandlers, signal: AbortSignal, silence
       body,
       signal: AbortSignal.any([signal, silence.signal]),
     });
-    const isStream = response.ok && response.headers.get('content-type')?.startsWith(EVENT_STREAM) === true;
+    const isStream = response.ok && response.headers.get('content-type')?.startsWith(EVENT_STREAM);
     if (!isStream || response.body === null) {
       throw await toRequestError(response);
     }

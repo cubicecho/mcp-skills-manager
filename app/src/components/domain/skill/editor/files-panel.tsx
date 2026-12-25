@@ -121,7 +121,7 @@ export function FilesPanel({
             selected={selected === SKILL_MD_KEY ? mainLabel : selected}
             onSelect={(path) => onSelect(path === mainLabel ? SKILL_MD_KEY : path)}
             onMove={linked ? undefined : moveInto}
-            canMove={(node) => node.entry?.main !== true}
+            canMove={(node) => !node.entry?.main}
             meta={(node) => {
               if (node.entry?.main) {
                 return <Badge variant="secondary">main</Badge>;

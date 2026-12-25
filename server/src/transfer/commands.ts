@@ -73,7 +73,7 @@ export function parseTransfer(command: TransferCommand, args: string[]): Transfe
   if (rest.length > 0) {
     throw new Error(usage(command));
   }
-  const isReplacing = values.replace === true;
+  const isReplacing = values.replace ?? false;
   const dataDir = values['data-dir'];
   if (values.zip !== undefined) {
     if (dir !== undefined) {

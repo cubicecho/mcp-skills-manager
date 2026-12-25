@@ -732,7 +732,7 @@ export class ConfigStore extends EventEmitter<{ change: [ConfigState]; usage: []
         body: savedBody(input.body),
         tags: normalizeTags(input.tags),
         frontmatter: {},
-        global: input.global !== false,
+        global: input.global ?? true,
         readOnly: false,
         source: undefined,
         change: SkillChange.Created,
@@ -973,7 +973,7 @@ export class ConfigStore extends EventEmitter<{ change: [ConfigState]; usage: []
     if (existing === undefined) {
       return this.addBundle(bundle, SkillChange.Imported);
     }
-    if (input.isReplacing !== true) {
+    if (!input.isReplacing) {
       throw new HttpError(HttpStatus.Conflict, `Skill "${name}" already exists`, undefined, {
         code: ApiErrorCode.SkillExists,
       });
@@ -1106,7 +1106,7 @@ export class ConfigStore extends EventEmitter<{ change: [ConfigState]; usage: []
           body,
           tags,
           frontmatter,
-          global: input.global !== false,
+          global: input.global ?? true,
           readOnly: false,
           source: syncedSource(input.source, fetched.commit, this.now()),
           change: SkillChange.Imported,
@@ -1417,7 +1417,7 @@ export class ConfigStore extends EventEmitter<{ change: [ConfigState]; usage: []
     const bundle = await this.readBundle(ref);
     const entries: Zippable = {};
     for (const [rel, { content, executable }] of layOut(bundle)) {
-      const mode = executable === true ? ZIP_EXECUTABLE_MODE : ZIP_FILE_MODE;
+      const mode = executable ? ZIP_EXECUTABLE_MODE : ZIP_FILE_MODE;
       entries[rel] = [content, { os: ZIP_OS_UNIX, attrs: mode * ZIP_MODE_SHIFT }];
     }
     return Buffer.from(zipSync(entries));

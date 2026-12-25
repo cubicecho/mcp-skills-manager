@@ -89,7 +89,7 @@ function advisoryLock(pool: pg.Pool, key: number): LeaderLock {
       client.on('error', onError);
       try {
         const { rows } = await client.query<{ locked: boolean }>('select pg_try_advisory_lock($1) as locked', [key]);
-        if (rows[0]?.locked === true) {
+        if (rows[0]?.locked) {
           held = client;
           return true;
         }

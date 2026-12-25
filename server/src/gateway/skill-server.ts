@@ -197,15 +197,16 @@ export interface SkillServerDeps {
 export function createSkillServer(deps: SkillServerDeps): McpServer {
   const servesPrompts = deps.readSupportingFile !== undefined;
   // Read once: a server is built per request or per session, and its instructions are fixed for its life.
-  const instructions =
-    deps.getLoaderInstructions?.() === false ? undefined : serverInstructions(deps.getSkillToolMode?.() ?? 'per-skill');
+  // biome-ignore lint/plugin: only an explicit false turns them off; with no getter they are on.
+  const isTurnedOff = deps.getLoaderInstructions?.() === false;
+  const instructions = isTurnedOff ? undefined : serverInstructions(deps.getSkillToolMode?.() ?? 'per-skill');
   const mcp = new McpServer(
     { name: `mcp-skills/${deps.label}`, version: SERVER_VERSION },
     instructions === undefined ? {} : { instructions },
   );
   const server = mcp.server;
   server.registerCapabilities(
-    skillServerCapabilities(deps.announcesChanges === true, deps.subscriptions !== undefined, servesPrompts),
+    skillServerCapabilities(deps.announcesChanges ?? false, deps.subscriptions !== undefined, servesPrompts),
   );
 
   registerToolHandlers(server, deps);
@@ -281,7 +282,7 @@ function registerToolHandlers(server: Server, deps: SkillServerDeps): void {
   const authoringTools: AuthoringTool[] = deps.authoring ? buildAuthoringTools(deps.authoring) : [];
   const activeAuthoringTools = (): AuthoringTool[] => {
     const store = deps.authoring?.store;
-    const isAuthoringOn = store?.isAuthoringEnabled() === true;
+    const isAuthoringOn = store?.isAuthoringEnabled();
     if (!store || !isAuthoringOn) {
       return [];
     }

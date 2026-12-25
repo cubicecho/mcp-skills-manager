@@ -125,7 +125,7 @@ export async function startTestProvider({ port: wanted = 0 }: { port?: number } 
       const { searchParams } = url;
       const clientId = searchParams.get('client_id') ?? '';
       const redirectUri = searchParams.get('redirect_uri') ?? '';
-      const isKnown = clients.get(clientId)?.redirectUris.includes(redirectUri) === true;
+      const isKnown = clients.get(clientId)?.redirectUris.includes(redirectUri);
       if (!isKnown) {
         answer(res, HttpStatus.BadRequest, { error: 'invalid_request', redirectUri });
         return;
