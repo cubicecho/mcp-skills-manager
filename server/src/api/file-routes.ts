@@ -29,7 +29,7 @@ function toUploaded({ id, name, version }: Skill): UploadedSkill {
  */
 function skillRef(req: Request): { id: string } {
   const { success, data } = z.uuid().safeParse(req.params.id);
-  if (success === false) {
+  if (!success) {
     throw new HttpError(
       HttpStatus.BadRequest,
       `"${req.params.id}" is not the id of a skill`,
@@ -48,7 +48,7 @@ function skillRef(req: Request): { id: string } {
 function requirePathQuery(req: Request): string {
   const relPath = req.query.path;
   const isUsable = typeof relPath === 'string' && relPath !== '';
-  if (isUsable === false) {
+  if (!isUsable) {
     throw new HttpError(HttpStatus.BadRequest, 'A "path" query parameter is required');
   }
   return relPath;

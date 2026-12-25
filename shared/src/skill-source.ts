@@ -44,7 +44,7 @@ function isAllowedRepo(repo: string): boolean {
 function isRepoRelative(folder: string): boolean {
   const hasBackslash = folder.includes('\\');
   const climbsOut = folder.split('/').includes('..');
-  return hasBackslash === false && climbsOut === false;
+  return !hasBackslash && !climbsOut;
 }
 
 /** Where to fetch a skill from: a repo, plus an optional ref and folder. */

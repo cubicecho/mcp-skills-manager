@@ -126,7 +126,7 @@ export async function startTestProvider({ port: wanted = 0 }: { port?: number } 
       const clientId = searchParams.get('client_id') ?? '';
       const redirectUri = searchParams.get('redirect_uri') ?? '';
       const isKnown = clients.get(clientId)?.redirectUris.includes(redirectUri) === true;
-      if (isKnown === false) {
+      if (!isKnown) {
         answer(res, HttpStatus.BadRequest, { error: 'invalid_request', redirectUri });
         return;
       }
@@ -152,7 +152,7 @@ export async function startTestProvider({ port: wanted = 0 }: { port?: number } 
       const isVerified = grant?.challenge === null || grant?.challenge === verifier;
       const isClient = clients.get(clientId)?.secret === (secret || form.get('client_secret'));
       const isGranted = grant?.clientId === clientId && grant.redirectUri === form.get('redirect_uri');
-      if (grant === undefined || isVerified === false || isClient === false || isGranted === false) {
+      if (grant === undefined || !isVerified || !isClient || !isGranted) {
         answer(res, HttpStatus.BadRequest, { error: 'invalid_grant' });
         return;
       }

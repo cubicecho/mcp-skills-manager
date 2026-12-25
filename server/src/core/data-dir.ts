@@ -41,7 +41,7 @@ export function resolveDataDir(
   const dataDir = path.join(home, APP_FOLDER);
   const old = path.join(cwd, OLD_DEFAULT);
   const isOldInUse = old !== dataDir && OLD_CONTENTS.every((name) => existsSync(path.join(old, name)));
-  if (isOldInUse === false) {
+  if (!isOldInUse) {
     return { path: dataDir };
   }
   return {

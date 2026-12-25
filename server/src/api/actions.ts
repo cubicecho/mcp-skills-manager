@@ -62,7 +62,7 @@ function requireSkillName(request: { name?: string; title?: string }, action: 'c
  */
 function requireSlug(slug: string): string {
   const parsed = slugSchema.safeParse(slug);
-  if (parsed.success === false) {
+  if (!parsed.success) {
     throw new HttpError(
       HttpStatus.BadRequest,
       `Invalid workspace slug "${slug}"`,

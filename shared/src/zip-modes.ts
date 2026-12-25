@@ -57,7 +57,7 @@ export function readZipModes(bytes: Uint8Array): Map<string, boolean> {
   let at = view.getUint32(end + END_OFFSETS.directory, true);
   for (let left = view.getUint16(end + END_OFFSETS.count, true); left > 0; left -= 1) {
     const isEntry = at + ENTRY_LENGTH <= end && view.getUint32(at, true) === ENTRY_SIGNATURE;
-    if (isEntry === false) {
+    if (!isEntry) {
       return modes;
     }
     const nameLength = view.getUint16(at + ENTRY_OFFSETS.name, true);

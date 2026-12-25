@@ -111,7 +111,7 @@ async function ssoSetup(ctx: Context) {
  * @returns What to throw.
  */
 async function pairingError(ctx: Context, error: unknown): Promise<unknown> {
-  if (isAPIError(error) === false) {
+  if (!isAPIError(error)) {
     return error;
   }
   const reason = error.body?.code ?? '';
@@ -197,7 +197,7 @@ export const authMutations: Readonly<Record<string, Resolver>> = {
   }),
   endSession: field<{ id: string }>(async ({ args, ctx }) => {
     const hasEnded = await endSession(ctx.db, requireIdentity(ctx).userId, requireId(args.id));
-    if (hasEnded === false) {
+    if (!hasEnded) {
       throw notFound('That session has ended already.');
     }
     await ctx.watch.check();
@@ -218,7 +218,7 @@ export const authMutations: Readonly<Record<string, Resolver>> = {
   }),
   revokeApiKey: field<{ id: string }>(async ({ args, ctx }) => {
     const wasRevoked = await revokeKey(ctx.db, requireId(args.id));
-    if (wasRevoked === false) {
+    if (!wasRevoked) {
       throw notFound('That key has been revoked already.');
     }
     await ctx.watch.check();

@@ -71,7 +71,7 @@ function isGone(holder: Holder | null): boolean {
     // A restarted container's process has the same pid every run.
     return holder.run !== RUN;
   }
-  return holder.host === hostname() && isAlive(holder.pid) === false;
+  return holder.host === hostname() && !isAlive(holder.pid);
 }
 
 /**
@@ -88,7 +88,7 @@ function isGone(holder: Holder | null): boolean {
 export async function lockDataDir(file: string): Promise<DataDirLock> {
   while ((await claim(file)) === false) {
     const holder = await readHolder(file);
-    if (holder !== null && isGone(holder) === false) {
+    if (holder !== null && !isGone(holder)) {
       throw new Error(
         `[db] ${file} is held by pid ${holder.pid} on ${holder.host}. Stop that process first. If it is on another ` +
           'machine and no longer runs, delete the file.',

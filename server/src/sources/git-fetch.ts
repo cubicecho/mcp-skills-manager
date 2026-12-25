@@ -169,7 +169,7 @@ export async function fetchGitFolder(
     const root = path.join(clone, folder);
     // lstat, not stat: a symlink standing in for the folder must not be followed out of the clone.
     const isFolder = (await lstat(root)).isDirectory();
-    if (isFolder === false) {
+    if (!isFolder) {
       throw new HttpError(HttpStatus.BadRequest, `"${folder}" in ${source.repo} is not a folder`);
     }
     await copyTree(root, destDir, SKILL_FILE_DEFAULTS.maxPerSkill);

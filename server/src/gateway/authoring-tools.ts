@@ -269,7 +269,7 @@ export function buildAuthoringTools(deps: AuthoringDeps): AuthoringTool[] {
       return;
     }
     const isServed = servedSkills().some((skill) => skill.name === name);
-    if (isServed === false) {
+    if (!isServed) {
       throw new Error(
         `Skill "${name}" is not served by workspace "${workspaceSlug}", so it cannot be read or changed from this endpoint.`,
       );
@@ -288,7 +288,7 @@ export function buildAuthoringTools(deps: AuthoringDeps): AuthoringTool[] {
     requireServed(name);
     if (store.getSkill(name)?.source) {
       // Point at sync_skill only while this endpoint serves it.
-      const canSync = store.getDisabledAuthoringTools().includes('sync_skill') === false;
+      const canSync = !store.getDisabledAuthoringTools().includes('sync_skill');
       const sync = canSync
         ? 'Call sync_skill to pull its newest copy; only a human can unlink it'
         : 'Only a human can sync or unlink it';

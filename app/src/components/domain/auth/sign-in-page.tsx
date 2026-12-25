@@ -22,7 +22,7 @@ export function SignInPage({
   reason?: string | undefined;
 }) {
   const { data } = useSignInOptions();
-  const isNew = data !== undefined && data.isLocal === false && data.providers.length === 0 && data.setup.canPair;
+  const isNew = data !== undefined && !data.isLocal && data.providers.length === 0 && data.setup.canPair;
   return (
     <CenteredCardLayout
       level={1}

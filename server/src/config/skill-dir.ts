@@ -124,7 +124,7 @@ export async function readSkillFiles(
       if (isEmpty) {
         folders.push(rel);
       }
-    } else if (entry.isFile() === false) {
+    } else if (!entry.isFile()) {
       omitted.push(rel);
     } else if (rel !== SKILL_FILE) {
       const executable = hasModes ? await isExecutable(full) : undefined;
@@ -252,10 +252,10 @@ export function layOut(bundle: SkillBundle): Map<string, Omit<BundleFile, 'path'
  */
 async function isSameFile(full: string, file: Omit<BundleFile, 'path'>, hasModes: boolean): Promise<boolean> {
   const isThere = existsSync(full) && (await stat(full)).isFile();
-  if (isThere === false || file.content.equals(await readFile(full)) === false) {
+  if (!isThere || !file.content.equals(await readFile(full))) {
     return false;
   }
-  return hasModes === false || file.executable === undefined || file.executable === (await isExecutable(full));
+  return !hasModes || file.executable === undefined || file.executable === (await isExecutable(full));
 }
 
 /**
@@ -269,7 +269,7 @@ async function isSameFile(full: string, file: Omit<BundleFile, 'path'>, hasModes
 async function compare(dir: string, bundle: SkillBundle, files: ReturnType<typeof layOut>): Promise<ExportResult> {
   const folder = path.join(dir, bundle.name);
   const document = path.join(dir, skillPath(bundle.format, bundle.name));
-  if (existsSync(bundle.format === 'dir' ? folder : document) === false) {
+  if (!existsSync(bundle.format === 'dir' ? folder : document)) {
     return 'written';
   }
   const hasModes = existsSync(document) && (await hasMeaningfulModes(document));
@@ -305,7 +305,7 @@ export async function writeBundle(dir: string, bundle: SkillBundle, isReplacing:
   const files = layOut(bundle);
   const result = await compare(dir, bundle, files);
   const isWriting = result === 'written' || (result === 'differs' && isReplacing);
-  if (isWriting === false) {
+  if (!isWriting) {
     return result;
   }
   await mkdir(dir, { recursive: true });

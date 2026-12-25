@@ -65,7 +65,7 @@ export function SignInSetupCard() {
   const setup = query.data?.setup;
   const providers = setup?.providers ?? [];
   const canAdd = setup?.canPair === true && providers.length < setup.maxProviders;
-  const isAlwaysOpen = query.data?.isLocal === true && providers.length === 0 && canAdd === false;
+  const isAlwaysOpen = query.data?.isLocal === true && providers.length === 0 && !canAdd;
   if (isAlwaysOpen) {
     return null;
   }

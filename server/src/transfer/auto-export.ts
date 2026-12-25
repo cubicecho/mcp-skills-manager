@@ -108,7 +108,7 @@ export class AutoExport {
     do {
       this.#isDirty = false;
       await this.#runOnce();
-    } while (this.#isDirty && this.#isClosed === false && this.#failures === 0);
+    } while (this.#isDirty && !this.#isClosed && this.#failures === 0);
   }
 
   /** Writes the folder when this server holds the lock; on a failure, logs it and tries again later. */
@@ -117,7 +117,7 @@ export class AutoExport {
     try {
       const isLeader = await lock.acquire();
       this.#sayWhoWrites(isLeader);
-      if (isLeader === false) {
+      if (!isLeader) {
         return;
       }
       const report = await mirrorSkills(dir, {
@@ -139,7 +139,7 @@ export class AutoExport {
         `[export] writing ${dir} failed: ${errorMessage(loggableError(error))}. ` +
           `Trying again in ${Math.ceil(delay / MS_PER_SECOND)} s.`,
       );
-      if (this.#isClosed === false) {
+      if (!this.#isClosed) {
         this.#schedule(delay);
       }
     }
@@ -166,7 +166,7 @@ export class AutoExport {
   /** Looks for other servers' changes, unless a run is due anyway. */
   #onPoll(): void {
     const isDue = this.#timer !== undefined || this.#failures > 0;
-    if (isDue === false) {
+    if (!isDue) {
       void this.run();
     }
   }

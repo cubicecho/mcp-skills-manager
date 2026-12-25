@@ -42,7 +42,7 @@ export function ConflictDialog({
     <DialogLayout
       open={fields !== undefined}
       onOpenChange={(open) => {
-        if (open === false) {
+        if (!open) {
           onClose();
         }
       }}

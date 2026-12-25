@@ -377,7 +377,7 @@ export async function saveContent(
     .update(skills)
     .set({ ...document, version: version + 1, change, savedAt: now })
     .where(eq(skills.id, skillId));
-  if (isSameTree(oldEntries, entries) === false) {
+  if (!isSameTree(oldEntries, entries)) {
     await writeEntries(tx, skillId, entries);
   }
   const expired = await tx

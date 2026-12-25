@@ -97,7 +97,7 @@ export function CreateApiKeyDialog({ open, onOpenChange }: Props) {
         onOpenChange={onOpenChange}
         title="New API key"
         description="One for each agent or MCP client, so one can be revoked without the others."
-        hasUnsavedChanges={() => form.state.isDefaultValue === false}
+        hasUnsavedChanges={() => !form.state.isDefaultValue}
         contentSlot={
           <FormElement id={FORM_ID} className="gap-4 py-1" onSubmit={() => void form.handleSubmit()}>
             <InputField

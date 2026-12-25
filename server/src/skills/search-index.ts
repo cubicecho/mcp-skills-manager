@@ -157,7 +157,7 @@ function indexTerms(token: string): string[] | null {
   const parts = token
     .split(CAMEL_BOUNDARY_RE)
     .map((part) => part.toLowerCase())
-    .filter((part) => part.length > 1 && part !== lower && STOP_WORDS.has(part) === false);
+    .filter((part) => part.length > 1 && part !== lower && !STOP_WORDS.has(part));
   return [lower, ...new Set(parts)];
 }
 
@@ -340,7 +340,7 @@ export class SkillSearchIndex {
     }
 
     // A query word that is all stop words still counts for the verbatim check, so `how to` finds something.
-    const literalWords = words.filter((word) => STOP_WORDS.has(word) === false);
+    const literalWords = words.filter((word) => !STOP_WORDS.has(word));
     const checkedWords = literalWords.length > 0 ? literalWords : words;
     const hits: Array<SkillHit & { name: string }> = [];
     for (const skill of candidates) {
@@ -409,7 +409,7 @@ export class SkillSearchIndex {
     const current = this.deps.getSkills();
     const names = new Set(current.map((skill) => skill.name));
     for (const name of [...this.indexed.keys()]) {
-      if (names.has(name) === false) {
+      if (!names.has(name)) {
         this.drop(name);
       }
     }

@@ -104,12 +104,7 @@ interface ZipFolder {
  * @returns True when it is safe to read.
  */
 function isSafeZipPath(entry: string): boolean {
-  return (
-    entry !== '' &&
-    entry.includes('\\') === false &&
-    entry.startsWith('/') === false &&
-    entry.split('/').includes('..') === false
-  );
+  return entry !== '' && !entry.includes('\\') && !entry.startsWith('/') && !entry.split('/').includes('..');
 }
 
 /**
@@ -216,7 +211,7 @@ function readManifest(files: Record<string, Uint8Array>): BackupManifest {
     throw new HttpError(HttpStatus.BadRequest, 'That .zip holds no manifest.json, so it is no backup');
   }
   const parsed = backupManifestSchema.safeParse(parseJson(entry, BACKUP_FILES.manifest));
-  if (parsed.success === false) {
+  if (!parsed.success) {
     throw new HttpError(
       HttpStatus.BadRequest,
       `Its manifest is not one of this version: ${parsed.error.issues[0]?.message ?? 'it is malformed'}`,
@@ -312,7 +307,7 @@ function groupZipSkills(
     if (entry === BACKUP_FILES.manifest || entry === BACKUP_FILES.workspaces || entry === BACKUP_FILES.settings) {
       continue; // Metadata, read elsewhere.
     }
-    if (isSafeZipPath(entry) === false) {
+    if (!isSafeZipPath(entry)) {
       skipped.push({ entry, reason: 'its path is not safe' });
       continue;
     }
@@ -406,7 +401,7 @@ function parseGitInfo(bytes: Uint8Array): { gitInfo: BackupGitInfo } | { reason:
     return { reason: 'its git-info.json is no JSON' };
   }
   const parsed = backupGitInfoSchema.safeParse(value);
-  if (parsed.success === false) {
+  if (!parsed.success) {
     return { reason: `its git-info.json is no link: ${parsed.error.issues[0]?.message ?? 'it is malformed'}` };
   }
   return { gitInfo: parsed.data };
@@ -482,7 +477,7 @@ async function restoreGitSkill(
       return failed(errorMessage(error));
     }
   }
-  if (isReplacing === false) {
+  if (!isReplacing) {
     return {
       name: skill.name,
       result: 'differs',
@@ -654,7 +649,7 @@ export async function restoreBackupZip(
   const workspacesEntry = files[BACKUP_FILES.workspaces];
   if (workspacesEntry !== undefined) {
     const parsed = backupWorkspacesSchema.safeParse(parseJson(workspacesEntry, BACKUP_FILES.workspaces));
-    if (parsed.success === false) {
+    if (!parsed.success) {
       throw new HttpError(
         HttpStatus.BadRequest,
         `Its workspaces.json is malformed: ${parsed.error.issues[0]?.message ?? ''}`,
@@ -668,7 +663,7 @@ export async function restoreBackupZip(
   if (settingsEntry !== undefined) {
     const settingsRaw = parseJson(settingsEntry, BACKUP_FILES.settings);
     const checked = settingsFileSchema.safeParse(settingsRaw);
-    if (checked.success === false) {
+    if (!checked.success) {
       throw new HttpError(
         HttpStatus.BadRequest,
         `Its settings.json is no settings: ${checked.error.issues[0]?.message ?? ''}`,
@@ -707,7 +702,7 @@ export async function restoreBackupZip(
  * @throws When there is no such file.
  */
 export async function readBackupZip(zipPath: string): Promise<Buffer> {
-  if (existsSync(zipPath) === false) {
+  if (!existsSync(zipPath)) {
     throw new Error(`There is no file ${zipPath}`);
   }
   return readFile(zipPath);
@@ -752,7 +747,7 @@ export function downloadBackupZip(
       } catch (cause) {
         throw new ServerUnreachableError(`No server answers at ${baseUrl}`, { cause });
       }
-      if (response.ok === false) {
+      if (!response.ok) {
         throw new Error(`The server at ${baseUrl} answered: ${await refusal(response)}`);
       }
       return Buffer.from(await response.arrayBuffer());
@@ -794,7 +789,7 @@ export function uploadBackupZip(
       } catch (cause) {
         throw new ServerUnreachableError(`No server answers at ${baseUrl}`, { cause });
       }
-      if (response.ok === false) {
+      if (!response.ok) {
         throw new Error(`The server at ${baseUrl} answered: ${await refusal(response)}`);
       }
       return backupReportSchema.parse(await response.json());

@@ -326,7 +326,7 @@ function uploadedBundle(input: { name: string; format: Skill['format']; files: B
   }
   if (format === 'file') {
     const isOneMarkdown = files.length === 1 && only.path.toLowerCase().endsWith('.md');
-    if (isOneMarkdown === false) {
+    if (!isOneMarkdown) {
       throw new HttpError(HttpStatus.BadRequest, 'A file-format skill must contain exactly one Markdown file');
     }
     return { name, format, document: only.content.toString('utf8'), files: [], folders: [] };
@@ -351,7 +351,7 @@ function isSameFiles(a: SkillBundle, b: SkillBundle): boolean {
   const others = new Map(b.files.map((file) => [file.path, file]));
   const isSame = (file: BundleFile): boolean => {
     const other = others.get(file.path);
-    if (other === undefined || other.content.equals(file.content) === false) {
+    if (other === undefined || !other.content.equals(file.content)) {
       return false;
     }
     const isUntold = file.executable === undefined || other.executable === undefined;
@@ -460,7 +460,7 @@ export class ConfigStore extends EventEmitter<{ change: [ConfigState]; usage: []
       await make();
     } catch (error) {
       const isTaken = error instanceof HttpError && error.status === HttpStatus.Conflict;
-      if (isTaken === false) {
+      if (!isTaken) {
         throw error;
       }
       await this.loadAll();
@@ -485,7 +485,7 @@ export class ConfigStore extends EventEmitter<{ change: [ConfigState]; usage: []
 
   /** Emits `change` once things have been quiet for `STORE_DEFAULTS.changeDebounceMs`, while announcing. */
   private scheduleChange(): void {
-    if (this.isAnnouncing === false) {
+    if (!this.isAnnouncing) {
       return;
     }
     if (this.changeDebounce) {
@@ -789,7 +789,7 @@ export class ConfigStore extends EventEmitter<{ change: [ConfigState]; usage: []
         }
         const next = await edit(locked, tx);
         requireStorable(next);
-        if (isSameContent(locked.content, next) === false) {
+        if (!isSameContent(locked.content, next)) {
           await skillRecords.saveContent(tx, locked, next, change, this.now());
         }
       });
@@ -818,7 +818,7 @@ export class ConfigStore extends EventEmitter<{ change: [ConfigState]; usage: []
     }
     const base = await skillRecords.readVersion(tx, row.id, baseVersion);
     const isFresh = base !== null && isSamePart(base.content, content);
-    if (isFresh === false) {
+    if (!isFresh) {
       throw staleEdit(
         `Skill "${row.name}" has changed since version ${baseVersion}: it is now at version ${row.version}`,
       );
@@ -1043,7 +1043,7 @@ export class ConfigStore extends EventEmitter<{ change: [ConfigState]; usage: []
     if (isUnchanged) {
       return 'unchanged';
     }
-    if (isReplacing === false) {
+    if (!isReplacing) {
       return 'differs';
     }
     await this.replaceContent(ref, bundle, SkillChange.Replaced);
@@ -1576,7 +1576,7 @@ export class ConfigStore extends EventEmitter<{ change: [ConfigState]; usage: []
       const next = { ...present, ...fields, ...(skillIds && { skillIds }) };
       await this.requireFreeSlug(tx, next.slug, locked.row.id);
       const isSame = JSON.stringify(next) === JSON.stringify(present);
-      if (isSame === false) {
+      if (!isSame) {
         await records.saveWorkspace(tx, locked, next);
       }
     });
@@ -1611,7 +1611,7 @@ export class ConfigStore extends EventEmitter<{ change: [ConfigState]; usage: []
   async addSkillToWorkspace(ref: WorkspaceRef, skill: SkillRef): Promise<Workspace> {
     const added = this.memberIds([skill]);
     return this.changeWorkspace(ref, undefined, async (tx, locked) => {
-      const missing = added.filter((id) => locked.skillIds.includes(id) === false);
+      const missing = added.filter((id) => !locked.skillIds.includes(id));
       if (missing.length > 0) {
         const { name, slug, enabled, description, skillToolMode } = locked.row;
         const skillIds = [...locked.skillIds, ...missing];

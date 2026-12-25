@@ -47,7 +47,7 @@ export interface ParsedPrompt {
 export function promptFileName(filePath: string): string | undefined {
   const dirPrefix = `${SKILL_PROMPTS_DIR}/`;
   const isMarkdownInPromptsDir = filePath.startsWith(dirPrefix) && filePath.endsWith(PROMPT_EXTENSION);
-  if (isMarkdownInPromptsDir === false) {
+  if (!isMarkdownInPromptsDir) {
     return undefined;
   }
   const stem = filePath.slice(dirPrefix.length, -PROMPT_EXTENSION.length);
@@ -77,7 +77,7 @@ export function listPromptRefs(skills: Skill[]): SkillPromptRef[] {
       }
       const name = refs.has(fileName) ? `${skill.name}${QUALIFIED_NAME_SEPARATOR}${fileName}` : fileName;
       // A qualified name can only be taken by a bare prompt spelled the same way; the earlier one wins.
-      if (refs.has(name) === false) {
+      if (!refs.has(name)) {
         refs.set(name, { name, skillName: skill.name, path: file.path });
       }
     }

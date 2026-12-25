@@ -70,7 +70,7 @@ export function SkillWorkspace({
     }
     const moved = lastMove.current ? pathAfterMove(selected, lastMove.current) : undefined;
     const isMoved = moved !== undefined && isFile(moved);
-    if (isHeld && isMoved === false) {
+    if (isHeld && !isMoved) {
       return;
     }
     lastMove.current = null;

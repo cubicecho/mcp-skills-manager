@@ -70,7 +70,7 @@ export function appUrl(port: number, env: NodeJS.ProcessEnv = process.env): stri
   }
   const url = URL.canParse(given) ? new URL(given) : null;
   const isOrigin = url !== null && /^https?:$/.test(url.protocol) && url.pathname === '/' && url.search === '';
-  if (isOrigin === false) {
+  if (!isOrigin) {
     throw new Error(`${EnvVar.AppUrl} must be an http(s) address with no path, such as https://skills.example.com.`);
   }
   return url.origin;
@@ -168,7 +168,7 @@ export function oidcProvider(env: NodeJS.ProcessEnv = process.env): PinnedProvid
       `${EnvVar.OidcIssuer}, ${EnvVar.OidcClientId} and ${EnvVar.OidcClientSecret} go together: set all three.`,
     );
   }
-  if (URL.canParse(issuer) === false) {
+  if (!URL.canParse(issuer)) {
     throw new Error(`${EnvVar.OidcIssuer} is not a URL.`);
   }
   const method = CLIENT_AUTH.get(clientAuth);
@@ -221,7 +221,7 @@ export function dataDir(env: NodeJS.ProcessEnv = process.env): string {
  */
 function isWithin(inner: string, outer: string): boolean {
   const rel = path.relative(outer, inner);
-  return rel === '' || (rel !== '..' && rel.startsWith(`..${path.sep}`) === false && path.isAbsolute(rel) === false);
+  return rel === '' || (rel !== '..' && !rel.startsWith(`..${path.sep}`) && !path.isAbsolute(rel));
 }
 
 /**

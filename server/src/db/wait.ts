@@ -66,7 +66,7 @@ export async function waitForDatabase(
       const code = errorCode(error) ?? (hasHungUp(error) ? HUNG_UP : undefined);
       const isWorthWaiting = code !== undefined && (code === HUNG_UP || RETRYABLE_CODES.includes(code));
       const isOutOfTime = nowMs() + delayMs > deadline;
-      if (isWorthWaiting === false || isOutOfTime) {
+      if (!isWorthWaiting || isOutOfTime) {
         throw error;
       }
       log(`[db] Postgres is not answering yet (${code}). Trying again in ${delayMs} ms.`);

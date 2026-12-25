@@ -16,7 +16,7 @@ import { API_KEY_HEADER } from './caller.ts';
 export function letDiscoverThrough(guard: RequestHandler): RequestHandler {
   return async (req, res, next) => {
     const hasCredential = req.headers.authorization !== undefined || req.headers[API_KEY_HEADER] !== undefined;
-    const isDiscover = hasCredential === false && (await isKeylessDiscover(req));
+    const isDiscover = !hasCredential && (await isKeylessDiscover(req));
     if (isDiscover) {
       next();
       return;

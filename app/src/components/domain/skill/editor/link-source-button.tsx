@@ -65,7 +65,7 @@ export function LinkSourceButton({
         onOpenChange={handleOpenChange}
         title="Link to Git source"
         description="Point this skill at a folder in a git repo and keep it in step by syncing."
-        hasUnsavedChanges={() => form.state.isDefaultValue === false}
+        hasUnsavedChanges={() => !form.state.isDefaultValue}
         contentSlot={
           <FormElement id={LINK_SOURCE_FORM_ID} className="gap-4 py-1" onSubmit={() => void form.handleSubmit()}>
             <Alert

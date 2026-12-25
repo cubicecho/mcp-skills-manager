@@ -212,7 +212,7 @@ export function installApiMock(routes: ApiRoutes = {}): () => void {
     const request = new Request(input, init);
     const { pathname } = new URL(request.url);
     const isApi = pathname === GRAPHQL_PATH || pathname.startsWith('/api/');
-    if (isApi === false) {
+    if (!isApi) {
       return realFetch(input, init);
     }
     const text = await request.text();

@@ -255,7 +255,7 @@ const loadArgsSchema = z.strictObject({ name: z.string() });
  */
 function parseToolArgs<T>(toolName: string, schema: z.ZodType<T>, args: unknown): T {
   const result = schema.safeParse(args ?? {});
-  if (result.success === false) {
+  if (!result.success) {
     throw new ProtocolError(
       ProtocolErrorCode.InvalidParams,
       `Invalid arguments for ${toolName}: ${issueSummary(result.error)}`,
@@ -282,11 +282,11 @@ function registerToolHandlers(server: Server, deps: SkillServerDeps): void {
   const activeAuthoringTools = (): AuthoringTool[] => {
     const store = deps.authoring?.store;
     const isAuthoringOn = store?.isAuthoringEnabled() === true;
-    if (!store || isAuthoringOn === false) {
+    if (!store || !isAuthoringOn) {
       return [];
     }
     const disabled = store.getDisabledAuthoringTools();
-    return authoringTools.filter((tool) => disabled.includes(tool.definition.name) === false);
+    return authoringTools.filter((tool) => !disabled.includes(tool.definition.name));
   };
   const skillToolMode = (): SkillToolMode => deps.getSkillToolMode?.() ?? 'per-skill';
   // Tool names that must never be shadowed by a same-named skill: the meta-tool,
@@ -316,7 +316,7 @@ function registerToolHandlers(server: Server, deps: SkillServerDeps): void {
     // per-skill mode: one no-arg tool per skill.
     const reserved = reservedNames();
     const skillTools = skills
-      .filter(({ name }) => reserved.has(name) === false)
+      .filter(({ name }) => !reserved.has(name))
       .map((skill) => ({
         name: skill.name,
         description: skill.description || `Load the "${skill.name}" skill.`,
@@ -461,7 +461,7 @@ function registerResourceHandlers(server: Server, deps: SkillServerDeps): void {
     // Guard visibility: only skills served by *this* endpoint (root/workspace) are reachable.
     const readSupportingFile = deps.readSupportingFile;
     const canReadFile = findByName(deps.getSkills(), skillName) !== undefined && readSupportingFile !== undefined;
-    if (canReadFile === false) {
+    if (!canReadFile) {
       throw resourceNotFound(uri);
     }
     let file: Awaited<ReturnType<NonNullable<SkillServerDeps['readSupportingFile']>>>;

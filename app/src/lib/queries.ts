@@ -46,7 +46,7 @@ function cacheNewSkill(queryClient: QueryClient, skill: api.SkillDetail): void {
  */
 function isGoneFile(key: QueryKey, skill: api.SkillDetail): boolean {
   const [, kind, owner, filePath] = key;
-  return kind === 'file' && owner === skill.id && skill.files.some((file) => file.path === filePath) === false;
+  return kind === 'file' && owner === skill.id && !skill.files.some((file) => file.path === filePath);
 }
 
 /**
@@ -65,7 +65,7 @@ function cacheChangedSkill(queryClient: QueryClient, skill: api.SkillDetail): vo
     queryKey: queryKeys.skills,
     predicate: ({ queryKey }) => {
       const isFresh = queryKey[1] === 'one' && queryKey[2] === skill.id;
-      return isFresh === false && isGoneFile(queryKey, skill) === false;
+      return !isFresh && !isGoneFile(queryKey, skill);
     },
   });
   // Workspaces name their members.
@@ -147,7 +147,7 @@ export function useOpenSkill(name: string) {
       queryClient.setQueryData(queryKeys.skill(skill.id), skill);
       return skill.id;
     },
-    enabled: isOpened === false,
+    enabled: !isOpened,
     staleTime: 0,
     gcTime: 0,
   });
@@ -157,7 +157,7 @@ export function useOpenSkill(name: string) {
     if (isOpened && opened.name !== name) {
       setOpened({ id: opened.id, name });
     }
-    if (isOpened === false && foundId !== undefined) {
+    if (!isOpened && foundId !== undefined) {
       setOpened({ id: foundId, name });
     }
   }, [isOpened, opened, name, foundId]);

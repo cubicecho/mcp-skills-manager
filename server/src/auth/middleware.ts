@@ -83,7 +83,7 @@ export function createGuard({ auth, read, refusal, isOpen = false }: GuardOption
     if (identity !== null) {
       IDENTITIES.set(req, identity);
     }
-    const isRefused = identity === null && isOpen === false;
+    const isRefused = identity === null && !isOpen;
     if (isRefused) {
       res.setHeader(CHALLENGE_HEADER, challenge(headers));
       sendError(res, HttpStatus.Unauthorized, refusal);

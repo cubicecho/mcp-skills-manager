@@ -67,7 +67,7 @@ function toContent(file: RawFile): SkillFileContent {
  */
 function stripCommonRoot(files: RawFile[]): { root: string | null; files: RawFile[] } {
   const tops = new Set(files.map((f) => (f.path.includes('/') ? f.path.slice(0, f.path.indexOf('/')) : '')));
-  if (tops.size === 1 && tops.has('') === false) {
+  if (tops.size === 1 && !tops.has('')) {
     const root = [...tops][0] ?? '';
     return { root, files: files.map((f) => ({ ...f, path: f.path.slice(root.length + 1) })) };
   }
@@ -85,7 +85,7 @@ function ensureSkillMd(files: RawFile[]): RawFile[] | null {
   if (files.some((f) => f.path === 'SKILL.md')) {
     return files;
   }
-  const rootMarkdown = files.filter((f) => f.path.includes('/') === false && f.path.toLowerCase().endsWith('.md'));
+  const rootMarkdown = files.filter((f) => !f.path.includes('/') && f.path.toLowerCase().endsWith('.md'));
   if (rootMarkdown.length === 1) {
     const chosen = rootMarkdown[0];
     return files.map((f) => (f === chosen ? { ...f, path: 'SKILL.md' } : f));
@@ -132,7 +132,7 @@ export function pickedToSkillFileContent(file: PickedFile): SkillFileContent {
  * @returns The upload, with `error` set and no files when no `SKILL.md` can be found.
  */
 function normalizeDirectory(rawFiles: RawFile[], fallbackName: string): NormalizedUpload {
-  const nonEmpty = rawFiles.filter((f) => f.path && f.path.endsWith('/') === false);
+  const nonEmpty = rawFiles.filter((f) => f.path && !f.path.endsWith('/'));
   const { root, files: stripped } = stripCommonRoot(nonEmpty);
   const withSkillMd = ensureSkillMd(stripped);
   const defaultName = skillNameFromSlug(slugify(root ?? fallbackName));
@@ -189,7 +189,7 @@ export function normalizeUploadFile(file: PickedFile): NormalizedUpload {
     }
     const modes = meaningfulModes(toRawFile(file).bytes);
     const rawFiles: RawFile[] = Object.entries(entries)
-      .filter(([name]) => name.endsWith('/') === false)
+      .filter(([name]) => !name.endsWith('/'))
       .map(([name, data]) => {
         const executable = modes.get(name);
         return { path: name, bytes: data, ...(executable === undefined ? {} : { executable }) };

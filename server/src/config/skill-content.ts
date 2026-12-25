@@ -60,7 +60,7 @@ const READONLY_OFF = new Set(['', 'false', 'no', 'off']);
  */
 function hasNonFinite(value: unknown): boolean {
   if (typeof value === 'number') {
-    return Number.isFinite(value) === false;
+    return !Number.isFinite(value);
   }
   return typeof value === 'object' && value !== null && Object.values(value).some(hasNonFinite);
 }
@@ -76,9 +76,7 @@ function unkeptKeys(frontmatter: SkillFrontmatter, source: SkillSource | undefin
   const { name, readonly } = frontmatter;
   const isNameLost = name !== undefined && !skillNameSchema.safeParse(name).success;
   const isReadonlyLost =
-    typeof readonly === 'string' &&
-    isReadOnlyFlag(readonly) === false &&
-    READONLY_OFF.has(readonly.trim().toLowerCase()) === false;
+    typeof readonly === 'string' && !isReadOnlyFlag(readonly) && !READONLY_OFF.has(readonly.trim().toLowerCase());
   const isSyncTimeLost = source?.syncedAt !== undefined && Number.isNaN(Date.parse(source.syncedAt));
   const linkKeys = source === undefined ? [] : Object.keys(Object(frontmatter.source));
   const lostLinkKeys = linkKeys.filter((key) => key in skillSourceSchema.shape === false);
@@ -103,7 +101,7 @@ export function parseDocument(raw: string): ParsedDocument {
   const source = skillSourceSchema.safeParse(frontmatter.source).data;
   const rest = Object.entries(frontmatter).filter(([key]) => {
     const isBrokenLink = key === 'source' && source === undefined;
-    return COLUMN_KEYS.has(key) === false || isBrokenLink;
+    return !COLUMN_KEYS.has(key) || isBrokenLink;
   });
   return {
     mistyped: [...mistyped, ...unkeptKeys(frontmatter, source)],

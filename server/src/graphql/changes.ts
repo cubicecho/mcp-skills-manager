@@ -37,8 +37,8 @@ function isSameList(a: readonly unknown[], b: readonly unknown[]): boolean {
 function compare(before: ConfigState, after: ConfigState): StateChange {
   return {
     ...NO_CHANGE,
-    skills: isSameList(before.skills, after.skills) === false,
-    workspaces: isSameList(before.workspaces, after.workspaces) === false,
+    skills: !isSameList(before.skills, after.skills),
+    workspaces: !isSameList(before.workspaces, after.workspaces),
     settings: before.settings !== after.settings,
   };
 }
@@ -79,14 +79,14 @@ export function watchChanges(store: ConfigStore, signal?: AbortSignal): AsyncGen
     wake();
   };
   // Before the first read, so nothing that happens meanwhile is missed.
-  if (isDone === false) {
+  if (!isDone) {
     store.on('change', onChange);
     store.on('usage', onUsage);
     signal?.addEventListener('abort', stop);
   }
   const stream: AsyncGenerator<StateChange, void> = {
     next: async () => {
-      while (pending === null && isDone === false) {
+      while (pending === null && !isDone) {
         await new Promise<void>((resolve) => {
           wake = resolve;
         });

@@ -97,7 +97,7 @@ function HistoryDialog({ skill, onClose }: { skill: SkillDetail; onClose: () => 
     <DialogLayout
       open
       onOpenChange={(next) => {
-        if (next === false) {
+        if (!next) {
           onClose();
         }
       }}
