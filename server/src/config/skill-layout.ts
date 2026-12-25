@@ -2,7 +2,7 @@ import type { Dirent } from 'node:fs';
 import path from 'node:path';
 import type { Skill } from '@mcp-skills/shared';
 
-/** File name of a directory-format skill's primary document. */
+/** File name of a directory-format skill's primary document; the app's copy is `SKILL_FILE` in `lib/skill-upload.ts`. */
 export const SKILL_FILE = 'SKILL.md';
 
 /**

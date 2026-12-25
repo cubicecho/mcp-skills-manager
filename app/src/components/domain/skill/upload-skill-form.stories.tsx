@@ -1,5 +1,6 @@
 import { ApiErrorCode, HttpStatus } from '@mcp-skills/shared';
 import type { Meta, StoryObj } from '@storybook/react-vite';
+import { strToU8, zipSync } from 'fflate';
 import { expect, fn, userEvent, waitFor, within } from 'storybook/test';
 import { skillRow } from '@/storybook/fixtures';
 import { apiError, apiRequest } from '@/storybook/mock-api';
@@ -25,17 +26,22 @@ const meta = {
 export default meta;
 type Story = StoryObj<typeof meta>;
 
-/** Picks a Markdown file. */
-async function pickMarkdown(canvasElement: HTMLElement) {
+/** Picks a file named "My Skill", and waits for the form to take it. */
+async function pickFile(canvasElement: HTMLElement, file: File) {
   const canvas = within(canvasElement);
   await canvas.findByRole('button', { name: 'Choose .md or .zip' });
   const input = canvasElement.querySelector<HTMLInputElement>('input[accept]');
   if (input === null) {
     throw new Error('The picker has no file input');
   }
-  await userEvent.upload(input, new File(['# Hello\n'], 'My Skill.md', { type: 'text/markdown' }));
+  await userEvent.upload(input, file);
   await expect(await canvas.findByRole('textbox', { name: 'Skill id' })).toHaveValue('my-skill');
   return canvas;
+}
+
+/** Picks a Markdown file. */
+function pickMarkdown(canvasElement: HTMLElement) {
+  return pickFile(canvasElement, new File(['# Hello\n'], 'My Skill.md', { type: 'text/markdown' }));
 }
 
 export const ImportsAPickedFile: Story = {
@@ -46,6 +52,21 @@ export const ImportsAPickedFile: Story = {
     await expect(await canvas.findByText('Navigated to /skills/my-skill')).toBeVisible();
     await expect(args.onImported).toHaveBeenCalled();
     await expect(apiRequest).toHaveBeenCalledWith(ROUTE, expect.objectContaining({ name: 'my-skill', format: 'file' }));
+  },
+};
+
+export const ListsSkillMdFirst: Story = {
+  play: async ({ canvasElement }) => {
+    const archive = zipSync({
+      'a.md': strToU8('a'),
+      'docs/SKILL.md': strToU8('nested'),
+      'SKILL.md': strToU8('# Hello'),
+    });
+    const canvas = await pickFile(canvasElement, new File([archive], 'My Skill.zip', { type: 'application/zip' }));
+    const rows = within(canvas.getByRole('list', { name: 'Files in the upload' })).getAllByRole('listitem');
+    await expect(rows).toHaveLength(4);
+    await expect(rows[0]).toHaveTextContent(/^SKILL\.md$/);
+    await expect(rows[1]).toHaveTextContent(/^docs/);
   },
 };
 
