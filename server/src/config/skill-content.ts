@@ -79,7 +79,10 @@ function unkeptKeys(frontmatter: SkillFrontmatter, source: SkillSource | undefin
     typeof readonly === 'string' && !isReadOnlyFlag(readonly) && !READONLY_OFF.has(readonly.trim().toLowerCase());
   const isSyncTimeLost = source?.syncedAt !== undefined && Number.isNaN(Date.parse(source.syncedAt));
   const linkKeys = source === undefined ? [] : Object.keys(Object(frontmatter.source));
-  const lostLinkKeys = linkKeys.filter((key) => key in skillSourceSchema.shape === false);
+  const lostLinkKeys = linkKeys.filter((key) => {
+    const isKept = key in skillSourceSchema.shape;
+    return !isKept;
+  });
   const nonFinite = Object.keys(frontmatter).filter((key) => hasNonFinite(frontmatter[key]));
   return [
     ...(isNameLost ? ['name'] : []),

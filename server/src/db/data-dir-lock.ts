@@ -86,7 +86,8 @@ function isGone(holder: Holder | null): boolean {
  * it is never read half-written.
  */
 export async function lockDataDir(file: string): Promise<DataDirLock> {
-  while ((await claim(file)) === false) {
+  let isClaimed = await claim(file);
+  while (!isClaimed) {
     const holder = await readHolder(file);
     if (holder !== null && !isGone(holder)) {
       throw new Error(
@@ -95,6 +96,7 @@ export async function lockDataDir(file: string): Promise<DataDirLock> {
       );
     }
     await removeLeftBehind(file);
+    isClaimed = await claim(file);
   }
   return { release: () => rm(file, { force: true }) };
 }
@@ -133,7 +135,8 @@ async function claim(file: string): Promise<boolean> {
  */
 async function removeLeftBehind(file: string): Promise<void> {
   const takeover = `${file}.takeover`;
-  if ((await claim(takeover)) === false) {
+  const isTakeoverOurs = await claim(takeover);
+  if (!isTakeoverOurs) {
     const other = await readHolder(takeover);
     if (other !== null && isGone(other)) {
       await rm(takeover, { force: true });

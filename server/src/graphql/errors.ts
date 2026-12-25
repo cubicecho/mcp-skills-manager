@@ -24,7 +24,8 @@ export function asGraphQLError(error: unknown): unknown {
     const issues = error.issues.map((issue) => `${issue.path.join('.') || '(input)'}: ${issue.message}`);
     return new GraphQLError(issues.join('; '), { extensions: { code: ErrorCode.BadUserInput } });
   }
-  if (error instanceof HttpError === false) {
+  const isHttpError = error instanceof HttpError;
+  if (!isHttpError) {
     return loggableError(error);
   }
   const code = CODES[error.status];

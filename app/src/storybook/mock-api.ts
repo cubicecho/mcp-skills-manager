@@ -183,8 +183,8 @@ function answerRoute(answer: unknown): Response {
  */
 async function answerOf(routes: ApiRoutes, key: string, body: unknown): Promise<unknown> {
   apiRequest(key, body);
-  const isForgotten = key in routes === false;
-  if (isForgotten) {
+  const isAnswered = key in routes;
+  if (!isAnswered) {
     problems.push(`no answer for ${key}`);
     return apiError(HttpStatus.NotFound, `No mocked answer for ${key}`);
   }
@@ -227,7 +227,8 @@ export function installApiMock(routes: ApiRoutes = {}): () => void {
     // An operation's body is always the GraphQL envelope; a route's may be a raw archive, passed on as it is.
     const operation = isOperation ? (body as GraphQLRequestBody) : undefined;
     const key = operation === undefined ? `${request.method} ${pathname}` : operationName(operation.query);
-    const isStream = key === SUBSCRIPTION && key in routes === false;
+    const isAnswered = key in routes;
+    const isStream = key === SUBSCRIPTION && !isAnswered;
     if (isStream) {
       return openStream(request.signal);
     }

@@ -142,7 +142,8 @@ export async function readSkillFiles(
  * @returns True when they do.
  */
 async function hasMeaningfulModes(document: string): Promise<boolean> {
-  return (await isExecutable(document)) === false;
+  const isDocumentExecutable = await isExecutable(document);
+  return !isDocumentExecutable;
 }
 
 /**
@@ -274,7 +275,8 @@ async function compare(dir: string, bundle: SkillBundle, files: ReturnType<typeo
   }
   const hasModes = existsSync(document) && (await hasMeaningfulModes(document));
   for (const [rel, file] of files) {
-    if ((await isSameFile(path.join(dir, rel), file, hasModes)) === false) {
+    const isSame = await isSameFile(path.join(dir, rel), file, hasModes);
+    if (!isSame) {
       return 'differs';
     }
   }
