@@ -14,8 +14,10 @@ export const slugSchema = z
   .regex(/^[a-z0-9][a-z0-9_-]*$/, SLUG_RULE);
 
 /**
- * Reads a slug that is brought in from outside, which may hold dots. {@link slugWithoutDots} makes it one
- * {@link slugSchema} accepts.
+ * Reads a slug that is brought in from outside, which may hold dots.
+ *
+ * @remarks
+ * {@link slugWithoutDots} makes it one {@link slugSchema} accepts.
  */
 export const importedSlugSchema = z
   .string()

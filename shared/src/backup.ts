@@ -77,8 +77,10 @@ export const backupGitInfoSchema = z.object({
 export type BackupGitInfo = z.infer<typeof backupGitInfoSchema>;
 
 /**
- * The `workspaces.json` a backup carries: every workspace as its config, without id or version. Its skills are named
- * as a restore names them; its slug may still hold dots, which the restore takes out.
+ * The `workspaces.json` a backup carries: every workspace as its config, without id or version.
+ *
+ * @remarks
+ * Its skills are named as a restore names them; its slug may still hold dots, which the restore takes out.
  */
 export const backupWorkspacesSchema = z.array(
   workspaceConfigSchema.extend({
