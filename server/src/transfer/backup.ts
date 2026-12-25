@@ -31,7 +31,9 @@ import {
   HttpStatus,
   importedSkillNameSchema,
   readZipModes,
+  SLUG_MAX_LENGTH,
   settingsFileSchema,
+  slugWithoutDots,
 } from '@mcp-skills/shared';
 import { type UnzipFileInfo, unzipSync, type Zippable, zipSync } from 'fflate';
 import { PEOPLE_ONLY } from '../auth/middleware.ts';
@@ -532,6 +534,47 @@ function isSameWorkspace(existing: Workspace, config: WorkspaceConfig, store: Co
 }
 
 /**
+ * Finds a free slug for a workspace whose own holds dots: `a.b` is `a_b`, or `a_b__2` when that is taken.
+ *
+ * @param slug - The slug with dots.
+ * @param taken - The slugs that are not free.
+ * @returns The slug, at most {@link SLUG_MAX_LENGTH} characters long.
+ */
+function freeSlugFor(slug: string, taken: ReadonlySet<string>): string {
+  const base = slugWithoutDots(slug);
+  let candidate = base;
+  for (let number = 2; taken.has(candidate); number += 1) {
+    const suffix = `__${number}`;
+    candidate = base.slice(0, SLUG_MAX_LENGTH - suffix.length) + suffix;
+  }
+  return candidate;
+}
+
+/**
+ * Takes the dots out of the workspaces' slugs.
+ *
+ * @param configs - What the zip carries.
+ * @returns The workspaces in the same order, each with a slug of its own.
+ *
+ * @remarks
+ * Slugs are numbered in byte order, as the `workspace_slugs_without_dots` migration numbers them, so a backup made
+ * before that migration is restored onto the workspaces it renamed.
+ */
+function withoutDottedSlugs(configs: WorkspaceConfig[]): WorkspaceConfig[] {
+  const taken = new Set(configs.map((config) => config.slug));
+  const newSlugs = new Map<WorkspaceConfig, string>();
+  const dotted = configs
+    .filter((config) => config.slug.includes('.'))
+    .sort((a, b) => Buffer.compare(Buffer.from(a.slug), Buffer.from(b.slug)));
+  for (const config of dotted) {
+    const slug = freeSlugFor(config.slug, taken);
+    taken.add(slug);
+    newSlugs.set(config, slug);
+  }
+  return configs.map((config) => ({ ...config, slug: newSlugs.get(config) ?? config.slug }));
+}
+
+/**
  * Restores the workspaces: each created, updated to the backup's shape, or left as it is when it
  * already matches.
  *
@@ -660,7 +703,7 @@ export async function restoreBackupZip(
         `Its workspaces.json is malformed: ${parsed.error.issues[0]?.message ?? ''}`,
       );
     }
-    workspaceConfigs = parsed.data;
+    workspaceConfigs = withoutDottedSlugs(parsed.data);
   }
 
   let settingsPatch: UpdateSettingsRequest | undefined;

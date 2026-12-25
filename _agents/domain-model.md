@@ -102,8 +102,9 @@ adding a skill to it takes no version. Owner: `server/src/config/store.ts::Confi
 | If a write that must make a file finds its path taken, then the store shall refuse it with 409 `path_exists`. | `server/src/config/store.ts::ConfigStore` (`writeSupportingFile`, `mustBeNew`) |
 | If a workspace edit or delete names a version that is not the present one, then the store shall refuse it. | `server/src/config/store.ts::ConfigStore` (`lockFresh`) |
 | The system shall accept only valid tool names (`^[a-z0-9][a-z0-9_-]*$`, at most 64) as skill names. | `shared/src/skill-name.ts::skillNameSchema` |
-| When a skill is brought in under a slug with dots, the system shall name it with underscores in their place. | `shared/src/skill-name.ts::importedSkillNameSchema` |
-| The system shall accept only slugs (`^[a-z0-9][a-z0-9._-]*$`, at most 64) as workspace addresses. | `shared/src/slug.ts::slugSchema` |
+| When a skill is brought in under a name with dots, the system shall name it with underscores in their place. | `shared/src/skill-name.ts::importedSkillNameSchema` |
+| The system shall accept only slugs (`^[a-z0-9][a-z0-9_-]*$`, at most 64) as workspace addresses. | `shared/src/slug.ts::slugSchema` |
+| When a backup holds workspaces whose slugs have dots, the system shall restore them all, with underscores in place of the dots and a number where the slug is taken. | `server/src/transfer/backup.ts` (`withoutDottedSlugs`) |
 | While a skill is linked to git, the operator's content actions shall answer 409. | `server/src/api/actions.ts` (`requireUnlinked`) |
 | If an authoring tool would change a read-only or linked skill, or anything in its folder, then it shall refuse. | `server/src/gateway/authoring-tools.ts` (`requireWritable`) |
 | If a workspace endpoint's authoring tool names a skill the workspace does not serve, then it shall refuse. | `server/src/gateway/authoring-tools.ts` (`requireServed`) |
@@ -210,7 +211,7 @@ Owner: `server/src/gateway/endpoint.ts::endpointDeps`, `server/src/gateway/skill
 #### Workspace
 
 A named set of skills served at its own endpoint, `/mcp/w/<slug>`, which can be turned off without
-deleting it. Its slug may hold dots, unlike a skill name. Owner:
+deleting it. Its slug follows the same rule as a skill name. Owner:
 `shared/src/workspace.ts::workspaceConfigSchema`, `shared/src/slug.ts::slugSchema`; `workspaces` and
 `workspace_skills` (`server/src/db/tables/`).
 

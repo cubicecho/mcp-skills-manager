@@ -373,10 +373,15 @@ describe('the operator’s actions', () => {
       expect(temp.store.getWorkspace('examples')).toBeUndefined();
     });
 
-    it('takes a slug with a dot, which a skill may not have', async () => {
-      const made = await actions.createWorkspace({ name: 'Release', slug: 'v1.2', skills: ['getting-started'] });
-      expect(made).toMatchObject({ slug: 'v1.2', skills: ['getting-started'] });
-      expect(await actions.updateWorkspace('v1.2', { enabled: false })).toMatchObject({ slug: 'v1.2', enabled: false });
+    it('refuses a slug with a dot', async () => {
+      await expectInvalid(actions.createWorkspace({ name: 'Release', slug: 'v1.2' }), 'lowercase letters, digits');
+
+      expect(temp.store.getWorkspaces().map((workspace) => workspace.slug)).toEqual(['examples']);
+    });
+
+    it('turns the dots of a name into dashes, when making one and when renaming one', async () => {
+      expect(await actions.createWorkspace({ name: 'Node.js' })).toMatchObject({ name: 'Node.js', slug: 'node-js' });
+      expect(await actions.updateWorkspace('node-js', { name: 'v1.2' })).toMatchObject({ name: 'v1.2', slug: 'v1-2' });
     });
 
     it('sets a skill-tool mode of its own, and clears it with null', async () => {

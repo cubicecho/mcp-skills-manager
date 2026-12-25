@@ -1,20 +1,10 @@
-import { z } from 'zod';
-import { SLUG_MAX_LENGTH, slugify, slugSchema } from './slug.ts';
+import { importedSlugSchema, SLUG_RULE, slugify, slugifyImported, slugSchema, slugWithoutDots } from './slug.ts';
 
 /** What a skill's name may hold, as people and agents are told. */
-export const SKILL_NAME_RULE = 'lowercase letters, digits, dashes, underscores; must start with a letter or digit';
+export const SKILL_NAME_RULE = SLUG_RULE;
 
-/**
- * A skill's name: also its MCP tool name, its resource address and its filename stem.
- *
- * @remarks
- * A slug without dots, which a tool name may not hold.
- */
-export const skillNameSchema = z
-  .string()
-  .min(1)
-  .max(SLUG_MAX_LENGTH)
-  .regex(/^[a-z0-9][a-z0-9_-]*$/, SKILL_NAME_RULE);
+/** A skill's name, a slug: also its MCP tool name, its resource address and its filename stem. */
+export const skillNameSchema = slugSchema;
 
 /**
  * Derives a skill's name from a free-form title.
@@ -23,18 +13,18 @@ export const skillNameSchema = z
  * @returns A value {@link skillNameSchema} accepts, or an empty string when the title has no letter or digit.
  */
 export function skillNameFromTitle(title: string): string {
-  return slugify(title.replaceAll('.', ' '));
+  return slugify(title);
 }
 
 /**
- * Turns a slug into the name its skill has here: `commit.messages` is `commit_messages`.
+ * Derives a skill's name from the file, folder or repo it is brought in from: `Commit.Messages` is `commit_messages`.
  *
- * @param slug - The slug, which may hold dots.
- * @returns The name, unchanged when it holds none.
+ * @param text - The file's, folder's or repo's name, without an extension.
+ * @returns A value {@link skillNameSchema} accepts, or an empty string when the text has no letter or digit.
  */
-export function skillNameFromSlug(slug: string): string {
-  return slug.replaceAll('.', '_');
+export function skillNameFromImport(text: string): string {
+  return slugWithoutDots(slugifyImported(text));
 }
 
 /** Reads the name of a skill that is brought in from files, a git repo, a backup or another server. */
-export const importedSkillNameSchema = slugSchema.transform(skillNameFromSlug);
+export const importedSkillNameSchema = importedSlugSchema.transform(slugWithoutDots);

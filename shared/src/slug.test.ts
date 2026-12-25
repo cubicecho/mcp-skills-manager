@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { slugify, slugSchema } from './slug.ts';
+import { importedSlugSchema, slugify, slugifyImported, slugSchema, slugWithoutDots } from './slug.ts';
 
 describe('slugify', () => {
   it('lowercases and dashes free-form titles', () => {
@@ -12,7 +12,12 @@ describe('slugify', () => {
 
   it('drops trailing dashes and dots', () => {
     expect(slugify('Skill!!!')).toBe('skill');
-    expect(slugify('a.b.')).toBe('a.b');
+    expect(slugify('a.b.')).toBe('a-b');
+  });
+
+  it('turns dots into dashes', () => {
+    expect(slugify('Node.js')).toBe('node-js');
+    expect(slugify('v1. Intro')).toBe('v1-intro');
   });
 
   it('collapses runs of separators into a single dash', () => {
@@ -37,15 +42,35 @@ describe('slugify for workspace names', () => {
 });
 
 describe('slugSchema', () => {
-  it('accepts lowercase slugs with dots, dashes, underscores', () => {
-    for (const name of ['a', 'skill', 'my-skill', 'my_skill', 'v1.2', 'a0']) {
+  it('accepts lowercase slugs with dashes, underscores', () => {
+    for (const name of ['a', 'skill', 'my-skill', 'my_skill', 'a0']) {
       expect(slugSchema.safeParse(name).success).toBe(true);
     }
   });
 
-  it('rejects uppercase, leading punctuation, spaces, and overlong names', () => {
-    for (const name of ['Skill', '-skill', '.skill', 'my skill', '', 'x'.repeat(65)]) {
+  it('rejects dots, uppercase, leading punctuation, spaces, and overlong names', () => {
+    for (const name of ['v1.2', 'Skill', '-skill', '.skill', 'my skill', '', 'x'.repeat(65)]) {
       expect(slugSchema.safeParse(name).success).toBe(false);
     }
+  });
+});
+
+describe('importedSlugSchema', () => {
+  it('accepts a slug with dots, and refuses what was never one', () => {
+    expect(importedSlugSchema.safeParse('v1.2').success).toBe(true);
+    expect(importedSlugSchema.safeParse('.hidden').success).toBe(false);
+  });
+});
+
+describe('slugifyImported', () => {
+  it('keeps the dots but those at the end', () => {
+    expect(slugifyImported('Commit.Messages.')).toBe('commit.messages');
+  });
+});
+
+describe('slugWithoutDots', () => {
+  it('turns dots into underscores, and leaves any other slug alone', () => {
+    expect(slugWithoutDots('a.b.c')).toBe('a_b_c');
+    expect(slugWithoutDots('back-end')).toBe('back-end');
   });
 });
