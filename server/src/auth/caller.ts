@@ -74,7 +74,7 @@ function presented(headers: Headers): { key?: string; session?: string } {
  */
 async function keyIdentity(auth: Auth, key: string): Promise<Identity | null> {
   const { valid, key: verified } = await auth.api.verifyApiKey({ body: { key } });
-  const isRefused = valid === false || verified === null;
+  const isRefused = !valid || verified === null;
   return isRefused ? null : { credential: { kind: Caller.Agent, id: verified.id }, userId: verified.referenceId };
 }
 

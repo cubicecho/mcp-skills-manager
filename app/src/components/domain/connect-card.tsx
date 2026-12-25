@@ -34,7 +34,7 @@ export function ConnectCard({
   const toast = useToasts();
   const { data: options } = useSignInOptions();
   // Asking for one is the safe thing to say until it is known.
-  const needsKey = options?.isLocal !== true;
+  const needsKey = !options?.isLocal;
   const command = addCommand(endpoint, needsKey);
   const onError = () => toast.error('Failed to copy to clipboard');
   return (

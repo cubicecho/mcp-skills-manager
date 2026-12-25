@@ -24,7 +24,7 @@ const JSON_TYPE = 'application/json';
  */
 const requireJson: RequestHandler = (req, res, next) => {
   const isPost = req.method === 'POST';
-  const isRefused = isPost === false || req.is(JSON_TYPE) !== JSON_TYPE;
+  const isRefused = !isPost || req.is(JSON_TYPE) !== JSON_TYPE;
   if (isRefused) {
     const error = { message: `POST the request as ${JSON_TYPE}`, extensions: { code: ErrorCode.BadUserInput } };
     res.status(isPost ? HttpStatus.UnsupportedMediaType : HttpStatus.MethodNotAllowed).json({ errors: [error] });
@@ -44,7 +44,7 @@ const requireJson: RequestHandler = (req, res, next) => {
 const refuseBody: ErrorRequestHandler = (error, _req, res, next) => {
   const status: unknown = error?.status;
   const isCallers = typeof status === 'number' && status < HttpStatus.InternalServerError;
-  if (isCallers === false) {
+  if (!isCallers) {
     next(error);
     return;
   }

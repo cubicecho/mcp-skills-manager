@@ -115,8 +115,8 @@ async function readStream(handlers: ChangeHandlers, signal: AbortSignal, silence
       body,
       signal: AbortSignal.any([signal, silence.signal]),
     });
-    const isStream = response.ok && response.headers.get('content-type')?.startsWith(EVENT_STREAM) === true;
-    if (isStream === false || response.body === null) {
+    const isStream = response.ok && response.headers.get('content-type')?.startsWith(EVENT_STREAM);
+    if (!isStream || response.body === null) {
       throw await toRequestError(response);
     }
     const decoder = new TextDecoder();
@@ -125,7 +125,7 @@ async function readStream(handlers: ChangeHandlers, signal: AbortSignal, silence
     for await (const chunk of readChunks(response.body)) {
       clearTimeout(timer);
       timer = setTimeout(() => silence.abort(), silenceMs);
-      if (isOpen === false) {
+      if (!isOpen) {
         isOpen = true;
         handlers.onOpen();
       }
@@ -152,7 +152,7 @@ async function readStream(handlers: ChangeHandlers, signal: AbortSignal, silence
  */
 async function* readChunks(stream: ReadableStream<Uint8Array>): AsyncGenerator<Uint8Array> {
   const reader = stream.getReader();
-  for (let next = await reader.read(); next.done === false; next = await reader.read()) {
+  for (let next = await reader.read(); !next.done; next = await reader.read()) {
     yield next.value;
   }
 }
@@ -226,7 +226,7 @@ export function useLiveUpdates(): void {
   const isSignedIn = useSessionState() === SessionState.In;
 
   useEffect(() => {
-    if (isSignedIn === false) {
+    if (!isSignedIn) {
       return;
     }
     let stop: (() => void) | undefined;

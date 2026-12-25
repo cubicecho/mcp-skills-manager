@@ -78,7 +78,8 @@ function failedQuery(err: unknown): DrizzleQueryError | undefined {
   if (err instanceof DrizzleQueryError) {
     return err;
   }
-  if (err instanceof Error === false) {
+  const isError = err instanceof Error;
+  if (!isError) {
     return undefined;
   }
   // A generated read's failure arrives as a GraphQL error that repeats its message.
@@ -94,7 +95,8 @@ function failedQuery(err: unknown): DrizzleQueryError | undefined {
  */
 export function loggableError(err: unknown): unknown {
   const query = failedQuery(err);
-  if (query === undefined || err instanceof Error === false) {
+  const isError = err instanceof Error;
+  if (query === undefined || !isError) {
     return err;
   }
   const code = query.cause !== undefined && 'code' in query.cause ? ` (${String(query.cause.code)})` : '';

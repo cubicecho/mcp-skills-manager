@@ -24,7 +24,7 @@ export const BACKUP_LOCAL_PATH = '/local/backup';
 function requireScope(req: express.Request): BackupScope {
   const asked = req.query.scope ?? 'all';
   const parsed = backupScopeSchema.safeParse(asked);
-  if (parsed.success === false) {
+  if (!parsed.success) {
     throw new HttpError(
       HttpStatus.BadRequest,
       `"${String(asked)}" is no backup scope`,
@@ -59,7 +59,7 @@ export function createBackupRouter(store: ConfigStore, mayChangeSettings: (req: 
   // A backup to restore, as the request body; skills that differ are replaced only when asked.
   router.post('/', async (req, res) => {
     const zip = req.body;
-    if (Buffer.isBuffer(zip) === false || zip.length === 0) {
+    if (!Buffer.isBuffer(zip) || zip.length === 0) {
       throw new HttpError(
         HttpStatus.BadRequest,
         `Send the backup .zip — the one holding ${BACKUP_FILES.manifest} — as the body`,

@@ -21,7 +21,10 @@ const dialect = new PgDialect();
 const exported: unknown[] = Object.values(dbSchema);
 const configs = exported.flatMap((value) => (is(value, PgTable) ? [getTableConfig(value)] : []));
 const tables = configs.map((config): [string, TableConfig] => [config.name, config]);
-const entities = tables.filter(([name, config]) => isJoinTable(config) === false && name in DERIVED === false);
+const entities = tables.filter(([name, config]) => {
+  const isDerived = name in DERIVED;
+  return !isJoinTable(config) && !isDerived;
+});
 
 /**
  * Whether a table only links others: its primary key is its foreign keys.
@@ -84,14 +87,12 @@ describe('schema conventions', () => {
 
   it.each(tables)('%s keeps a time zone with every timestamp', (_name, config) => {
     const types = config.columns.map((column) => column.getSQLType());
-    expect(types.filter((type) => type.startsWith('timestamp') && type.endsWith('with time zone') === false)).toEqual(
-      [],
-    );
+    expect(types.filter((type) => type.startsWith('timestamp') && !type.endsWith('with time zone'))).toEqual([]);
   });
 
   it.each(tables)('%s has an index for every foreign key', (_name, config) => {
     const indexed = leadingColumns(config);
     const firstColumns = foreignKeyColumns(config).map(([first]) => first);
-    expect(firstColumns.filter((column) => indexed.has(column) === false)).toEqual([]);
+    expect(firstColumns.filter((column) => !indexed.has(column))).toEqual([]);
   });
 });

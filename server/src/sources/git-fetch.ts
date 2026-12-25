@@ -66,7 +66,9 @@ function gitError(err: unknown, status: number, message: string): HttpError {
     );
   }
   // execFile kills a git that outlives the timeout; the caller's message would blame the repo or the folder.
-  if (isObject && 'killed' in err && err.killed === true) {
+  // biome-ignore lint/plugin: the value is unknown, and only true itself counts.
+  const isKilled = isObject && 'killed' in err && err.killed === true;
+  if (isKilled) {
     return new HttpError(
       HttpStatus.GatewayTimeout,
       `${message}: git gave no answer within ${GIT_DEFAULTS.timeoutMs / MS_PER_SECOND} seconds`,
@@ -169,7 +171,7 @@ export async function fetchGitFolder(
     const root = path.join(clone, folder);
     // lstat, not stat: a symlink standing in for the folder must not be followed out of the clone.
     const isFolder = (await lstat(root)).isDirectory();
-    if (isFolder === false) {
+    if (!isFolder) {
       throw new HttpError(HttpStatus.BadRequest, `"${folder}" in ${source.repo} is not a folder`);
     }
     await copyTree(root, destDir, SKILL_FILE_DEFAULTS.maxPerSkill);

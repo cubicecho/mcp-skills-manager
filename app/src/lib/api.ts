@@ -679,7 +679,7 @@ const FILE_ROUTES = '/api/skills';
  */
 async function upload(method: 'POST' | 'PUT', path: string, body: unknown): Promise<UploadedSkill> {
   const response = await authorizedFetch(path, { method, body });
-  const isRefused = response.ok === false;
+  const isRefused = !response.ok;
   if (isRefused) {
     throw await toRequestError(response);
   }
@@ -725,7 +725,7 @@ export function uploadSkillFile({ id, version }: SkillBase, file: SkillFileConte
  */
 export async function exportSkill(id: string): Promise<Blob> {
   const response = await authorizedFetch(`${skillRoute(id)}/export`);
-  const isRefused = response.ok === false;
+  const isRefused = !response.ok;
   if (isRefused) {
     throw await toRequestError(response);
   }
@@ -743,7 +743,7 @@ const BACKUP_ROUTE = '/api/backup';
  */
 export async function exportBackup(scope: BackupScope): Promise<Blob> {
   const response = await authorizedFetch(`${BACKUP_ROUTE}?scope=${scope}`);
-  const isRefused = response.ok === false;
+  const isRefused = !response.ok;
   if (isRefused) {
     throw await toRequestError(response);
   }
@@ -763,7 +763,7 @@ export async function importBackup(zip: Blob, isReplacing: boolean): Promise<Bac
     rawBody: zip,
     contentType: 'application/zip',
   });
-  const isRefused = response.ok === false;
+  const isRefused = !response.ok;
   if (isRefused) {
     throw await toRequestError(response);
   }

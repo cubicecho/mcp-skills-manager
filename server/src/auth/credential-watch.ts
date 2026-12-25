@@ -71,7 +71,7 @@ export class CredentialWatch {
       return;
     }
     for (const entry of followed) {
-      const hasEnded = live.has(entry.credential.id) === false && this.open.has(entry);
+      const hasEnded = !live.has(entry.credential.id) && this.open.has(entry);
       if (hasEnded) {
         this.drop(entry);
         entry.end();

@@ -73,7 +73,7 @@ export function parseTransfer(command: TransferCommand, args: string[]): Transfe
   if (rest.length > 0) {
     throw new Error(usage(command));
   }
-  const isReplacing = values.replace === true;
+  const isReplacing = values.replace ?? false;
   const dataDir = values['data-dir'];
   if (values.zip !== undefined) {
     if (dir !== undefined) {
@@ -81,7 +81,7 @@ export function parseTransfer(command: TransferCommand, args: string[]): Transfe
     }
     const asked = values.scope ?? 'all';
     const scope = backupScopeSchema.safeParse(asked);
-    if (scope.success === false) {
+    if (!scope.success) {
       throw new Error(`"--scope ${asked}" is no backup scope: skills, with-workspaces or all`);
     }
     if (command === TransferCommand.Import && values.scope !== undefined) {
@@ -139,7 +139,7 @@ async function importSkills(
   request: TransferRequest & { dir: string },
   log: (line: string) => void,
 ): Promise<number> {
-  if (existsSync(request.dir) === false) {
+  if (!existsSync(request.dir)) {
     throw new Error(`There is no folder ${request.dir}`);
   }
   const folder = await readSkillsFolder(request.dir);

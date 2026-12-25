@@ -121,7 +121,7 @@ export class SkillDoors {
     res.on('close', () => unfollow?.());
     await (endpoint.isLive ? this.live : this.stateless)(req, res);
     const opened = OPENED.get(req);
-    if (opened !== undefined && this.live.sessions.ids().includes(opened) === false) {
+    if (opened !== undefined && !this.live.sessions.ids().includes(opened)) {
       this.forget(opened);
     }
   }

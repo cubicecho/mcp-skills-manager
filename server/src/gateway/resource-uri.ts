@@ -84,7 +84,7 @@ export function decodeCursor(cursor: string | undefined): number {
   const decoded = Buffer.from(cursor, 'base64url').toString('utf8');
   const offset = Number.parseInt(decoded, 10);
   const isCanonicalOffset = Number.isInteger(offset) && offset >= 0 && String(offset) === decoded;
-  if (isCanonicalOffset === false) {
+  if (!isCanonicalOffset) {
     throw new ProtocolError(ProtocolErrorCode.InvalidParams, `Invalid pagination cursor "${cursor}"`);
   }
   return offset;
@@ -126,7 +126,7 @@ export interface ParsedResourceUri {
  */
 export function parseResourceUri(uri: string): ParsedResourceUri {
   const prefix = `${RESOURCE_SCHEME}://`;
-  if (uri.startsWith(prefix) === false) {
+  if (!uri.startsWith(prefix)) {
     throw resourceNotFound(uri);
   }
   // Drop any URI query/fragment before parsing the path — a raw `?`/`#`

@@ -33,7 +33,7 @@ const PROXY_HEADERS: readonly string[] = ['forwarded', 'x-forwarded-for', 'x-for
  */
 function hostnameOf(host: string | undefined): string | null {
   const url = `http://${host}`;
-  if (!host || URL.canParse(url) === false) {
+  if (!host || !URL.canParse(url)) {
     return null;
   }
   const { hostname, host: normalized } = new URL(url);
@@ -61,7 +61,7 @@ export function isLoopback(hostname: string): boolean {
  */
 export function isPrivateName(hostname: string): boolean {
   const isAddress = isIP(hostname) !== 0;
-  const isSingleLabel = hostname.includes('.') === false;
+  const isSingleLabel = !hostname.includes('.');
   return isAddress || isSingleLabel || PRIVATE_SUFFIXES.some((suffix) => hostname.endsWith(suffix));
 }
 
@@ -85,13 +85,13 @@ function refusal(req: Request, { access, appUrl }: OriginOptions): string | null
   const isLocal = hostname !== null && isLoopback(hostname);
   const isOurName = hostname !== null && (isPrivateName(hostname) || new URL(appUrl).hostname === hostname);
   // Where nobody signs in, the name a request came to is all that tells our page from a rebound one.
-  if (access === Access.Loopback && isLocal === false) {
+  if (access === Access.Loopback && !isLocal) {
     return 'This server only answers on localhost.';
   }
   if (access === Access.Loopback && PROXY_HEADERS.some((name) => req.headers[name] !== undefined)) {
     return 'This server does not answer through a proxy. Deploy it with sign-in instead.';
   }
-  if (access === Access.TrustedNetwork && isOurName === false) {
+  if (access === Access.TrustedNetwork && !isOurName) {
     return 'This server does not know that host name. Set APP_URL to the address you open it at.';
   }
   if (origin === undefined || origin === appUrl) {

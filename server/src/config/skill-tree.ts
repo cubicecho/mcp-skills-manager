@@ -138,10 +138,10 @@ export function addFolder(entries: readonly TreeEntry[], path: string): TreeEntr
  * @returns The new entries.
  */
 export function removePath(entries: readonly TreeEntry[], path: string): TreeEntry[] {
-  let kept = entries.filter((entry) => isWithin(entry.path, path) === false);
+  let kept = entries.filter((entry) => !isWithin(entry.path, path));
   for (const folder of ancestors(path)) {
-    const isEmpty = kept.every((entry) => entry.path === folder || isWithin(entry.path, folder) === false);
-    if (isEmpty === false) {
+    const isEmpty = kept.every((entry) => entry.path === folder || !isWithin(entry.path, folder));
+    if (!isEmpty) {
       break;
     }
     kept = kept.filter((entry) => entry.path !== folder);

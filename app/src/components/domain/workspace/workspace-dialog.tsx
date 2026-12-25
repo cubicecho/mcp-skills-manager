@@ -162,7 +162,7 @@ export function WorkspaceDialog({ open, onOpenChange, workspace }: Props) {
       const after = valuesOf(latest);
       const mine = differingFields(form.state.values, before);
       const theirs = differingFields(after, before);
-      for (const name of theirs.filter((candidate) => mine.includes(candidate) === false)) {
+      for (const name of theirs.filter((candidate) => !mine.includes(candidate))) {
         form.setFieldValue(name, after[name]);
       }
       setClashes(
@@ -186,7 +186,7 @@ export function WorkspaceDialog({ open, onOpenChange, workspace }: Props) {
             A workspace serves a chosen subset of skills at its own endpoint <Code>/mcp/w/&lt;slug&gt;</Code>.
           </>
         }
-        hasUnsavedChanges={() => form.state.isDefaultValue === false}
+        hasUnsavedChanges={() => !form.state.isDefaultValue}
         contentSlot={
           <FormElement id={WORKSPACE_FORM_ID} className="min-w-0 gap-4 py-1" onSubmit={() => void form.handleSubmit()}>
             {isStale && (

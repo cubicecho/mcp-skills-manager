@@ -97,7 +97,7 @@ export async function readManifest(dir: string): Promise<ExportManifest | null> 
     return null;
   }
   const parsed = manifestSchema.safeParse(json);
-  if (parsed.success === false) {
+  if (!parsed.success) {
     return null;
   }
   const skills = Object.entries(parsed.data.skills).map(([id, { stamp, files, folders }]): [string, ExportedSkill] => [
@@ -131,7 +131,7 @@ function isAllThere(dir: string, exported: ExportedSkill): boolean {
  */
 async function isSameFile(full: string, file: Omit<BundleFile, 'path'>): Promise<boolean> {
   const found = await stat(full).catch(() => null);
-  if (found === null || found.isFile() === false || file.content.equals(await readFile(full)) === false) {
+  if (found === null || !found.isFile() || !file.content.equals(await readFile(full))) {
     return false;
   }
   return file.executable === undefined || file.executable === (await isExecutable(full));
@@ -149,7 +149,7 @@ async function removeOwnFile(full: string, hash: string): Promise<'removed' | 'k
   if (found === null) {
     return 'gone';
   }
-  if (found.isFile() === false || sha256(await readFile(full)) !== hash) {
+  if (!found.isFile() || sha256(await readFile(full)) !== hash) {
     return 'kept';
   }
   await rm(full, { force: true });
@@ -233,7 +233,7 @@ export async function mirrorSkills(dir: string, source: MirrorSource): Promise<M
       }
       emptied.push(path.posix.dirname(rel));
     }
-    emptied.push(...exported.folders.filter((folder) => nextFolders.has(folder) === false));
+    emptied.push(...exported.folders.filter((folder) => !nextFolders.has(folder)));
   }
   await pruneFolders(dir, emptied);
 
@@ -243,7 +243,7 @@ export async function mirrorSkills(dir: string, source: MirrorSource): Promise<M
       continue;
     }
     await mkdir(path.dirname(full), { recursive: true });
-    await writeBufferAtomic(full, file.content, file.executable === true ? EXECUTABLE_MODE : undefined);
+    await writeBufferAtomic(full, file.content, file.executable ? EXECUTABLE_MODE : undefined);
     report.written.push(rel);
   }
   for (const folder of toMake) {

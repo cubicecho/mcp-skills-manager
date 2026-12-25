@@ -50,6 +50,24 @@ export const OpensTheFileInTheUrl: Story = {
   },
 };
 
+/** An address made by the app says `edit=true`; it opens the editor and is then dropped from the URL. */
+export const OpensTheEditorFromTheUrl: Story = {
+  parameters: { route: '/skills/commit-messages?edit=true' },
+  play: async ({ canvasElement }) => {
+    await expect(await within(canvasElement).findByRole('textbox', { name: 'Skill body' })).toBeVisible();
+  },
+};
+
+/** Any other value of `edit` opens the preview. */
+export const IgnoresAnUnknownEditValue: Story = {
+  parameters: { route: '/skills/commit-messages?edit=no' },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await expect(await canvas.findByRole('button', { name: 'Edit' })).toBeVisible();
+    await expect(canvas.queryByRole('textbox', { name: 'Skill body' })).toBeNull();
+  },
+};
+
 /** A skill is followed by id: renamed by someone else, it stays open with what was typed. */
 export const KeepsUnsavedEditsThroughARename: Story = {
   play: async ({ canvasElement }) => {

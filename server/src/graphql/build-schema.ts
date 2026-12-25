@@ -36,7 +36,8 @@ const QUERY_COST = 5;
  */
 function fieldsOf(schema: GraphQLSchema, name: string): GraphQLFieldMap<unknown, Context> {
   const type = schema.getType(name);
-  if (type instanceof GraphQLObjectType === false) {
+  const isObjectType = type instanceof GraphQLObjectType;
+  if (!isObjectType) {
     throw new Error(`The schema has no object type "${name}". Check the SDL that extends it.`);
   }
   return type.getFields();

@@ -18,7 +18,7 @@ export function useToasts() {
       apiError: (error: unknown) => {
         // Signing in again is asked for over the page, which says it all.
         const isSignedOut = error instanceof ApiRequestError && error.status === HttpStatus.Unauthorized;
-        if (isSignedOut === false) {
+        if (!isSignedOut) {
           show(errorText(error));
         }
       },

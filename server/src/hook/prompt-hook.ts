@@ -89,7 +89,7 @@ export function parseHookArgs(args: string[]): HookOptions {
   }
   const limit = Number(values.limit);
   const timeoutMs = Number(values.timeout);
-  if (Number.isInteger(limit) === false || limit < 1 || Number.isFinite(timeoutMs) === false || timeoutMs <= 0) {
+  if (!Number.isInteger(limit) || limit < 1 || !Number.isFinite(timeoutMs) || timeoutMs <= 0) {
     throw new Error('hook --limit takes a whole number from 1, and --timeout a number of milliseconds');
   }
   return {

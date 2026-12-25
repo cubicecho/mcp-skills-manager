@@ -87,8 +87,7 @@ function signInOptions(): SignInOptions {
   const isTrusted = isSecureLocalNet();
   // Read early for its own checks; the port it falls back on is not known yet.
   const { hostname } = new URL(appUrl(0));
-  const isExposed =
-    isTrusted && isPrivateHost(hostname.replace(/^\[|\]$/g, '')) === false && isPublicLocalNetMeant() === false;
+  const isExposed = isTrusted && !isPrivateHost(hostname.replace(/^\[|\]$/g, '')) && !isPublicLocalNetMeant();
   if (isExposed) {
     throw new Error(
       `${EnvVar.SecureLocalNet} lets anyone in, and ${EnvVar.AppUrl} is a public address. Turn it off, or set ` +
@@ -121,7 +120,7 @@ main().catch((thrown: unknown) => {
   const err = loggableError(thrown);
   const reason = causeOf(err);
   const message = errorMessage(err);
-  const isCauseNew = message.includes(reason) === false;
+  const isCauseNew = !message.includes(reason);
   console.error(`Fatal startup error: ${message}${isCauseNew ? `: ${reason}` : ''}`);
   process.exit(1);
 });

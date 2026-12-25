@@ -65,7 +65,7 @@ export class SkillSync {
     try {
       const { commit } = await this.fetchSource(source, dir);
       const file = path.join(dir, SKILL_FILE);
-      if (existsSync(file) === false) {
+      if (!existsSync(file)) {
         throw new HttpError(HttpStatus.BadRequest, 'The source folder has no SKILL.md at its root');
       }
       const { files, folders } = await readSkillFiles(dir);

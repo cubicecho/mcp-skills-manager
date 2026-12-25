@@ -16,10 +16,14 @@ type SkillSearch = { file?: string; edit?: boolean };
  * lives in the URL, so a preview can be linked to, reloaded, and walked back through.
  */
 export const Route = createFileRoute('/skills/$name')({
-  validateSearch: (search: Record<string, unknown>): SkillSearch => ({
-    ...(typeof search.file === 'string' && search.file ? { file: search.file } : {}),
-    ...(search.edit === true || search.edit === 'true' ? { edit: true } : {}),
-  }),
+  validateSearch: (search: Record<string, unknown>): SkillSearch => {
+    // biome-ignore lint/plugin: the value is unknown, and only true itself counts.
+    const isEditing = search.edit === true || search.edit === 'true';
+    return {
+      ...(typeof search.file === 'string' && search.file ? { file: search.file } : {}),
+      ...(isEditing ? { edit: true } : {}),
+    };
+  },
   component: SkillPage,
 });
 
@@ -27,6 +31,8 @@ export const Route = createFileRoute('/skills/$name')({
 function SkillPage() {
   const { name } = Route.useParams();
   const { file, edit } = Route.useSearch();
+  // biome-ignore lint/plugin: useSearch keeps values validateSearch left out, and only true itself counts.
+  const isEditRequested = edit === true;
   const navigate = useNavigate();
   const { skill, error, reopen } = useOpenSkill(name);
 
@@ -104,7 +110,7 @@ function SkillPage() {
           key={skill.id}
           skill={skill}
           selected={file}
-          startEditing={edit === true}
+          startEditing={isEditRequested}
           onSelect={select}
           onEditStarted={dropEdit}
         />

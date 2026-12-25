@@ -75,7 +75,7 @@ describe('the backup zip', () => {
   let upstream = 'at c1';
   let isFetching = true;
   const fetchSource: SkillSourceFetcher = async (_source, dir) => {
-    if (isFetching === false) {
+    if (!isFetching) {
       throw new Error('the repo is unreachable');
     }
     const { writeFile } = await import('node:fs/promises');
@@ -214,7 +214,7 @@ describe('a backup’s git links', () => {
   let upstream = 'at c1';
   let isFetching = true;
   const fetchSource: SkillSourceFetcher = async (_source, dir) => {
-    if (isFetching === false) {
+    if (!isFetching) {
       throw new Error('the repo is unreachable');
     }
     const { writeFile } = await import('node:fs/promises');

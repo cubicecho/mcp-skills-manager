@@ -22,7 +22,7 @@ export function skillStatuses(skill: Pick<SkillSummary, 'source' | 'readOnly' | 
   const holds: Record<SkillStatusKey, boolean> = {
     linked: skill.source !== undefined,
     readOnly: skill.readOnly,
-    scoped: skill.global === false,
+    scoped: !skill.global,
   };
   return Object.keys(SKILL_STATUS)
     .filter((key): key is SkillStatusKey => key in holds)

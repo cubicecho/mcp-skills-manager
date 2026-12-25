@@ -71,7 +71,7 @@ export function SupportingFileEditor({
           setTheirs(undefined);
         },
         onError: async (error) => {
-          if (failedWith(error, ApiErrorCode.StaleEdit) === false) {
+          if (!failedWith(error, ApiErrorCode.StaleEdit)) {
             toast.apiError(error);
             return;
           }
@@ -139,12 +139,12 @@ export function SupportingFileEditor({
   }, [text, version, form]);
 
   const content = useStore(form.store, (state) => state.values.content);
-  const dirty = isLeaving === false && base !== undefined && content !== base.text;
+  const dirty = !isLeaving && base !== undefined && content !== base.text;
   useImperativeHandle(ref, () => ({ hasUnsavedChanges: () => dirty }), [dirty]);
 
   const submit = () => void form.handleSubmit();
 
-  const canSave = dirty && write.isPending === false;
+  const canSave = dirty && !write.isPending;
   // Always bound, so the browser's own save dialog stays shut while there is nothing to save.
   useHotkey(
     'mod+s',

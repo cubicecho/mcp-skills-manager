@@ -46,7 +46,7 @@ export function applyReplacements(text: string, replacements: Replacement[]): { 
         `${which}: old_text is not in the text, so nothing was written. ${howToFix(next, oldText, isFirstEdit)}`,
       );
     }
-    const isAmbiguous = occurrences > 1 && replacement.replaceAll !== true;
+    const isAmbiguous = occurrences > 1 && !replacement.replaceAll;
     if (isAmbiguous) {
       throw new HttpError(
         HttpStatus.Conflict,

@@ -53,7 +53,7 @@ async function transferZip(request: TransferRequest, zipPath: string, port: numb
  */
 async function main(): Promise<number> {
   const [command, ...args] = process.argv.slice(2);
-  if (isTransferCommand(command) === false) {
+  if (!isTransferCommand(command)) {
     console.error(
       `Usage: skills.js export|import <dir> [--replace] | --zip <file> [--scope skills|with-workspaces|all]`,
     );

@@ -155,7 +155,7 @@ export async function execute<Result, Variables>(
     accept: 'application/json',
     body: { query: print(document), variables },
   });
-  const isRefused = response.ok === false;
+  const isRefused = !response.ok;
   if (isRefused) {
     throw await toRequestError(response);
   }

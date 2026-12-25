@@ -88,5 +88,10 @@ export async function mayChangeSignIn(
   if (userId !== null && (await isAdmin(db, userId))) {
     return true;
   }
-  return now < windowEndsAt && (await hasUsers(db)) === false;
+  const isWindowOpen = now < windowEndsAt;
+  if (!isWindowOpen) {
+    return false;
+  }
+  const isTaken = await hasUsers(db);
+  return !isTaken;
 }

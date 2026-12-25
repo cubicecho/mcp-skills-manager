@@ -130,7 +130,7 @@ export function SkillBodyEditor({
           }
         },
         onError: async (error) => {
-          if (failedWith(error, ApiErrorCode.StaleEdit) === false) {
+          if (!failedWith(error, ApiErrorCode.StaleEdit)) {
             toast.apiError(error);
             return;
           }
@@ -163,12 +163,12 @@ export function SkillBodyEditor({
         .map((tag) => ({ value: tag, label: tag })),
     [allSkills, skill.tags],
   );
-  const dirty = isSameFields(values, editedFields(base)) === false;
+  const dirty = !isSameFields(values, editedFields(base));
   useImperativeHandle(ref, () => ({ hasUnsavedChanges: () => dirty }), [dirty]);
 
   const submit = () => void form.handleSubmit();
 
-  const canSave = dirty && update.isPending === false;
+  const canSave = dirty && !update.isPending;
   // Always bound, so the browser's own save dialog stays shut while there is nothing to save.
   useHotkey(
     'mod+s',

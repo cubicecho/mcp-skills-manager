@@ -59,12 +59,12 @@ function readFrontmatter(parsed: unknown): Omit<ParsedMarkdown, 'body'> {
   if (whole.success) {
     return { frontmatter: whole.data, mistyped: [] };
   }
-  const isMapping = typeof parsed === 'object' && parsed !== null && Array.isArray(parsed) === false;
-  if (isMapping === false) {
+  const isMapping = typeof parsed === 'object' && parsed !== null && !Array.isArray(parsed);
+  if (!isMapping) {
     return { frontmatter: {}, mistyped: [WHOLE_BLOCK] };
   }
   const mistyped = new Set(whole.error.issues.map((issue) => String(issue.path[0])));
-  const kept = Object.entries(parsed).filter(([key]) => mistyped.has(key) === false);
+  const kept = Object.entries(parsed).filter(([key]) => !mistyped.has(key));
   const rest = skillFrontmatterSchema.safeParse(Object.fromEntries(kept));
   return rest.success
     ? { frontmatter: rest.data, mistyped: [...mistyped] }

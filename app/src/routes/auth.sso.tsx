@@ -63,7 +63,7 @@ function SsoPage() {
       />
     );
   }
-  const hasFailed = verify.isError || token === undefined || isOurs === false;
+  const hasFailed = verify.isError || token === undefined || !isOurs;
   return (
     <CenteredCardLayout
       level={1}

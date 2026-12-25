@@ -71,7 +71,7 @@ function isGone(holder: Holder | null): boolean {
     // A restarted container's process has the same pid every run.
     return holder.run !== RUN;
   }
-  return holder.host === hostname() && isAlive(holder.pid) === false;
+  return holder.host === hostname() && !isAlive(holder.pid);
 }
 
 /**
@@ -86,15 +86,17 @@ function isGone(holder: Holder | null): boolean {
  * it is never read half-written.
  */
 export async function lockDataDir(file: string): Promise<DataDirLock> {
-  while ((await claim(file)) === false) {
+  let isClaimed = await claim(file);
+  while (!isClaimed) {
     const holder = await readHolder(file);
-    if (holder !== null && isGone(holder) === false) {
+    if (holder !== null && !isGone(holder)) {
       throw new Error(
         `[db] ${file} is held by pid ${holder.pid} on ${holder.host}. Stop that process first. If it is on another ` +
           'machine and no longer runs, delete the file.',
       );
     }
     await removeLeftBehind(file);
+    isClaimed = await claim(file);
   }
   return { release: () => rm(file, { force: true }) };
 }
@@ -133,7 +135,8 @@ async function claim(file: string): Promise<boolean> {
  */
 async function removeLeftBehind(file: string): Promise<void> {
   const takeover = `${file}.takeover`;
-  if ((await claim(takeover)) === false) {
+  const isTakeoverOurs = await claim(takeover);
+  if (!isTakeoverOurs) {
     const other = await readHolder(takeover);
     if (other !== null && isGone(other)) {
       await rm(takeover, { force: true });

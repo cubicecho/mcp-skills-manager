@@ -88,7 +88,7 @@ export async function openLocalDatabase(dataDir: string): Promise<Database> {
  */
 async function requireSameMajor(dir: string): Promise<void> {
   const file = path.join(dir, 'PG_VERSION');
-  if (existsSync(file) === false) {
+  if (!existsSync(file)) {
     return;
   }
   const major = (await readFile(file, 'utf8')).trim();

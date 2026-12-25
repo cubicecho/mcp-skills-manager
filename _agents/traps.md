@@ -37,3 +37,14 @@ so a trap can no longer happen, remove its entry.
 - **Where:** `server/src/core/errors.ts::loggableError`, `server/src/auth/log.ts` · Biome's
   `raw-error-log.grit` refuses a raw `errorMessage(err)` in a log call · The CI `boot` job fails
   when a secret it made appears in the log (`.github/workflows/ci.yml`)
+
+## A route's search can hold values its type rules out
+
+- **Symptom:** `/skills/<name>?edit=no` opens the editor, although `validateSearch` leaves `edit` out
+  unless it is true and `useSearch()` types it `boolean | undefined`.
+- **Cause:** TanStack Router merges what `validateSearch` returns over the raw search, so a key it
+  leaves out keeps the raw value from the URL.
+- **Avoid it by:** treating a key `validateSearch` may leave out as unknown where `useSearch()` is
+  read: compare with `true` itself, with a reasoned `biome-ignore`, as `SkillPage` does.
+- **Where:** `app/src/routes/skills.$name.tsx::SkillPage` · The story `IgnoresAnUnknownEditValue`
+  in `app/src/routes/skills.$name.stories.tsx` fails without the comparison

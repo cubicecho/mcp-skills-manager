@@ -87,7 +87,7 @@ export function NewSkillDialog({
         onOpenChange={onOpenChange}
         title="New skill"
         description="A skill is a Markdown document agents can load over MCP. Create one from scratch, upload an existing one, or link one to a git repo."
-        hasUnsavedChanges={() => form.state.isDefaultValue === false || upload.dirty || git.dirty}
+        hasUnsavedChanges={() => !form.state.isDefaultValue || upload.dirty || git.dirty}
         contentSlot={
           <Tabs
             value={tab}

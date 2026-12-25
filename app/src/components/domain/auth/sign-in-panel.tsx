@@ -15,7 +15,7 @@ function LocalSignIn() {
   // Once: strict mode runs effects twice.
   const hasStarted = useRef(false);
   useEffect(() => {
-    if (hasStarted.current === false) {
+    if (!hasStarted.current) {
       hasStarted.current = true;
       mutate();
     }
@@ -53,7 +53,7 @@ export function SignInPanel({
   if (isLocal) {
     return <LocalSignIn />;
   }
-  const isStuck = providers.length === 0 && setup.canPair === false;
+  const isStuck = providers.length === 0 && !setup.canPair;
   const canSetUp = providers.length === 0 && setup.canPair;
   return (
     <div className="flex flex-col gap-4">

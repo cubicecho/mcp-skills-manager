@@ -71,7 +71,7 @@ export function GitSkillForm({
   const nameValid = validateOptionalSkillId({ value: values.name }) === undefined;
   const ready = source !== undefined && nameValid;
   const pending = importGit.isPending;
-  const dirty = isUnchanged === false;
+  const dirty = !isUnchanged;
 
   useEffect(() => onStatusChange({ ready, pending, dirty }), [ready, pending, dirty, onStatusChange]);
   // Switching tabs unmounts this form and drops what was typed, so the dialog must stop guarding it.

@@ -64,8 +64,10 @@ export function SignInSetupCard() {
   const query = useSignInOptions();
   const setup = query.data?.setup;
   const providers = setup?.providers ?? [];
-  const canAdd = setup?.canPair === true && providers.length < setup.maxProviders;
-  const isAlwaysOpen = query.data?.isLocal === true && providers.length === 0 && canAdd === false;
+  const canAdd = setup?.canPair && providers.length < setup.maxProviders;
+  // biome-ignore lint/plugin: only an explicit false is a refusal; it is undefined while loading.
+  const isAdminOnly = setup?.canPair === false;
+  const isAlwaysOpen = query.data?.isLocal && providers.length === 0 && !canAdd;
   if (isAlwaysOpen) {
     return null;
   }
@@ -74,7 +76,7 @@ export function SignInSetupCard() {
       level={2}
       title="Sign-in"
       description={
-        setup?.canPair === false
+        isAdminOnly
           ? 'How people sign in. Only the admin can change it.'
           : 'How people sign in. Agents use API keys instead.'
       }
@@ -92,7 +94,7 @@ export function SignInSetupCard() {
           {providers.length > 0 && (
             <List
               contentSlot={providers.map((provider) => (
-                <ProviderRow key={provider.id} provider={provider} canPair={setup?.canPair === true} />
+                <ProviderRow key={provider.id} provider={provider} canPair={setup?.canPair ?? false} />
               ))}
             />
           )}

@@ -141,7 +141,7 @@ describe('skill-server search tool', () => {
     text
       .split('\n')
       .slice(1)
-      .filter((line) => line.startsWith(' ') === false)
+      .filter((line) => !line.startsWith(' '))
       .map((line) => line.split(' ')[0] ?? '');
 
   let client: Client;

@@ -12,7 +12,7 @@ const VERSION_FIELD = /("version"\s*:\s*")[^"]*(")/;
 const { version } = JSON.parse(readFileSync(PACKAGE, 'utf8'));
 const text = readFileSync(MANIFEST, 'utf8');
 const current = JSON.parse(text).version;
-if (VERSION_FIELD.test(text) === false) {
+if (!VERSION_FIELD.test(text)) {
   throw new Error('plugin.json has no "version" field to set');
 }
 if (current !== version) {

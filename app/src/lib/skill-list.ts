@@ -61,11 +61,11 @@ export function filterAndSort(skills: SkillSummary[], filters: SkillListFilters)
     if (format !== 'all' && skill.format !== format) {
       return false;
     }
-    if (tag !== undefined && skill.tags.includes(tag) === false) {
+    if (tag !== undefined && !skill.tags.includes(tag)) {
       return false;
     }
     const searched = `${skill.name} ${skill.description} ${skill.tags.join(' ')}`.toLowerCase();
-    if (q && searched.includes(q) === false) {
+    if (q && !searched.includes(q)) {
       return false;
     }
     return true;

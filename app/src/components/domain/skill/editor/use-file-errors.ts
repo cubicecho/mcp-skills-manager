@@ -19,7 +19,7 @@ export function useFileErrors(id: string, staleMessage = STALE_MESSAGE): (error:
   const toast = useToasts();
   const fetchSkill = useFetchSkill(id);
   return (error) => {
-    if (failedWith(error, ApiErrorCode.StaleEdit) === false) {
+    if (!failedWith(error, ApiErrorCode.StaleEdit)) {
       toast.apiError(error);
       return;
     }

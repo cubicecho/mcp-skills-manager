@@ -40,7 +40,7 @@ export function createMcpRouter(deps: McpRouterDeps): Router {
   const doors = deps.doors ?? new SkillDoors(store, watch);
 
   const handle = async (req: Request, res: Response, workspaceSlug: string | undefined): Promise<void> => {
-    const isLive = deps.alwaysLive === true || store.isHttpLiveUpdates();
+    const isLive = (deps.alwaysLive ?? false) || store.isHttpLiveUpdates();
     await doors.serve(req, res, { workspaceSlug, isLive });
   };
 
@@ -53,7 +53,7 @@ export function createMcpRouter(deps: McpRouterDeps): Router {
   router.all('/w/:slug', async (req, res) => {
     const slug = req.params.slug;
     const workspace = store.getWorkspace(slug);
-    if (workspace?.enabled === true) {
+    if (workspace?.enabled) {
       await handle(req, res, slug);
       return;
     }

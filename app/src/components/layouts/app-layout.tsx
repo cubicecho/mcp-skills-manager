@@ -218,7 +218,7 @@ export function AppLayout({
   const pathname = useLocation({ select: (location) => location.pathname });
   const [collapsed, setCollapsed] = useCollapsedSidebar();
   // The conventional sidebar chord. It stays out of the way while typing or with a dialog open.
-  useHotkey('mod+b', () => setCollapsed(collapsed === false));
+  useHotkey('mod+b', () => setCollapsed(!collapsed));
 
   return (
     <SidebarLayout
@@ -238,7 +238,7 @@ export function AppLayout({
             <>
               {/* Folded, the rail holds the rows' icons and nothing else: the status block has no
                   rail's width to be in. */}
-              {collapsed === false && <ServerStats />}
+              {!collapsed && <ServerStats />}
               {OTHER_PLACES.map(({ to, label, icon: Icon }) => (
                 <SidebarLink
                   key={to}
